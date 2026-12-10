@@ -1233,19 +1233,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此裝置上不存在%@。"
+            "value" : "此裝置上不存在 %@。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此设备上不存在%@。"
+            "value" : "此设备上不存在 %@。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此裝置上不存在%@。"
+            "value" : "此裝置上不存在 %@。"
           }
         }
       }
@@ -1543,19 +1543,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@沒有適用於此版本的核心套件。"
+            "value" : "%@ 沒有適用於此版本的核心套件。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@没有适用于此版本的内核软件包。"
+            "value" : "%@ 没有适用于此版本的内核软件包。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@沒有適用於此版本的核心套件。"
+            "value" : "%@ 沒有適用於此版本的核心套件。"
           }
         }
       }
@@ -1853,19 +1853,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@是系統帳户。請選擇其他用户名稱。"
+            "value" : "%@ 是系統帳户。請選擇其他用户名稱。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@是系统账户。请选择其他用户名。"
+            "value" : "%@ 是系统账户。请选择其他用户名。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@是系統帳號。請選擇其他使用者名稱。"
+            "value" : "%@ 是系統帳號。請選擇其他使用者名稱。"
           }
         }
       }
@@ -2163,19 +2163,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@已掛載。"
+            "value" : "%@ 已掛載。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@已挂载。"
+            "value" : "%@ 已挂载。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@已掛載。"
+            "value" : "%@ 已掛載。"
           }
         }
       }
@@ -2473,19 +2473,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@正被佔用。"
+            "value" : "%@ 正被佔用。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@正在使用中。"
+            "value" : "%@ 正在使用中。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@正被佔用。"
+            "value" : "%@ 正被佔用。"
           }
         }
       }
@@ -2789,19 +2789,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@已掛載於多個路徑：%2$@。"
+            "value" : "%1$@ 已掛載於多個路徑：%2$@。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@已挂载于多个路径：%2$@。"
+            "value" : "%1$@ 已挂载于多个路径：%2$@。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@已掛載於多個路徑：%2$@。"
+            "value" : "%1$@ 已掛載於多個路徑：%2$@。"
           }
         }
       }
@@ -3099,19 +3099,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@已以唯讀模式掛載，請先解除掛載。"
+            "value" : "%@ 已以唯讀模式掛載，請先解除掛載。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@已以只读方式挂载，请先取消挂载。"
+            "value" : "%@ 已以只读方式挂载，请先取消挂载。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@已以唯讀模式掛載，請先解除掛載。"
+            "value" : "%@ 已以唯讀模式掛載，請先解除掛載。"
           }
         }
       }
@@ -3409,19 +3409,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@尚未安裝。"
+            "value" : "%@ 尚未安裝。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@未安装。"
+            "value" : "%@ 未安装。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@尚未安裝。"
+            "value" : "%@ 尚未安裝。"
           }
         }
       }
@@ -3719,19 +3719,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@是使用中的容器。"
+            "value" : "%@ 是使用中的容器。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@是已激活的容器。"
+            "value" : "%@ 是已激活的容器。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@是使用中的容器。"
+            "value" : "%@ 是使用中的容器。"
           }
         }
       }
@@ -4029,19 +4029,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@不是目錄。"
+            "value" : "%@ 不是目錄。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@不是目录。"
+            "value" : "%@ 不是目录。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@不是目錄。"
+            "value" : "%@ 不是目錄。"
           }
         }
       }
@@ -4339,19 +4339,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@未掛載。"
+            "value" : "%@ 未掛載。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@未挂载。"
+            "value" : "%@ 未挂载。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@未掛載。"
+            "value" : "%@ 未掛載。"
           }
         }
       }
@@ -4649,19 +4649,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@拒絕了產生的設定。"
+            "value" : "%@ 拒絕了產生的設定。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@拒绝了生成的配置。"
+            "value" : "%@ 拒绝了生成的配置。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@拒絕了產生的設定。"
+            "value" : "%@ 拒絕了產生的設定。"
           }
         }
       }
@@ -7446,19 +7446,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhone上的其他程式正在佔用連接埠%lld。"
+            "value" : "iPhone 上的其他程式正在佔用連接埠 %lld。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhone上的另一个程序正在使用端口%lld。"
+            "value" : "iPhone 上的另一个程序正在使用端口 %lld。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhone上的其他程式正在佔用連接埠%lld。"
+            "value" : "iPhone 上的其他程式正在佔用連接埠 %lld。"
           }
         }
       }
@@ -8066,19 +8066,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "封存檔URL"
+            "value" : "封存檔 URL"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "归档URL"
+            "value" : "归档 URL"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "封存檔URL"
+            "value" : "封存檔 URL"
           }
         }
       }
@@ -9616,19 +9616,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "背景%@"
+            "value" : "背景 %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "后台%@"
+            "value" : "后台 %@"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "背景%@"
+            "value" : "背景 %@"
           }
         }
       }
@@ -15200,19 +15200,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在設定%@"
+            "value" : "正在設定 %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在配置%@"
+            "value" : "正在配置 %@"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在設定%@"
+            "value" : "正在設定 %@"
           }
         }
       }
@@ -15820,19 +15820,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在設定Shell"
+            "value" : "正在設定 Shell"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在配置Shell"
+            "value" : "正在配置 Shell"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在設定Shell"
+            "value" : "正在設定 Shell"
           }
         }
       }
@@ -19230,19 +19230,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "無法移除範本用户%@。"
+            "value" : "無法移除範本用户 %@。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法移除模板用户%@。"
+            "value" : "无法移除模板用户 %@。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "無法移除範本使用者%@。"
+            "value" : "無法移除範本使用者 %@。"
           }
         }
       }
@@ -19540,19 +19540,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "無法確定%@的最新版本。"
+            "value" : "無法確定 %@ 的最新版本。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法确定%@的最新版本。"
+            "value" : "无法确定 %@ 的最新版本。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "無法確定%@的最新版本。"
+            "value" : "無法確定 %@ 的最新版本。"
           }
         }
       }
@@ -20780,19 +20780,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "無法啟用JIT"
+            "value" : "無法啟用 JIT"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法启用JIT"
+            "value" : "无法启用 JIT"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "無法啟用JIT"
+            "value" : "無法啟用 JIT"
           }
         }
       }
@@ -23260,19 +23260,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "無法啟動Linux"
+            "value" : "無法啟動 Linux"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法启动Linux"
+            "value" : "无法启动 Linux"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "無法啟動Linux"
+            "value" : "無法啟動 Linux"
           }
         }
       }
@@ -31323,19 +31323,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在啟用JIT⋯"
+            "value" : "正在啟用 JIT⋯"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在启用JIT…"
+            "value" : "正在启用 JIT…"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在啟用JIT⋯"
+            "value" : "正在啟用 JIT⋯"
           }
         }
       }
@@ -33183,19 +33183,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在輸出%@⋯"
+            "value" : "正在輸出 %@⋯"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在导出%@…"
+            "value" : "正在导出 %@…"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在輸出%@⋯"
+            "value" : "正在輸出 %@⋯"
           }
         }
       }
@@ -37843,19 +37843,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "前景%@"
+            "value" : "前景 %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "前台%@"
+            "value" : "前台 %@"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "前景%@"
+            "value" : "前景 %@"
           }
         }
       }
@@ -39083,19 +39083,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ghostty設定"
+            "value" : "Ghostty 設定"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ghostty配置"
+            "value" : "Ghostty 配置"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ghostty設定"
+            "value" : "Ghostty 設定"
           }
         }
       }
@@ -43122,19 +43122,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "初始化失敗，結束狀態為%d。"
+            "value" : "初始化失敗，結束狀態為 %d。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "初始化失败，退出码为%d。"
+            "value" : "初始化失败，退出码为 %d。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "初始化失敗，結束狀態為%d。"
+            "value" : "初始化失敗，結束狀態為 %d。"
           }
         }
       }
@@ -43432,19 +43432,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "初始化已被訊號%d終止。"
+            "value" : "初始化已被訊號 %d 終止。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "初始化已被信号%d终止。"
+            "value" : "初始化已被信号 %d 终止。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "初始化已被訊號%d終止。"
+            "value" : "初始化已被訊號 %d 終止。"
           }
         }
       }
@@ -44362,19 +44362,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在安裝%@"
+            "value" : "正在安裝 %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在安装%@"
+            "value" : "正在安装 %@"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在安裝%@"
+            "value" : "正在安裝 %@"
           }
         }
       }
@@ -47152,19 +47152,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "過去10天"
+            "value" : "過去 10 天"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "过去10天"
+            "value" : "过去 10 天"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "過去10天"
+            "value" : "過去 10 天"
           }
         }
       }
@@ -47462,19 +47462,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "過去24小時"
+            "value" : "過去 24 小時"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "过去24小时"
+            "value" : "过去 24 小时"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "過去24小時"
+            "value" : "過去 24 小時"
           }
         }
       }
@@ -50562,19 +50562,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "可能與iOS衝突"
+            "value" : "可能與 iOS 衝突"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "可能与iOS冲突"
+            "value" : "可能与 iOS 冲突"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "可能與iOS衝突"
+            "value" : "可能與 iOS 衝突"
           }
         }
       }
@@ -52732,19 +52732,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已以唯讀模式掛載於%@"
+            "value" : "已以唯讀模式掛載於 %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已以只读方式挂载于%@"
+            "value" : "已以只读方式挂载于 %@"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已以唯讀模式掛載於%@"
+            "value" : "已以唯讀模式掛載於 %@"
           }
         }
       }
@@ -53042,19 +53042,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已掛載於%@"
+            "value" : "已掛載於 %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已挂载于%@"
+            "value" : "已挂载于 %@"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已掛載於%@"
+            "value" : "已掛載於 %@"
           }
         }
       }
@@ -57382,19 +57382,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此容器未安裝Linux核心。請安裝一個核心，然後再試一次。"
+            "value" : "此容器未安裝 Linux 核心。請安裝一個核心，然後再試一次。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此容器未安装Linux内核。请安装一个内核，然后再试一次。"
+            "value" : "此容器未安装 Linux 内核。请安装一个内核，然后再试一次。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此容器未安裝Linux核心。請安裝一個核心，然後再試一次。"
+            "value" : "此容器未安裝 Linux 核心。請安裝一個核心，然後再試一次。"
           }
         }
       }
@@ -57692,19 +57692,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此封存檔中找不到Linux核心。"
+            "value" : "此封存檔中找不到 Linux 核心。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此归档中未找到Linux内核。"
+            "value" : "此归档中未找到 Linux 内核。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此封存檔中找不到Linux核心。"
+            "value" : "此封存檔中找不到 Linux 核心。"
           }
         }
       }
@@ -59864,19 +59864,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "找不到%@的掛載。"
+            "value" : "找不到 %@ 的掛載。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "找不到%@的挂载。"
+            "value" : "找不到 %@ 的挂载。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "找不到%@的掛載。"
+            "value" : "找不到 %@ 的掛載。"
           }
         }
       }
@@ -63277,19 +63277,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟URL"
+            "value" : "開啟 URL"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打开URL"
+            "value" : "打开 URL"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟URL"
+            "value" : "開啟 URL"
           }
         }
       }
@@ -63587,19 +63587,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在Safari開啟"
+            "value" : "在 Safari 開啟"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在Safari浏览器中打开"
+            "value" : "在 Safari 浏览器中打开"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在Safari中開啟"
+            "value" : "在 Safari 中開啟"
           }
         }
       }
@@ -74135,19 +74135,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "如要透過SSH登入，請設定密碼或允許公鑰認證。"
+            "value" : "如要透過 SSH 登入，請設定密碼或允許公鑰認證。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "若要通过SSH登录，请设置密码或允许公钥身份验证。"
+            "value" : "若要通过 SSH 登录，请设置密码或允许公钥身份验证。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "若要透過SSH登入，請設定密碼或允許公鑰認證。"
+            "value" : "若要透過 SSH 登入，請設定密碼或允許公鑰認證。"
           }
         }
       }
@@ -77235,19 +77235,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在啟動Linux"
+            "value" : "正在啟動 Linux"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在启动Linux"
+            "value" : "正在启动 Linux"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在啟動Linux"
+            "value" : "正在啟動 Linux"
           }
         }
       }
@@ -77545,19 +77545,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在啟動Linux⋯"
+            "value" : "正在啟動 Linux⋯"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在启动Linux…"
+            "value" : "正在启动 Linux…"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在啟動Linux⋯"
+            "value" : "正在啟動 Linux⋯"
           }
         }
       }
@@ -78785,19 +78785,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipt狀態"
+            "value" : "Swipt 狀態"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipt状态"
+            "value" : "Swipt 状态"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipt狀態"
+            "value" : "Swipt 狀態"
           }
         }
       }
@@ -79095,19 +79095,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipt權杖"
+            "value" : "Swipt 權杖"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipt令牌"
+            "value" : "Swipt 令牌"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipt權杖"
+            "value" : "Swipt 權杖"
           }
         }
       }
@@ -79405,19 +79405,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm初始化"
+            "value" : "Swipterm 初始化"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm初始化"
+            "value" : "Swipterm 初始化"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm初始化"
+            "value" : "Swipterm 初始化"
           }
         }
       }
@@ -81575,19 +81575,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "映像檔的os-release沒有%@。"
+            "value" : "映像檔的 os-release 沒有 %@。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "映像的os-release中没有%@。"
+            "value" : "映像的 os-release 中没有 %@。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "映像檔的os-release沒有%@。"
+            "value" : "映像檔的 os-release 沒有 %@。"
           }
         }
       }
@@ -82505,19 +82505,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "工作階段已結束，結束狀態為%d。"
+            "value" : "工作階段已結束，結束狀態為 %d。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "会话已退出，退出码为%d。"
+            "value" : "会话已退出，退出码为 %d。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "工作階段已結束，結束狀態為%d。"
+            "value" : "工作階段已結束，結束狀態為 %d。"
           }
         }
       }
@@ -82815,19 +82815,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "工作階段已被訊號%d終止。"
+            "value" : "工作階段已被訊號 %d 終止。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "会话已被信号%d终止。"
+            "value" : "会话已被信号 %d 终止。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "工作階段已被訊號%d終止。"
+            "value" : "工作階段已被訊號 %d 終止。"
           }
         }
       }
@@ -83745,19 +83745,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此封存檔不是Swipterm容器。"
+            "value" : "此封存檔不是 Swipterm 容器。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此归档不是Swipterm容器。"
+            "value" : "此归档不是 Swipterm 容器。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此封存檔不是Swipterm容器。"
+            "value" : "此封存檔不是 Swipterm 容器。"
           }
         }
       }
@@ -84055,19 +84055,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此核心不支援VirtioFS。"
+            "value" : "此核心不支援 VirtioFS。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此内核不支持VirtioFS。"
+            "value" : "此内核不支持 VirtioFS。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此核心不支援VirtioFS。"
+            "value" : "此核心不支援 VirtioFS。"
           }
         }
       }
@@ -84365,19 +84365,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此系統沒有init系統。"
+            "value" : "此系統沒有 init 系統。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此系统没有init系统。"
+            "value" : "此系统没有 init 系统。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此系統沒有init系統。"
+            "value" : "此系統沒有 init 系統。"
           }
         }
       }
@@ -85295,19 +85295,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "如要使用root，請開啟「不使用獨立用户」。"
+            "value" : "如要使用 root，請開啟「不使用獨立用户」。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "若要使用root，请打开“不使用独立用户”。"
+            "value" : "若要使用 root，请打开“不使用独立用户”。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "若要使用root，請開啟「不使用獨立使用者」。"
+            "value" : "若要使用 root，請開啟「不使用獨立使用者」。"
           }
         }
       }
@@ -88085,19 +88085,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請使用%lld至%lld之間的連接埠。"
+            "value" : "請使用 %lld 至 %lld 之間的連接埠。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请使用%lld到%lld之间的端口。"
+            "value" : "请使用 %lld 到 %lld 之间的端口。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請使用%lld到%lld之間的連接埠。"
+            "value" : "請使用 %lld 到 %lld 之間的連接埠。"
           }
         }
       }
@@ -88395,19 +88395,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最多可使用32個小寫字母、數字、底線（_）和連字號（-），並以字母或底線開頭。"
+            "value" : "最多可使用 32 個小寫字母、數字、底線（_）和連字號（-），並以字母或底線開頭。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最多使用32个小写字母、数字、下划线 (_) 和连字符 (-)，并以字母或下划线开头。"
+            "value" : "最多使用 32 个小写字母、数字、下划线 (_) 和连字符 (-)，并以字母或下划线开头。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最多可使用32個小寫字母、數字、底線（_）和連字號（-），且開頭須為字母或底線。"
+            "value" : "最多可使用 32 個小寫字母、數字、底線（_）和連字號（-），且開頭須為字母或底線。"
           }
         }
       }
@@ -90875,19 +90875,19 @@
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iOS亦會使用此連接埠。轉送此連接埠可能會導致系統功能運作異常。"
+            "value" : "iOS 亦會使用此連接埠。轉送此連接埠可能會導致系統功能運作異常。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iOS也会使用此端口。转发此端口可能会导致系统功能异常。"
+            "value" : "iOS 也会使用此端口。转发此端口可能会导致系统功能异常。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iOS也會使用此連接埠。轉送此連接埠可能會導致系統功能運作異常。"
+            "value" : "iOS 也會使用此連接埠。轉送此連接埠可能會導致系統功能運作異常。"
           }
         }
       }
