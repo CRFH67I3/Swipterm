@@ -45,7 +45,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
   build_ios:
     name: Build iOS (App Store)
-    if: needs.calculate_version.outputs.app_changed == 'true' && needs.calculate_version.outputs.app_store == 'true'
+    if: false && needs.calculate_version.outputs.app_changed == 'true' && needs.calculate_version.outputs.app_store == 'true'
     runs-on: xcode-27
     needs:
       - calculate_version
