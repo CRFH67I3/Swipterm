@@ -1,0 +1,70 @@
+name: iOS Unsigned Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ios-unsigned.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    name: Build Swipterm (unsigned)
+    runs-on: xcode-27
+    timeout-minutes: 240
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Show runner toolchain
+        run: |
+          df -h
+          sw_vers
+          ls -d /Applications/Xcode*.app
+
+      - name: Select Xcode
+        run: .github/select_xcode.sh
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Install xcbeautify
+        run: command -v xcbeautify || brew install xcbeautify
+
+      - name: Build unsigned archive and package (SIDELOAD)
+        run: |
+          set -o pipefail
+          make archive_ios_ipa 2>&1 | tee ~/swipterm-build.log
+        env:
+          XCODEBUILD_FLAGS: MARKETING_VERSION=0.1.0 CURRENT_PROJECT_VERSION=1
+
+      - name: List outputs
+        run: ls -la build
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Swipterm-unsigned-ipa
+          path: |
+            build/Swipterm.ipa
+            build/Swipterm.tipa
+            build/Swipterm-iphoneos-arm64.deb
+            build/Swipterm-iphoneos-arm64e.deb
+          if-no-files-found: error
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: swipterm-build-log
+          path: ~/swipterm-build.log
+          if-no-files-found: ignore
