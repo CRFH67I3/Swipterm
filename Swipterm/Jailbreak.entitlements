@@ -17,6 +17,8 @@
 	<true/>
 	<key>com.apple.private.memorystatus</key>
 	<true/>
+	<key>com.apple.private.persona-mgmt</key>
+	<true/>
 	<key>com.apple.private.security.no-sandbox</key>
 	<true/>
 	<key>com.apple.private.security.storage.AppBundles</key>
@@ -66,6 +68,9 @@
 		<string>AGXSharedUserClient</string>
 		<string>AppleJPEGDriverUserClient</string>
 		<string>AppleParavirtDeviceUserClient</string>
+		<string>AppleUSBHostDeviceUserClient</string>
+		<string>AppleUSBHostFrameworkDeviceClient</string>
+		<string>AppleUSBHostFrameworkInterfaceClient</string>
 		<string>AppleVirtIONeuralEngineDeviceUserClient</string>
 		<string>H11ANEInDirectPathClient</string>
 		<string>IOAccelContext</string>
@@ -93,6 +98,9 @@
 		<string>AGXSharedUserClient</string>
 		<string>AppleJPEGDriverUserClient</string>
 		<string>AppleParavirtDeviceUserClient</string>
+		<string>AppleUSBHostDeviceUserClient</string>
+		<string>AppleUSBHostFrameworkDeviceClient</string>
+		<string>AppleUSBHostFrameworkInterfaceClient</string>
 		<string>AppleVirtIONeuralEngineDeviceUserClient</string>
 		<string>H11ANEInDirectPathClient</string>
 		<string>IOAccelContext</string>

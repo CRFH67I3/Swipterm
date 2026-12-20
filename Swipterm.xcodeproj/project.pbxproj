@@ -7,12 +7,13 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		5D0000000000000000000201 /* SwiptermKit in Frameworks */ = {isa = PBXBuildFile; productRef = 5D0000000000000000000A05 /* SwiptermKit */; };
+		5D0000000000000000000201 /* SwiptermRuntime in Frameworks */ = {isa = PBXBuildFile; productRef = 5D0000000000000000000A05 /* SwiptermRuntime */; };
 		5D0000000000000000000202 /* GhosttyTerminal in Frameworks */ = {isa = PBXBuildFile; productRef = 5D0000000000000000000A02 /* GhosttyTerminal */; };
 		5D0000000000000000000203 /* GhosttyTheme in Frameworks */ = {isa = PBXBuildFile; productRef = 5D0000000000000000000A03 /* GhosttyTheme */; };
 		5D0000000000000000000204 /* GRDB in Frameworks */ = {isa = PBXBuildFile; productRef = 5D0000000000000000000A07 /* GRDB */; };
 		5D0000000000000000000205 /* Perception in Frameworks */ = {isa = PBXBuildFile; productRef = 5D0000000000000000000A09 /* Perception */; };
-		5D0000000000000000000206 /* SwiptermKernel in Frameworks */ = {isa = PBXBuildFile; productRef = 5D0000000000000000000A0B /* SwiptermKernel */; };
+		5D0000000000000000000207 /* SwiptermRuntime in Frameworks */ = {isa = PBXBuildFile; productRef = 5D0000000000000000000A0C /* SwiptermRuntime */; };
+		5D0000000000000000000208 /* SwiptermRuntime in Embed Frameworks */ = {isa = PBXBuildFile; productRef = 5D0000000000000000000A05 /* SwiptermRuntime */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -25,9 +26,24 @@
 		};
 /* End PBXContainerItemProxy section */
 
+/* Begin PBXCopyFilesBuildPhase section */
+		5D0000000000000000000409 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				5D0000000000000000000208 /* SwiptermRuntime in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
 		5D0000000000000000000101 /* Swipterm.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Swipterm.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		5D0000000000000000000102 /* SwiptermScreenshotTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SwiptermScreenshotTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		5D0000000000000000000103 /* usb-helper */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "usb-helper"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -56,6 +72,11 @@
 			path = SwiptermScreenshotTests;
 			sourceTree = "<group>";
 		};
+		5D0000000000000000000303 /* USBHelper */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = USBHelper;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -63,12 +84,11 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				5D0000000000000000000201 /* SwiptermKit in Frameworks */,
+				5D0000000000000000000201 /* SwiptermRuntime in Frameworks */,
 				5D0000000000000000000202 /* GhosttyTerminal in Frameworks */,
 				5D0000000000000000000203 /* GhosttyTheme in Frameworks */,
 				5D0000000000000000000204 /* GRDB in Frameworks */,
 				5D0000000000000000000205 /* Perception in Frameworks */,
-				5D0000000000000000000206 /* SwiptermKernel in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -76,6 +96,14 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5D0000000000000000000408 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5D0000000000000000000207 /* SwiptermRuntime in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -87,6 +115,7 @@
 			children = (
 				5D0000000000000000000301 /* Swipterm */,
 				5D0000000000000000000302 /* SwiptermScreenshotTests */,
+				5D0000000000000000000303 /* USBHelper */,
 				5D0000000000000000000013 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -96,6 +125,7 @@
 			children = (
 				5D0000000000000000000101 /* Swipterm.app */,
 				5D0000000000000000000102 /* SwiptermScreenshotTests.xctest */,
+				5D0000000000000000000103 /* usb-helper */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -110,6 +140,7 @@
 				5D0000000000000000000401 /* Sources */,
 				5D0000000000000000000402 /* Frameworks */,
 				5D0000000000000000000403 /* Resources */,
+				5D0000000000000000000409 /* Embed Frameworks */,
 			);
 			buildRules = (
 			);
@@ -122,10 +153,9 @@
 			packageProductDependencies = (
 				5D0000000000000000000A02 /* GhosttyTerminal */,
 				5D0000000000000000000A03 /* GhosttyTheme */,
-				5D0000000000000000000A05 /* SwiptermKit */,
+				5D0000000000000000000A05 /* SwiptermRuntime */,
 				5D0000000000000000000A07 /* GRDB */,
 				5D0000000000000000000A09 /* Perception */,
-				5D0000000000000000000A0B /* SwiptermKernel */,
 			);
 			productName = Swipterm;
 			productReference = 5D0000000000000000000101 /* Swipterm.app */;
@@ -152,6 +182,28 @@
 			productReference = 5D0000000000000000000102 /* SwiptermScreenshotTests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		5D0000000000000000000503 /* USBHelper */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5D0000000000000000000704 /* Build configuration list for PBXNativeTarget "USBHelper" */;
+			buildPhases = (
+				5D0000000000000000000407 /* Sources */,
+				5D0000000000000000000408 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				5D0000000000000000000303 /* USBHelper */,
+			);
+			name = USBHelper;
+			packageProductDependencies = (
+				5D0000000000000000000A0C /* SwiptermRuntime */,
+			);
+			productName = "usb-helper";
+			productReference = 5D0000000000000000000103 /* usb-helper */;
+			productType = "com.apple.product-type.tool";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -168,6 +220,9 @@
 					5D0000000000000000000502 = {
 						CreatedOnToolsVersion = 27.2;
 						TestTargetID = 5D0000000000000000000501;
+					};
+					5D0000000000000000000503 = {
+						CreatedOnToolsVersion = 27.2;
 					};
 				};
 			};
@@ -244,6 +299,7 @@
 			targets = (
 				5D0000000000000000000501 /* Swipterm */,
 				5D0000000000000000000502 /* SwiptermScreenshotTests */,
+				5D0000000000000000000503 /* USBHelper */,
 			);
 		};
 /* End PBXProject section */
@@ -274,6 +330,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		5D0000000000000000000404 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5D0000000000000000000407 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -525,6 +588,32 @@
 			};
 			name = Release;
 		};
+		5D0000000000000000000607 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGNING_ALLOWED = NO;
+				INSTALL_PATH = /usr/libexec;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_NAME = "usb-helper";
+				SKIP_INSTALL = NO;
+				SUPPORTED_PLATFORMS = iphoneos;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		5D0000000000000000000608 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGNING_ALLOWED = NO;
+				INSTALL_PATH = /usr/libexec;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_NAME = "usb-helper";
+				SKIP_INSTALL = NO;
+				SUPPORTED_PLATFORMS = iphoneos;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -555,6 +644,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		5D0000000000000000000704 /* Build configuration list for PBXNativeTarget "USBHelper" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5D0000000000000000000607 /* Debug */,
+				5D0000000000000000000608 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
@@ -571,7 +669,7 @@
 			repositoryURL = "https://github.com/swipt-automation/SwiptermKit";
 			requirement = {
 				kind = upToNextMinorVersion;
-				minimumVersion = 0.2.2026120804;
+				minimumVersion = 0.2.2026122002;
 			};
 		};
 		5D0000000000000000000A06 /* XCRemoteSwiftPackageReference "GRDB" */ = {
@@ -603,10 +701,10 @@
 			package = 5D0000000000000000000A01 /* XCRemoteSwiftPackageReference "libghostty-spm" */;
 			productName = GhosttyTheme;
 		};
-		5D0000000000000000000A05 /* SwiptermKit */ = {
+		5D0000000000000000000A05 /* SwiptermRuntime */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 5D0000000000000000000A04 /* XCRemoteSwiftPackageReference "SwiptermKit" */;
-			productName = SwiptermKit;
+			productName = SwiptermRuntime;
 		};
 		5D0000000000000000000A07 /* GRDB */ = {
 			isa = XCSwiftPackageProductDependency;
@@ -618,10 +716,10 @@
 			package = 5D0000000000000000000A08 /* XCRemoteSwiftPackageReference "swift-perception" */;
 			productName = Perception;
 		};
-		5D0000000000000000000A0B /* SwiptermKernel */ = {
+		5D0000000000000000000A0C /* SwiptermRuntime */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 5D0000000000000000000A04 /* XCRemoteSwiftPackageReference "SwiptermKit" */;
-			productName = SwiptermKernel;
+			productName = SwiptermRuntime;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

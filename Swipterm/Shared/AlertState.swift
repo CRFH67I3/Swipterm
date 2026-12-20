@@ -18,9 +18,9 @@ struct AlertState {
         self.actions = actions
     }
 
-    init(_ failure: String, errorMessage: String) {
+    init(_ failure: String, errorMessage: String, actions extraActions: [Action] = []) {
         let message = errorMessage.trimmingCharacters(in: .whitespacesAndNewlines)
-        var actions = [Action(label: String(localized: "OK"), role: .cancel) {}]
+        var actions = extraActions + [Action(label: String(localized: "OK"), role: .cancel) {}]
         if !message.isEmpty {
             actions.insert(Action(label: String(localized: "Copy"), role: nil) {
                 UIPasteboard.general.string = "\(failure)\n\(message)"
@@ -34,7 +34,11 @@ extension View {
     func alert(_ state: Binding<AlertState?>) -> some View {
         alert(
             state.wrappedValue?.title ?? "",
-            isPresented: Binding { state.wrappedValue != nil } set: { if !$0 { state.wrappedValue = nil } },
+            isPresented: Binding { state.wrappedValue != nil } set: {
+                if !$0 {
+                    state.wrappedValue = nil
+                }
+            },
             presenting: state.wrappedValue
         ) { alert in
             ForEach(alert.actions.indices, id: \.self) { index in

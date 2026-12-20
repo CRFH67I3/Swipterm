@@ -91,6 +91,7 @@ nonisolated extension HostCommands {
         let importedFonts: [String]
         let allMonospaceFonts: [String]
         let tabs: [(value: String, description: String)]
+        let usb: USBCompletionState
     }
 
     #if DEBUG || SIDELOAD

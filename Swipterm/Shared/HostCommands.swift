@@ -68,6 +68,7 @@ nonisolated struct HostCommands: Sendable {
             mountCommandEntry,
             ("umount", "<dir>", "Unmount a host directory"),
             ("port", "[<command>]", "Manage container port forwarding"),
+            ("usb", "[<command>]", "Manage USB devices"),
             ("container", "<command>", "Manage containers"),
             ("power", "[options|reset]", "Show or reset power usage statistics"),
             ("font", "[<command>]", "Manage terminal fonts"),
@@ -188,6 +189,7 @@ nonisolated struct HostCommands: Sendable {
             case "mount": Self.mountUsage
             case "umount", "unmount": Self.umountUsage
             case "port": Self.portUsage
+            case "usb": Self.usbUsage
             case "container": Self.containerUsage
             case "power": Self.powerUsageText
             case "font": Self.fontUsage
@@ -227,6 +229,8 @@ nonisolated struct HostCommands: Sendable {
             return try await handleUnmount(invocation, arguments: rest)
         case "port":
             return try await handlePort(invocation, arguments: rest)
+        case "usb":
+            return try await handleUSB(invocation, arguments: rest)
         case "container":
             return try await handleContainer(invocation, arguments: rest)
         case "power":
@@ -379,7 +383,8 @@ nonisolated struct HostCommands: Sendable {
                 forwardedPorts: forwardedPorts,
                 importedFonts: importedFonts,
                 allMonospaceFonts: allMonospace,
-                tabs: tabs
+                tabs: tabs,
+                usb: usbCompletionState()
             )
         }
         let items = Self.completionCandidates(for: words, state: state)
@@ -456,6 +461,9 @@ nonisolated struct HostCommands: Sendable {
                 unforwarded: state.unforwardedPorts,
                 forwarded: state.forwardedPorts
             )
+
+        case "usb":
+            return usbCompletionCandidates(for: Array(words.dropFirst()), state: state.usb)
 
         case "power":
             return powerCompletionCandidates(for: Array(words.dropFirst()))
