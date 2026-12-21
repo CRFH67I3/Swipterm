@@ -3,42 +3,51 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-struct HostMountsSection: View {
-    @Binding var path: [ContainerRoute]
+struct MountPanel: View {
+    private enum Route: Hashable {
+        case new
+        case edit(HostMountStore.Entry)
+    }
 
     @Environment(HostMountStore.self) private var hostMounts
+    @State private var path: [Route] = []
 
     var body: some View {
         WithPerceptionTracking {
             let entries = hostMounts.entries
-            Section {
-                if entries.isEmpty {
-                    Button("New Mount") {
-                        path.append(.newMount)
-                    }
-                } else {
-                    ForEach(entries) { entry in
-                        NavigationLinkCompat(value: ContainerRoute.editMount(entry), path: $path) {
-                            HostMountRow(entry: entry)
+            NavigationStackCompat(path: $path) {
+                Form {
+                    if entries.isEmpty {
+                        Button("New Mount") {
+                            path.append(.new)
+                        }
+                    } else {
+                        ForEach(entries) { entry in
+                            NavigationLinkCompat(value: Route.edit(entry), path: $path) {
+                                HostMountRow(entry: entry)
+                            }
                         }
                     }
                 }
-            } header: {
-                if entries.isEmpty {
-                    Text("Mounts")
-                } else {
-                    HStack {
-                        Text("Mounts")
-                        Spacer()
-                        Button {
-                            path.append(.newMount)
-                        } label: {
-                            Image(systemName: "plus")
-                        }
-                        .accessibilityLabel(Text("New Mount"))
+                .navigationTitle("Mounts")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarItemCompat(isPresent: !entries.isEmpty, placement: .navigationBarTrailing) {
+                    Button {
+                        path.append(.new)
+                    } label: {
+                        Label("New Mount", systemImage: "plus")
+                    }
+                }
+                .navigationDestinationCompat(for: Route.self, path: $path) { route in
+                    switch route {
+                    case .new:
+                        HostMountEditorView(existing: nil)
+                    case let .edit(entry):
+                        HostMountEditorView(existing: entry)
                     }
                 }
             }
+            .frame(idealWidth: 320, idealHeight: 420)
         }
     }
 }
@@ -78,7 +87,7 @@ private struct HostMountRow: View {
     }
 }
 
-struct HostMountEditorView: View {
+private struct HostMountEditorView: View {
     private enum Field {
         case hostPath
         case guestPath

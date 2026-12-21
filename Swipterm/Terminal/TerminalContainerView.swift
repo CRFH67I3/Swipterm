@@ -25,8 +25,13 @@ struct TerminalContainerView: View {
                 onOpenSettings: { showSettings = true },
                 onSetupCallbacks: setupCallbacks
             )
+            .onGeometryChangeCompat(for: Bool.self) { window in
+                window.size.width > window.size.height
+            } action: { isLandscape in
+                splitState.isLandscape = isLandscape
+            }
             .ignoresSafeArea()
-            .modifier(HorizontalBarsOnlyModifier())
+            .modifier(TerminalToolbarBehavior(allowsVertical: splitState.isLandscape))
             .background {
                 if isRunning {
                     TerminalKeyboardShortcuts(
@@ -160,13 +165,15 @@ struct TerminalContainerView: View {
 
 @Perceptible
 private final class TerminalSplitPresentationState {
+    var isPanelVisible = false
+    var isLandscape = false
     var isSidebarOverlayVisible = false
     var isSidebarVisible = false
     var isSettingsPresented = false
     var isShortcutsPresented = false
 
     var isTerminalInputActive: Bool {
-        !isSidebarOverlayVisible && !isSettingsPresented && !isShortcutsPresented
+        !isSidebarOverlayVisible && !isSettingsPresented && !isShortcutsPresented && !isPanelVisible
     }
 }
 
@@ -183,7 +190,7 @@ private struct TerminalSplitViewRepresentable: UIViewControllerRepresentable {
     #endif
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(splitState: splitState, onOpenSettings: onOpenSettings)
+        Coordinator(splitState: splitState)
     }
 
     func makeUIViewController(context: Context) -> UIViewController {
@@ -196,22 +203,17 @@ private struct TerminalSplitViewRepresentable: UIViewControllerRepresentable {
         splitViewController.maximumPrimaryColumnWidth = 320
 
         let coordinator = context.coordinator
-        let cornerMetrics = SidebarCornerMetrics()
+        let onManageShortcuts = {
+            coordinator.hideSidebarIfOverlay()
+            coordinator.splitState.isShortcutsPresented = true
+        }
         let primaryHosting = UIHostingController(
             rootView: TerminalSidebarView(
                 sessionManager: sessionManager,
-                cornerMetrics: cornerMetrics,
                 showsHideButton: { splitState.isSidebarOverlayVisible },
                 onHideSidebar: { coordinator.splitViewController?.hide(.primary) },
                 onSelectSession: { coordinator.hideSidebarIfOverlay() },
-                onOpenSettings: {
-                    coordinator.hideSidebarIfOverlay()
-                    coordinator.onOpenSettings()
-                },
-                onManageShortcuts: {
-                    coordinator.hideSidebarIfOverlay()
-                    coordinator.splitState.isShortcutsPresented = true
-                }
+                onManageShortcuts: onManageShortcuts
             )
             #if SWIPTERM_STORE_SCREENSHOTS && targetEnvironment(simulator)
             .modifier(StoreScreenshotLocaleModifier(localization: screenshotLocalization))
@@ -221,18 +223,14 @@ private struct TerminalSplitViewRepresentable: UIViewControllerRepresentable {
         if #available(iOS 16.4, *) {
             primaryHosting.safeAreaRegions = .container
         }
-        if #available(iOS 26.0, *) {
-            let cornerProbe = WindowCornerProbeView { leading in
-                cornerMetrics.windowLeadingRadius = leading
-            }
-            cornerProbe.frame = splitViewController.view.bounds
-            splitViewController.view.insertSubview(cornerProbe, at: 0)
-        }
         let secondaryHosting = UIHostingController(
             rootView: TerminalDetailView(
                 sessionManager: sessionManager,
                 splitState: splitState,
                 onToggleSidebar: { coordinator.toggleSidebar() },
+                onAdd: { coordinator.hideSidebarIfOverlay() },
+                onManageShortcuts: onManageShortcuts,
+                onOpenSettings: onOpenSettings,
                 onSetupCallbacks: onSetupCallbacks
             )
             #if SWIPTERM_STORE_SCREENSHOTS && targetEnvironment(simulator)
@@ -263,7 +261,6 @@ private struct TerminalSplitViewRepresentable: UIViewControllerRepresentable {
 
     func updateUIViewController(_: UIViewController, context: Context) {
         let splitViewController = context.coordinator.splitViewController!
-        context.coordinator.onOpenSettings = onOpenSettings
         #if SWIPTERM_STORE_SCREENSHOTS && targetEnvironment(simulator)
             let isRTL = context.environment.layoutDirection == .rightToLeft
             splitViewController.view.semanticContentAttribute = isRTL ? .forceRightToLeft : .forceLeftToRight
@@ -320,14 +317,12 @@ private struct TerminalSplitViewRepresentable: UIViewControllerRepresentable {
 
     final class Coordinator: NSObject, UISplitViewControllerDelegate {
         let splitState: TerminalSplitPresentationState
-        var onOpenSettings: () -> Void
         weak var splitViewController: UISplitViewController?
         weak var secondaryHosting: UIViewController?
         var lastIsCompact: Bool?
 
-        init(splitState: TerminalSplitPresentationState, onOpenSettings: @escaping () -> Void) {
+        init(splitState: TerminalSplitPresentationState) {
             self.splitState = splitState
-            self.onOpenSettings = onOpenSettings
         }
 
         func toggleSidebar() {
@@ -367,12 +362,29 @@ private struct TerminalSplitViewRepresentable: UIViewControllerRepresentable {
 }
 
 private struct TerminalDetailView: View {
+    private enum Panel: Identifiable {
+        case network
+        case usb
+        case mount
+
+        var id: Self { self }
+    }
+
     let sessionManager: TerminalSessionManager
     let splitState: TerminalSplitPresentationState
     let onToggleSidebar: () -> Void
+    let onAdd: () -> Void
+    let onManageShortcuts: () -> Void
+    let onOpenSettings: () -> Void
     let onSetupCallbacks: (TerminalSession) -> Void
 
+    @State private var panel: Panel?
+    @Environment(\.supportsVerticalToolbar) private var supportsVerticalToolbar
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var usesVerticalToolbar: Bool {
+        splitState.isLandscape && supportsVerticalToolbar
+    }
 
     var body: some View {
         WithPerceptionTracking {
@@ -390,7 +402,31 @@ private struct TerminalDetailView: View {
             }
             .navigationTitle(isRunning && horizontalSizeClass == .regular ? "" : (sessionManager.activeSession?.title ?? ""))
             .navigationBarTitleDisplayMode(.inline)
-            .modifier(HorizontalBarsOnlyModifier())
+            .modifier(TerminalToolbarBehavior(allowsVertical: splitState.isLandscape))
+            .popover(
+                item: $panel,
+                attachmentAnchor: .point(usesVerticalToolbar ? .trailing : .topTrailing),
+                arrowEdge: usesVerticalToolbar ? .trailing : .top
+            ) { panel in
+                Group {
+                    switch panel {
+                    case .network:
+                        NetworkPanel(monitor: sessionManager.services.system.network)
+                    case .usb:
+                        USBPanel(monitor: sessionManager.services.system.usb)
+                    case .mount:
+                        MountPanel()
+                            .environment(sessionManager.services.hostMounts)
+                    }
+                }
+                .onAppear { splitState.isPanelVisible = true }
+                .onDisappear { splitState.isPanelVisible = false }
+            }
+            .onChangeCompat(of: isRunning) { running in
+                if !running {
+                    panel = nil
+                }
+            }
             .sheet(isPresented: Perception.Bindable(splitState).isShortcutsPresented) {
                 NavigationStackCompat {
                     ManageShortcutsView(services: sessionManager.services)
@@ -446,9 +482,12 @@ private struct TerminalDetailView: View {
                     sidebarToggle
                 }
             }
-            if !splitState.isSidebarVisible {
+            if #available(iOS 27.1, *), usesVerticalToolbar {
+                verticalActions
+            } else {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    othersMenu
+                    moreMenu
+                        .menuOrder(.fixed)
                 }
             }
             if horizontalSizeClass == .regular {
@@ -457,7 +496,11 @@ private struct TerminalDetailView: View {
                     showsActiveSessionOnly: splitState.isSidebarVisible,
                     columnWidth: columnWidth
                 )
-                if #available(iOS 26.0, *) {
+                if #available(iOS 27.1, *) {
+                    ToolbarItem(placement: .principal) { tabBar }
+                        .sharedBackgroundVisibility(.hidden)
+                        .axisBehavior(.horizontalOnly)
+                } else if #available(iOS 26.0, *) {
                     ToolbarItem(placement: .principal) { tabBar }
                         .sharedBackgroundVisibility(.hidden)
                 } else {
@@ -475,8 +518,8 @@ private struct TerminalDetailView: View {
             }
         }
         ToolbarItemGroup(placement: .navigationBarTrailing) {
-            if isRunning, !splitState.isSidebarVisible {
-                othersMenu
+            if isRunning {
+                moreMenu
             }
         }
         ToolbarItemGroup(placement: .principal) {
@@ -500,66 +543,126 @@ private struct TerminalDetailView: View {
         .toolbarSymbolTint()
     }
 
-    private var othersMenu: some View {
-        Menu {
-            Section("New") {
-                NewSessionMenuItems(sessionManager: sessionManager, onAdd: {})
+    @available(iOS 27.1, *)
+    @ToolbarContentBuilder
+    private var verticalActions: some ToolbarContent {
+        let system = sessionManager.services.system
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            NewSessionMenu(sessionManager: sessionManager, onAdd: onAdd, onManageShortcuts: onManageShortcuts)
+                .menuOrder(.fixed)
+            Button {
+                panel = .network
+            } label: {
+                Label("Network", systemImage: "network")
             }
-            Section {
-                Button {
-                    sessionManager.activeSession?.search.present()
-                } label: {
-                    Label("Find", systemImage: "magnifyingglass")
-                }
-                Button {
-                    splitState.isShortcutsPresented = true
-                } label: {
-                    Label("Manage Shortcuts", systemImage: "slider.horizontal.3")
-                }
+            .badge(system.network.hasNewPorts ? Text("") : nil)
+            Button {
+                panel = .usb
+            } label: {
+                Label("USB", systemImage: "cable.connector")
             }
+            .badge(system.usb.hasNewDevices ? Text("") : nil)
+            Menu {
+                Section {
+                    findAndSettings
+                }
+                powerSection
+            } label: {
+                Label("Other", systemImage: "ellipsis")
+            }
+            .menuOrder(.fixed)
+        }
+        .axisBehavior(.verticalPreferred)
+    }
+
+    private var moreMenu: some View {
+        WithPerceptionTracking {
+            let system = sessionManager.services.system
+            let hasNewPorts = system.network.hasNewPorts
+            let hasNewDevices = system.usb.hasNewDevices
+            Menu {
+                Section("New") {
+                    NewSessionMenuItems(sessionManager: sessionManager, onAdd: onAdd)
+                }
+                Section {
+                    Button(action: onManageShortcuts) {
+                        Label("Manage Shortcuts", systemImage: "slider.horizontal.3")
+                    }
+                    findAndSettings
+                }
+                Section("Management") {
+                    Button {
+                        panel = .network
+                    } label: {
+                        Label("Network", systemImage: "network")
+                        if hasNewPorts {
+                            Text("New Ports")
+                        }
+                    }
+                    Button {
+                        panel = .usb
+                    } label: {
+                        Label("USB", systemImage: "cable.connector")
+                        if hasNewDevices {
+                            Text("New Devices")
+                        }
+                    }
+                    Button {
+                        panel = .mount
+                    } label: {
+                        Label("Mount", systemImage: "folder")
+                    }
+                }
+                powerSection
+            } label: {
+                ToolbarSymbolLabel(title: "More", symbol: "ellipsis")
+            }
+            .toolbarSymbolTint()
+        }
+    }
+
+    @ViewBuilder
+    private var findAndSettings: some View {
+        Button {
+            sessionManager.activeSession?.search.present()
         } label: {
-            ToolbarSymbolLabel(title: "Others", symbol: "ellipsis")
+            Label("Find", systemImage: "magnifyingglass")
         }
-        .toolbarSymbolTint()
-    }
-}
-
-@available(iOS 26.0, *)
-private final class WindowCornerProbeView: UIView {
-    private let onChange: (CGFloat) -> Void
-    private var lastLeading: CGFloat = -1
-
-    init(onChange: @escaping (CGFloat) -> Void) {
-        self.onChange = onChange
-        super.init(frame: .zero)
-        isUserInteractionEnabled = false
-        autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        cornerConfiguration = .corners(radius: .containerConcentric())
+        Button(action: onOpenSettings) {
+            Label("Settings", systemImage: "gearshape")
+        }
     }
 
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) {
-        fatalError()
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        guard !bounds.isEmpty, window != nil else { return }
-        let isRTL = effectiveUserInterfaceLayoutDirection == .rightToLeft
-        let leading = effectiveRadius(corner: isRTL ? .bottomRight : .bottomLeft)
-        guard leading != lastLeading else { return }
-        lastLeading = leading
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            onChange(lastLeading)
+    private var powerSection: some View {
+        let system = sessionManager.services.system
+        return Section("Power") {
+            Button(action: system.shutDown) {
+                Label("Poweroff", systemImage: "power")
+            }
+            Button {
+                system.restart()
+            } label: {
+                Label("Reboot", systemImage: "arrow.clockwise")
+            }
         }
     }
 }
 
-private struct HorizontalBarsOnlyModifier: ViewModifier {
+private extension EnvironmentValues {
+    var supportsVerticalToolbar: Bool {
+        if #available(iOS 27.1, *) {
+            return toolbarVerticalEdge != nil
+        }
+        return false
+    }
+}
+
+private struct TerminalToolbarBehavior: ViewModifier {
+    let allowsVertical: Bool
+
     func body(content: Content) -> some View {
         if #available(iOS 27.1, *) {
-            content.toolbarVerticalBehavior(.disabled)
+            content.toolbarVerticalBehavior(allowsVertical ? .automatic : .disabled)
         } else {
             content
         }

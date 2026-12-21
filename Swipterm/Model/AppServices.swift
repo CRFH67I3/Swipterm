@@ -44,7 +44,7 @@ final class AppServices {
                 catalog: catalog,
                 powerUsage: powerUsage
             )
-            system = LinuxSystem(store: containers, location: location, powerUsage: powerUsage, portForwarding: portForwarding, host: host)
+            system = LinuxSystem(store: containers, location: location, powerUsage: powerUsage, portForwarding: portForwarding, usb: USBStore(database: database, preferences: preferences), host: host)
         #else
             host = AppHostIntegration(
                 store: containers,
@@ -57,7 +57,7 @@ final class AppServices {
                 catalog: catalog,
                 powerUsage: powerUsage
             )
-            system = LinuxSystem(store: containers, location: location, powerUsage: powerUsage, portForwarding: portForwarding, host: host)
+            system = LinuxSystem(store: containers, location: location, powerUsage: powerUsage, portForwarding: portForwarding, usb: USBStore(database: database, preferences: preferences), host: host)
         #endif
         let sessionManager = TerminalSessionManager(services: self)
         self.sessionManager = sessionManager

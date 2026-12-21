@@ -1,8 +1,11 @@
 import SwiftUI
 
-/// Before iOS 26, toolbar symbols render as tinted plain glyphs; draw them like the sidebar's bottom buttons instead.
 struct ToolbarSymbolLabel: View {
-    static let usesSystemStyle: Bool = if #available(iOS 26.0, *) { true } else { false }
+    static let usesSystemStyle: Bool = if #available(iOS 26.0, *) {
+        true
+    } else {
+        false
+    }
 
     let title: LocalizedStringKey
     let symbol: String

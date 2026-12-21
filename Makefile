@@ -26,7 +26,7 @@ export_ios:
 
 archive_ios_ipa:
 	rm -rf build/Swipterm-Sideload.xcarchive
-	xcodebuild archive -skipMacroValidation -derivedDataPath build/DerivedData $(XCODEBUILD_FLAGS) -scheme Swipterm -configuration Release -destination 'generic/platform=iOS' -archivePath build/Swipterm-Sideload.xcarchive \
+	xcodebuild archive -skipMacroValidation -derivedDataPath build/DerivedData $(XCODEBUILD_FLAGS) -scheme Swipterm-Sideload -configuration Release -destination 'generic/platform=iOS' -archivePath build/Swipterm-Sideload.xcarchive \
 		CODE_SIGNING_ALLOWED=NO SWIPTERM_BUILD_CONDITION=SIDELOAD | xcbeautify
 	go run ./internal/cmd/ci package
 
@@ -44,7 +44,7 @@ altstore_source: altstore_icon
 	go run ./internal/cmd/ci altstore
 
 fmt:
-	swiftformat Swipterm
+	swiftformat Swipterm USBHelper
 	go fmt ./...
 
 .PHONY: build_ios build_ios_simulator screenshots_ios release_ios archive_ios upload_ios export_ios archive_ios_ipa altstore_icon altstore_source fmt

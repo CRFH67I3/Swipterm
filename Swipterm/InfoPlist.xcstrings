@@ -324,7 +324,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm中的Linux程式可以連線至區域網路上的裝置，也可以接受這些裝置的連線。"
+            "value" : "Swipterm 中的 Linux 程式可以連線至區域網路上的裝置，也可以接受這些裝置的連線。"
           }
         }
       }
@@ -641,7 +641,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm中的Linux程式可以取用你的位置，包括在背景執行期間。"
+            "value" : "Swipterm 中的 Linux 程式可以取用你的位置，包括在背景執行期間。"
           }
         }
       }
@@ -958,7 +958,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm中的Linux程式可以取用你的位置，包括在背景執行期間。"
+            "value" : "Swipterm 中的 Linux 程式可以取用你的位置，包括在背景執行期間。"
           }
         }
       }
@@ -1275,7 +1275,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "當你要求高準確度時，Swipterm中的Linux程式可以取用你的精確位置。"
+            "value" : "當你要求高準確度時，Swipterm 中的 Linux 程式可以取用你的精確位置。"
           }
         }
       }

@@ -33,7 +33,6 @@ struct SwiptermApp: App {
             .environment(services.settings)
             .environment(services.catalog)
             .environment(services.fonts)
-            .environment(services.hostMounts)
             .environment(services.location)
             #if DEBUG || SIDELOAD
                 .environment(services.jit)
@@ -71,8 +70,9 @@ private struct ContentView: View {
                             SetupView(draft: $setupDraft) { _ in }
                         }
                     }
+                    .id(creation?.id)
                     #if SWIPTERM_STORE_SCREENSHOTS && targetEnvironment(simulator)
-                    .id(screenshotLocale)
+                        .id(screenshotLocale)
                     #endif
                 case .booting, .running, .shuttingDown, .halted, .failed:
                     TerminalContainerView(sessionManager: sessionManager, showSettings: $showSettings)

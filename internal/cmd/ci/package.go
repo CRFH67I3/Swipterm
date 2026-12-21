@@ -28,7 +28,9 @@ import (
 )
 
 const (
-	archiveAppPath    = "build/Swipterm-Sideload.xcarchive/Products/Applications/Swipterm.app"
+	archiveProducts   = "build/Swipterm-Sideload.xcarchive/Products"
+	archiveAppPath    = archiveProducts + "/Applications/Swipterm.app"
+	usbHelperPath     = archiveProducts + "/usr/libexec/usb-helper"
 	packageMaintainer = "nekohasekai <i@sekai.icu>"
 	arMagic           = "!<arch>\n"
 	arHeaderSize      = 60
@@ -88,6 +90,17 @@ func packageArtifacts() {
 
 	jailbreakApp := filepath.Join(stagingDir, "jailbreak", "Swipterm.app")
 	if err := copyAppBundle(archiveAppPath, jailbreakApp); err != nil {
+		log.Fatal(err)
+	}
+	helper, err := os.ReadFile(usbHelperPath)
+	if err != nil {
+		log.Fatal(err)
+	}
+	jailbreakHelper := filepath.Join(jailbreakApp, "usb-helper")
+	if err := os.WriteFile(jailbreakHelper, helper, 0o755); err != nil {
+		log.Fatal(err)
+	}
+	if err := codesign("--force", "--sign", "-", "--timestamp=none", "--entitlements", jailbreakEntitlements, jailbreakHelper); err != nil {
 		log.Fatal(err)
 	}
 	if err := codesignAppBundle(jailbreakApp, jailbreakEntitlements); err != nil {

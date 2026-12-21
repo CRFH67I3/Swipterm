@@ -6,12 +6,6 @@
 
 <p align="center">A Linux environment and Ghostty-based terminal for iOS.</p>
 
-<p align="center">
-  <a href="https://apps.apple.com/us/app/swipterm/id6838384156"><img src="assets/readme/app-store-badge.svg" alt="Download on the App Store" height="40"></a>
-  <a href="https://testflight.apple.com/join/Sqgw9nc5"><img src="assets/readme/testflight-badge.svg" alt="Join the beta on TestFlight" height="40"></a>
-  <a href="https://github.com/swipt-automation/Swipterm/releases/latest"><img src="assets/readme/github-releases-badge.svg" alt="Get it on GitHub Releases" height="40"></a>
-</p>
-
 ## Features
 
 - **Any distribution, any Linux kernel**: Boots unmodified ARM64 Linux kernels from built-in distros or your own rootfs.
@@ -21,13 +15,17 @@
 
 ## Installation
 
-### App Store
+> Swipterm and LocalDevVPN were removed from the App Store at the same time.
+> I'll try to get Swipterm reinstated, but the odds are slim.
+> If you can help, please [contact me](https://sekai.icu/about/).
 
-Download Swipterm on the [App Store](https://apps.apple.com/us/app/swipterm/id6838384156).
+### ~~App Store~~
 
-### TestFlight
+~~Download Swipterm on the [App Store](https://apps.apple.com/us/app/swipterm/id6838384156).~~
 
-Join the [Swipterm public beta](https://testflight.apple.com/join/Sqgw9nc5) on TestFlight.
+### ~~TestFlight~~
+
+~~Join the [Swipterm public beta](https://testflight.apple.com/join/Sqgw9nc5) on TestFlight.~~
 
 ### Sideload
 

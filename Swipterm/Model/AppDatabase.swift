@@ -41,6 +41,12 @@ enum AppDatabase {
         migrator.registerMigration("0.1.1", migrate: createContainerTables)
         migrator.registerMigration("0.1.2", migrate: createHostMountTables)
         migrator.registerMigration("0.1.3", migrate: migrateCatalogJobSources)
+        migrator.registerMigration("0.1.4", migrate: createUSBTables)
+        migrator.registerMigration("0.1.5") { db in
+            try db.alter(table: "usb_servers") { t in
+                t.add(column: "isEnabled", .boolean).notNull().defaults(to: true)
+            }
+        }
         return migrator
     }()
 
@@ -92,6 +98,23 @@ enum AppDatabase {
             t.column("displayName", .text)
             t.column("bookmark", .blob)
             t.column("isReadOnly", .boolean).notNull()
+        }
+    }
+
+    private nonisolated static func createUSBTables(_ db: Database) throws {
+        try db.create(table: "usb_servers") { t in
+            t.primaryKey("address", .text)
+        }
+        try db.create(table: "usb_devices", options: .withoutRowID) { t in
+            t.column("containerID", .text).notNull()
+            t.column("source", .text).notNull()
+            t.column("vendorID", .integer).notNull()
+            t.column("productID", .integer).notNull()
+            t.column("serial", .text).notNull()
+            t.column("busID", .text).notNull()
+            t.column("isAttached", .boolean)
+            t.column("isSeen", .boolean).notNull()
+            t.primaryKey(["containerID", "source", "vendorID", "productID", "serial", "busID"])
         }
     }
 

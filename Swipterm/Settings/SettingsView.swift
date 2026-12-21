@@ -44,7 +44,6 @@ struct SettingsView: View {
                             ContainerCreationLabel(creation: creation)
                         }
                     }
-                    HostMountsSection(path: $path)
                     Section("Statistics") {
                         NavigationLink("Power Usage") {
                             PowerUsageView()

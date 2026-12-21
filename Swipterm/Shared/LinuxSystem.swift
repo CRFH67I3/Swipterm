@@ -54,10 +54,13 @@ final class LinuxSystem {
     var onWillShutdown: (() -> Void)?
     let network: NetworkMonitor
     let portForwarding: PortForwardingStore
+    let usb: USBMonitor
+    private let usbStore: USBStore
 
     private var runtime: LinuxRuntime? {
         didSet {
             network.attach(runtime, containerID: store.activeContainerID)
+            usb.attach(runtime, containerID: store.activeContainerID)
         }
     }
 
@@ -94,6 +97,7 @@ final class LinuxSystem {
         location: HostLocation,
         powerUsage: PowerUsageStore,
         portForwarding: PortForwardingStore,
+        usb: USBStore,
         host: any HostIntegration
     ) {
         self.store = store
@@ -102,6 +106,8 @@ final class LinuxSystem {
         self.portForwarding = portForwarding
         self.host = host
         network = NetworkMonitor(store: portForwarding)
+        usbStore = usb
+        self.usb = USBMonitor(store: usb)
         #if SWIPTERM_STORE_SCREENSHOTS && targetEnvironment(simulator)
             state = StoreScreenshot.current == .setup ? .setup : .running
         #else
@@ -205,6 +211,7 @@ final class LinuxSystem {
         let wasActive = container.id == store.activeContainerID
         try store.delete(container)
         portForwarding.removeAll(in: container.id)
+        usbStore.removeAll(in: container.id)
         if wasActive {
             store.activate(store.containers.first?.id)
             host.activeContainerDidChange()
