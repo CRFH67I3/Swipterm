@@ -27,7 +27,7 @@ const (
 	entitlementsPath      = "Swipterm/Swipterm.entitlements"
 	jailbreakEntitlements = "Swipterm/Jailbreak.entitlements"
 	defaultRepository     = "swipt-automation/Swipterm"
-	packageDescription    = "A Linux environment and Ghostty-based terminal for iOS."
+	packageDescription    = "A container environment and Ghostty-based terminal for iOS."
 )
 
 type metadata struct {

@@ -14,6 +14,7 @@
 		5D0000000000000000000205 /* Perception in Frameworks */ = {isa = PBXBuildFile; productRef = 5D0000000000000000000A09 /* Perception */; };
 		5D0000000000000000000207 /* SwiptermRuntime in Frameworks */ = {isa = PBXBuildFile; productRef = 5D0000000000000000000A0C /* SwiptermRuntime */; };
 		5D0000000000000000000208 /* SwiptermRuntime in Embed Frameworks */ = {isa = PBXBuildFile; productRef = 5D0000000000000000000A05 /* SwiptermRuntime */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		5D0000000000000000000209 /* SwiptermDarwin in Frameworks */ = {isa = PBXBuildFile; productRef = 5D0000000000000000000A0D /* SwiptermDarwin */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -89,6 +90,7 @@
 				5D0000000000000000000203 /* GhosttyTheme in Frameworks */,
 				5D0000000000000000000204 /* GRDB in Frameworks */,
 				5D0000000000000000000205 /* Perception in Frameworks */,
+				5D0000000000000000000209 /* SwiptermDarwin in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -156,6 +158,7 @@
 				5D0000000000000000000A05 /* SwiptermRuntime */,
 				5D0000000000000000000A07 /* GRDB */,
 				5D0000000000000000000A09 /* Perception */,
+				5D0000000000000000000A0D /* SwiptermDarwin */,
 			);
 			productName = Swipterm;
 			productReference = 5D0000000000000000000101 /* Swipterm.app */;
@@ -411,8 +414,9 @@
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(SWIPTERM_BUILD_CONDITION) $(inherited)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(SWIPTERM_BUILD_CONDITION) $(SWIPTERM_JAILBREAK_CONDITION) $(inherited)";
 				SWIPTERM_BUILD_CONDITION = DEBUG;
+				SWIPTERM_JAILBREAK_CONDITION = "";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 			};
 			name = Debug;
@@ -467,9 +471,10 @@
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SDKROOT = iphoneos;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(SWIPTERM_BUILD_CONDITION) $(inherited)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(SWIPTERM_BUILD_CONDITION) $(SWIPTERM_JAILBREAK_CONDITION) $(inherited)";
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIPTERM_BUILD_CONDITION = "";
+				SWIPTERM_JAILBREAK_CONDITION = "";
 				VALIDATE_PRODUCT = YES;
 			};
 			name = Release;
@@ -484,6 +489,10 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = P8XK3KHB48;
 				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
+				EXCLUDED_EXPLICIT_TARGET_DEPENDENCIES = "$(SWIPTERM_DARWIN_PRODUCTS)";
+				EXCLUDED_SOURCE_FILE_NAMES = "$(SWIPTERM_DARWIN_PRODUCTS)";
+				INCLUDED_EXPLICIT_TARGET_DEPENDENCIES = "$(SWIPTERM_INCLUDED_$(SWIPTERM_JAILBREAK_CONDITION))";
+				INCLUDED_SOURCE_FILE_NAMES = "$(SWIPTERM_INCLUDED_$(SWIPTERM_JAILBREAK_CONDITION))";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Swipterm/Info.plist;
 				INFOPLIST_PREPROCESS = YES;
@@ -511,6 +520,8 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 6.0;
+				SWIPTERM_DARWIN_PRODUCTS = "SwiptermDarwin* LibSwiptermDarwin.framework";
+				SWIPTERM_INCLUDED_JAILBREAK = "$(SWIPTERM_DARWIN_PRODUCTS)";
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
@@ -525,6 +536,10 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = P8XK3KHB48;
 				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
+				EXCLUDED_EXPLICIT_TARGET_DEPENDENCIES = "$(SWIPTERM_DARWIN_PRODUCTS)";
+				EXCLUDED_SOURCE_FILE_NAMES = "$(SWIPTERM_DARWIN_PRODUCTS)";
+				INCLUDED_EXPLICIT_TARGET_DEPENDENCIES = "$(SWIPTERM_INCLUDED_$(SWIPTERM_JAILBREAK_CONDITION))";
+				INCLUDED_SOURCE_FILE_NAMES = "$(SWIPTERM_INCLUDED_$(SWIPTERM_JAILBREAK_CONDITION))";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Swipterm/Info.plist;
 				INFOPLIST_PREPROCESS = YES;
@@ -552,6 +567,8 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 6.0;
+				SWIPTERM_DARWIN_PRODUCTS = "SwiptermDarwin* LibSwiptermDarwin.framework";
+				SWIPTERM_INCLUDED_JAILBREAK = "$(SWIPTERM_DARWIN_PRODUCTS)";
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
@@ -669,7 +686,7 @@
 			repositoryURL = "https://github.com/swipt-automation/SwiptermKit";
 			requirement = {
 				kind = upToNextMinorVersion;
-				minimumVersion = 0.2.2026122101;
+				minimumVersion = 0.2.2026122301;
 			};
 		};
 		5D0000000000000000000A06 /* XCRemoteSwiftPackageReference "GRDB" */ = {
@@ -720,6 +737,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 5D0000000000000000000A04 /* XCRemoteSwiftPackageReference "SwiptermKit" */;
 			productName = SwiptermRuntime;
+		};
+		5D0000000000000000000A0D /* SwiptermDarwin */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5D0000000000000000000A04 /* XCRemoteSwiftPackageReference "SwiptermKit" */;
+			productName = SwiptermDarwin;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

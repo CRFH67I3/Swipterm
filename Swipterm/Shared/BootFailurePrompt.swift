@@ -3,11 +3,11 @@ import SwiftUI
 import SwiptermKit
 
 struct BootFailurePromptModifier: ViewModifier {
-    @Environment(LinuxSystem.self) private var system
+    @Environment(ContainerSystem.self) private var system
 
     func body(content: Content) -> some View {
         WithPerceptionTracking {
-            let failure: LinuxSystem.BootFailure? = if case let .failed(failure) = system.state {
+            let failure: ContainerSystem.BootFailure? = if case let .failed(failure) = system.state {
                 failure
             } else {
                 nil
@@ -30,8 +30,9 @@ private struct BootFailureSheet: View {
         case creation(String)
     }
 
-    let failure: LinuxSystem.BootFailure
+    let failure: ContainerSystem.BootFailure
 
+    @Environment(ContainerSystem.self) private var system
     @Environment(ContainerStore.self) private var store
 
     @State private var path: [Route] = []
@@ -42,6 +43,13 @@ private struct BootFailureSheet: View {
     @State private var navBarHeight: CGFloat = 56
     @State private var newContainerDraft = SetupDraft()
     @State private var isImportingContainer = false
+
+    private var title: Text {
+        switch failure.platform {
+        case .linux: Text("Couldn’t Start Linux")
+        case .macOS: Text("Couldn’t Start macOS")
+        }
+    }
 
     private var activeDetents: Set<SheetDetent> {
         let height: CGFloat? = switch path.last {
@@ -69,6 +77,12 @@ private struct BootFailureSheet: View {
                     }
 
                     Section("Actions") {
+                        Button {
+                            system.restart()
+                        } label: {
+                            Label("Retry", systemImage: "arrow.clockwise")
+                        }
+
                         if !failure.kernelAlternatives.isEmpty {
                             NavigationLinkCompat(value: Route.kernels, path: $path) {
                                 Label("Other Kernels…", systemImage: "cpu")
@@ -84,7 +98,7 @@ private struct BootFailureSheet: View {
                 .listSectionSpacingCompat(12)
                 .scrollBounceBasedOnSizeCompat()
                 .modifier(FormHeightReaderModifier(formHeight: $formHeight, navBarHeight: $navBarHeight))
-                .navigationTitle("Couldn’t Start Linux")
+                .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationDestinationCompat(for: Route.self, path: $path) { route in
                     WithPerceptionTracking {
@@ -133,15 +147,16 @@ private struct BootFailureSheet: View {
 private struct BootRecoveryKernelsView: View {
     let kernels: [ContainerKernel]
 
-    @Environment(LinuxSystem.self) private var system
+    @Environment(ContainerSystem.self) private var system
     @Environment(ContainerStore.self) private var store
 
     var body: some View {
         Form {
             ForEach(kernels, id: \.self) { kernel in
                 Button {
-                    if var container = store.activeContainer, container.metadata.effectiveKernel != kernel {
-                        container.metadata.kernel = kernel
+                    if var container = store.activeContainer, var linux = container.metadata.linux, linux.effectiveKernel != kernel {
+                        linux.kernel = kernel
+                        container.metadata.configuration = .linux(linux)
                         store.update(container)
                     }
                     system.restart(kernel: kernel)
@@ -169,7 +184,7 @@ private struct BootRecoveryContainersView: View {
     let onImport: () -> Void
     let onOpenCreation: (ContainerCreation) -> Void
 
-    @Environment(LinuxSystem.self) private var system
+    @Environment(ContainerSystem.self) private var system
     @Environment(ContainerStore.self) private var store
 
     var body: some View {

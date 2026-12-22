@@ -17,7 +17,7 @@
         let token: String?
 
         func checkConnection() async throws {
-            try await call("swipt.SystemService/GetInfo", Data())
+            try await call("swipt.SystemService/GetInfo", Data(), timeoutSeconds: 2)
         }
 
         func enableJIT(bundleID: String, pid: UInt64) async throws {
@@ -28,7 +28,7 @@
             message.append(field)
             message.append(0x10)
             Self.appendVarint(pid, to: &message)
-            try await call("swipt.DeviceService/EnableJIT", message)
+            try await call("swipt.DeviceService/EnableJIT", message, timeoutSeconds: 8)
         }
 
         private static func appendVarint(_ value: UInt64, to data: inout Data) {
@@ -40,10 +40,11 @@
             data.append(UInt8(value))
         }
 
-        private func call(_ method: String, _ message: Data) async throws {
-            var request = URLRequest(url: server.appendingPathComponent(method), timeoutInterval: 8)
+        private func call(_ method: String, _ message: Data, timeoutSeconds: Int) async throws {
+            var request = URLRequest(url: server.appendingPathComponent(method), timeoutInterval: TimeInterval(timeoutSeconds))
             request.httpMethod = "POST"
             request.setValue("application/grpc-web+proto", forHTTPHeaderField: "Content-Type")
+            request.setValue("\(timeoutSeconds)S", forHTTPHeaderField: "grpc-timeout")
             if let token {
                 request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             }
@@ -54,6 +55,11 @@
             let http = response as! HTTPURLResponse
             var status = http.value(forHTTPHeaderField: "grpc-status")
             var statusMessage = http.value(forHTTPHeaderField: "grpc-message")
+            guard http.statusCode == 200 else {
+                let code = status.flatMap { Int($0) } ?? (http.statusCode == 401 ? StatusError.unauthenticated : 2)
+                let message = statusMessage?.removingPercentEncoding ?? statusMessage ?? HTTPURLResponse.localizedString(forStatusCode: http.statusCode)
+                throw StatusError(code: code, message: "HTTP \(http.statusCode) \(message)")
+            }
             var offset = data.startIndex
             while offset + 5 <= data.endIndex {
                 let flags = data[offset]
@@ -75,13 +81,11 @@
                 }
             }
             guard let status, let code = Int(status) else {
-                guard http.statusCode != 200 else {
-                    throw URLError(.badServerResponse)
-                }
-                throw StatusError(code: 2, message: HTTPURLResponse.localizedString(forStatusCode: http.statusCode))
+                throw URLError(.badServerResponse)
             }
             guard code == 0 else {
-                throw StatusError(code: code, message: statusMessage?.removingPercentEncoding ?? statusMessage ?? "")
+                let message = statusMessage?.removingPercentEncoding ?? statusMessage ?? ""
+                throw StatusError(code: code, message: message.isEmpty ? "gRPC \(code)" : message)
             }
         }
     }

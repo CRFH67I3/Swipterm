@@ -11,7 +11,7 @@ struct PowerUsageView: View {
         let value: Double
     }
 
-    @Environment(LinuxSystem.self) private var system
+    @Environment(ContainerSystem.self) private var system
     @Environment(PowerUsageStore.self) private var powerUsage
 
     @State private var range: PowerUsageRange = .day

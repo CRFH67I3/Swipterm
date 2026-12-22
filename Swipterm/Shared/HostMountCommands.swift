@@ -163,7 +163,7 @@ nonisolated extension HostCommands {
                 Data("Mounted \(item.hostPath) \(item.isReadOnly ? "read-only" : "read-write") at \(item.guestPath)\n".utf8)
             )
             return 0
-        } catch let error as LinuxError where error == .EPIPE {
+        } catch let error as POSIXError where error.code == .EPIPE {
             return 0
         } catch is CancellationError {
             return 1
@@ -212,7 +212,7 @@ nonisolated extension HostCommands {
             }
             try await hostMounts.unmount(guestPath: guestPath, removeSaved: true)
             return 0
-        } catch let error as LinuxError where error == .EPIPE {
+        } catch let error as POSIXError where error.code == .EPIPE {
             return 0
         } catch is CancellationError {
             return 1

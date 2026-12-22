@@ -137,6 +137,7 @@ final class TerminalSession: Identifiable {
             guard !isClosed else { return }
             let size = relay.size
             let handle = try await system.openSession(
+                id: id,
                 columns: size.columns,
                 rows: size.rows,
                 workingDirectory: shortcut?.effectiveDirectory,
@@ -194,7 +195,7 @@ final class TerminalSession: Identifiable {
         relay.abort()?.close()
     }
 
-    private func didTerminate(_ termination: LinuxProcess.Termination) {
+    private func didTerminate(_ termination: ProcessTermination) {
         guard !isClosed else { return }
         let runtime = UInt64((ProcessInfo.processInfo.systemUptime - startedAt) * 1000)
         switch termination {
@@ -290,8 +291,8 @@ enum TerminalAppearance {
 
 private final nonisolated class TerminalRelay: @unchecked Sendable {
     private let lock = NSLock()
-    private var currentTerminal: LinuxTerminal?
-    private var currentSize = LinuxTerminal.Size(columns: 80, rows: 24)
+    private var currentTerminal: (any TerminalEndpoint)?
+    private var currentSize = TerminalSize(columns: 80, rows: 24)
     private var backlogged = false
     private var aborted = false
     private var drainingExit = false
@@ -306,7 +307,7 @@ private final nonisolated class TerminalRelay: @unchecked Sendable {
         inputContinuation = continuation
     }
 
-    var size: LinuxTerminal.Size {
+    var size: TerminalSize {
         lock.withLock { currentSize }
     }
 
@@ -324,7 +325,7 @@ private final nonisolated class TerminalRelay: @unchecked Sendable {
     }
 
     func resize(columns: UInt16, rows: UInt16) {
-        let size = LinuxTerminal.Size(columns: columns, rows: rows)
+        let size = TerminalSize(columns: columns, rows: rows)
         let terminal = lock.withLock {
             currentSize = size
             return currentTerminal
@@ -367,7 +368,7 @@ private final nonisolated class TerminalRelay: @unchecked Sendable {
         waiter?.resume()
     }
 
-    func attach(_ terminal: LinuxTerminal, openedWith size: LinuxTerminal.Size) {
+    func attach(_ terminal: any TerminalEndpoint, openedWith size: TerminalSize) {
         let currentSize = lock.withLock {
             currentTerminal = terminal
             return self.currentSize
@@ -377,7 +378,7 @@ private final nonisolated class TerminalRelay: @unchecked Sendable {
         }
     }
 
-    func abort() -> LinuxTerminal? {
+    func abort() -> (any TerminalEndpoint)? {
         inputContinuation.finish()
         let (terminal, waiter) = lock.withLock {
             aborted = true

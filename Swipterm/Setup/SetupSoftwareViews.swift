@@ -4,7 +4,7 @@ import SwiftUI
 struct SetupSSHView: View {
     @Binding var ssh: SetupSSH
 
-    @Environment(LinuxSystem.self) private var system
+    @Environment(ContainerSystem.self) private var system
 
     @State private var isEditingPublicKey = false
 
@@ -122,13 +122,14 @@ private struct PublicKeySheet: View {
 }
 
 struct SetupSoftwareView: View {
+    let platform: ContainerPlatform
     @Binding var software: ContainerSoftware
-    @Binding var ssh: SetupSSH
+    let ssh: Binding<SetupSSH>?
     let shells: [LoginShell]
     let developerTools: [DeveloperTool]
     let agents: [CodingAgent]
 
-    @Environment(LinuxSystem.self) private var system
+    @Environment(ContainerSystem.self) private var system
 
     var body: some View {
         Form {
@@ -141,19 +142,22 @@ struct SetupSoftwareView: View {
                         }
                     }
                 }
-                NavigationLink {
-                    SetupSSHView(ssh: $ssh)
-                } label: {
-                    LabeledContentCompat {
-                        WithPerceptionTracking {
-                            if ssh.isEnabled {
-                                Text(verbatim: ssh.port.isEmpty ? String(SSHServer.defaultPort(network: system.network)) : ssh.port)
-                            } else {
-                                Text("Off")
-                            }
-                        }
+                if let ssh {
+                    NavigationLink {
+                        SetupSSHView(ssh: ssh)
                     } label: {
-                        Text(verbatim: "SSH")
+                        LabeledContentCompat {
+                            WithPerceptionTracking {
+                                let settings = ssh.wrappedValue
+                                if settings.isEnabled {
+                                    Text(verbatim: settings.port.isEmpty ? String(SSHServer.defaultPort(network: system.network)) : settings.port)
+                                } else {
+                                    Text("Off")
+                                }
+                            }
+                        } label: {
+                            Text(verbatim: "SSH")
+                        }
                     }
                 }
             }
@@ -161,8 +165,8 @@ struct SetupSoftwareView: View {
             Section("Developer Tools") {
                 ForEach(developerTools, id: \.self) { tool in
                     let isSelected = software.developerTools.contains(tool)
-                    SetupSelectionRow(title: Text(tool.displayName), isSelected: isSelected) {
-                        software.setDeveloperTool(tool, isEnabled: !isSelected)
+                    SetupSelectionRow(title: Text(tool.displayName(for: platform)), isSelected: isSelected) {
+                        software.setDeveloperTool(tool, isEnabled: !isSelected, platform: platform)
                     }
                 }
             }

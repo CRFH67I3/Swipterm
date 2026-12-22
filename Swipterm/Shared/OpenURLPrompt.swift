@@ -5,7 +5,7 @@ import SwiftUI
 import UIKit
 
 struct OpenURLPromptModifier: ViewModifier {
-    @Environment(LinuxSystem.self) private var system
+    @Environment(ContainerSystem.self) private var system
 
     @State private var pendingWebURL: SheetURL?
     @State private var webURL: SheetURL?

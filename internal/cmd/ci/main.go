@@ -11,7 +11,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		log.Fatal("usage: ci version | package | restamp_debs | metadata | altstore [-tag TAG] | next_project_version <marketing version> | publish_testflight <marketing version> <project version> [release notes]")
+		log.Fatal("usage: ci version | package [ipa] [tipa] [deb] | package_debug <ipa | app> <products> | restamp_debs | metadata | altstore [-tag TAG] | next_project_version <marketing version> | publish_testflight <marketing version> <project version> [release notes]")
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
@@ -19,7 +19,14 @@ func main() {
 	case "version":
 		calculateVersion(ctx)
 	case "package":
-		packageArtifacts()
+		packageArtifacts(os.Args[2:])
+	case "package_debug":
+		if len(os.Args) != 4 {
+			log.Fatal("usage: ci package_debug <ipa | app> <products>")
+		}
+		if err := packageDebug(os.Args[2], os.Args[3]); err != nil {
+			log.Fatal(err)
+		}
 	case "restamp_debs":
 		restampDebs()
 	case "metadata":

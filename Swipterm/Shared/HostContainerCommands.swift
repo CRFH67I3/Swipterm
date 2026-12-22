@@ -2,15 +2,16 @@ import Foundation
 import SwiptermKit
 
 nonisolated extension HostCommands {
-    private static let containerCommands: [(name: String, arguments: String, description: String)] = [
-        ("list", "", "List containers"),
-        ("create", "<name> [options]", "Create a container"),
-        ("kernel", "[<container>] [<kernel>]", "Show or set the kernel of a container"),
-        ("check", "<container>", "Check that a container can start on its own"),
-        ("mount", "[--rw] <container> [<dir>]", "Mount the disk of another container (default: /mnt/<name>)"),
-        ("umount", "<container|dir>", "Unmount the disk of another container"),
-        ("chroot", "<container> [command...]", "Run a command or a shell in another container"),
-        ("delete", "<container>", "Delete another container"),
+    private static let containerCommands: [Command] = [
+        Command(name: "list", arguments: "", description: "List containers", alias: "ls"),
+        Command(name: "create", arguments: "<name> [options]", description: "Create a container"),
+        Command(name: "switch", arguments: "<container>", description: "Stop the active container and start another"),
+        Command(name: "kernel", arguments: "[<container>] [<kernel>]", description: "Show or set the kernel of a container"),
+        Command(name: "check", arguments: "<container>", description: "Check that a container can start on its own"),
+        Command(name: "mount", arguments: "[--rw] <container> [<dir>]", description: "Mount the disk of another container (default: /mnt/<name>)", platform: .linux),
+        Command(name: "umount", arguments: "<container|dir>", description: "Unmount the disk of another container", platform: .linux, alias: "unmount"),
+        Command(name: "chroot", arguments: "<container> [command...]", description: "Run a command or a shell in another container", platform: .linux),
+        Command(name: "delete", arguments: "<container>", description: "Delete another container", alias: "rm"),
     ]
 
     private static let sshAuthentications: [(name: String, value: SSHAuthentication)] = [
@@ -19,34 +20,71 @@ nonisolated extension HostCommands {
         ("both", .passwordAndPublicKey),
     ]
 
-    private static let createOptions: [(title: String, options: [(flag: String, value: String, description: String, details: String)])] = [
-        ("sources", [
-            ("--blank", "", "An empty disk to install a system on", " (default)"),
-            ("--distribution", "<id>", "A distribution", ": \(LinuxDistribution.allCases.map(\.rawValue).joined(separator: ", "))"),
-            ("--version", "<version>", "Version of the distribution", " (default: recommended)"),
-            ("--url", "<url>", "A root file system or container image archive", ""),
-            ("--image", "<reference>", "A container image in a registry", ""),
-        ]),
-        ("options", [
-            ("--kernel", "<kernel>", "Kernel to boot", ": swipterm, container (default: swipterm)"),
-            ("--user", "<name>", "Default user", " (default: root)"),
-            ("--password", "<password>", "Password of the default user", ""),
-        ]),
-        ("software", [
-            ("--shell", "<shell>", "Login shell of a distribution", ": \(LoginShell.allCases.map(\.rawValue).joined(separator: ", ")) (default: bash)"),
-            ("--tool", "<tool>", "Install a developer tool", " (repeatable): \(DeveloperTool.allCases.map(\.rawValue).joined(separator: ", "))"),
-            ("--agent", "<agent>", "Install a coding agent", " (repeatable): \(CodingAgent.allCases.map(\.executableName).joined(separator: ", "))"),
-        ]),
-        ("ssh", [
-            ("--ssh-port", "<port>", "Run an SSH server on a port", " from \(SSHServer.ports.lowerBound) to \(SSHServer.ports.upperBound)"),
-            ("--ssh-auth", "<method>", "SSH authentication method", ": \(sshAuthentications.map(\.name).joined(separator: ", ")) (default: password, or both with --ssh-key)"),
-            ("--ssh-key", "<file>", "Public key file to authorize", " (repeatable)"),
-        ]),
-    ]
+    private typealias SoftwareOptions = (shells: [LoginShell], defaultShell: LoginShell, tools: [DeveloperTool], agents: [CodingAgent])
 
-    static let containerUsage = usage("swipterm container <command>", [
-        ("commands", containerCommands.map { (containerCommandSyntax($0.name), $0.description) }),
-    ])
+    private static func softwareOptions(for platform: ContainerPlatform) -> SoftwareOptions {
+        switch platform {
+        case .linux:
+            (LoginShell.allCases, .bash, DeveloperTool.allCases, CodingAgent.allCases)
+        case .macOS:
+            (MacOSSoftware.shells, .zsh, MacOSSoftware.developerTools, MacOSSoftware.agents)
+        }
+    }
+
+    private static func createPlatform(in arguments: [String]) -> ContainerPlatform {
+        guard let option = arguments.dropLast().lastIndex(of: "--platform") else { return .linux }
+        return ContainerPlatform.available.first { $0.rawValue == arguments[option + 1] } ?? .linux
+    }
+
+    private static func createOptions(for platform: ContainerPlatform) -> [(title: String, options: [(flag: String, value: String, description: String, details: String)])] {
+        let software = softwareOptions(for: platform)
+        let platforms = ContainerPlatform.available.map(\.rawValue)
+        let platformOptions = platforms.count > 1 ? [
+            ("--platform", "<platform>", "Platform of the container", ": \(platforms.joined(separator: ", ")) (default: linux)"),
+        ] : []
+        let softwareSection = ("software", [
+            ("--shell", "<shell>", "Login shell", ": \(software.shells.map(\.rawValue).joined(separator: ", ")) (default: \(software.defaultShell.rawValue))"),
+            ("--tool", "<tool>", "Install a developer tool", " (repeatable): \(software.tools.map(\.rawValue).joined(separator: ", "))"),
+            ("--agent", "<agent>", "Install a coding agent", " (repeatable): \(software.agents.map(\.executableName).joined(separator: ", "))"),
+        ])
+        switch platform {
+        case .linux:
+            return [
+                ("sources", [
+                    ("--blank", "", "An empty disk to install a system on", " (default)"),
+                    ("--distribution", "<id>", "A distribution", ": \(LinuxDistribution.allCases.map(\.rawValue).joined(separator: ", "))"),
+                    ("--version", "<version>", "Version of the distribution", " (default: recommended)"),
+                    ("--url", "<url>", "A root file system or container image archive", ""),
+                    ("--image", "<reference>", "A container image in a registry", ""),
+                ]),
+                ("options", platformOptions + [
+                    ("--kernel", "<kernel>", "Kernel to boot", ": swipterm, container (default: swipterm)"),
+                    ("--user", "<name>", "Default user", " (default: root)"),
+                    ("--password", "<password>", "Password of the default user", ""),
+                ]),
+                softwareSection,
+                ("ssh", [
+                    ("--ssh-port", "<port>", "Run an SSH server on a port", " from \(SSHServer.ports.lowerBound) to \(SSHServer.ports.upperBound)"),
+                    ("--ssh-auth", "<method>", "SSH authentication method", ": \(sshAuthentications.map(\.name).joined(separator: ", ")) (default: password, or both with --ssh-key)"),
+                    ("--ssh-key", "<file>", "Public key file to authorize", " (repeatable)"),
+                ]),
+            ]
+        case .macOS:
+            return [
+                ("options", platformOptions + [
+                    ("--user", "<name>", "Default user", " (required)"),
+                    ("--password", "<password>", "Password of the default user", ""),
+                ]),
+                softwareSection,
+            ]
+        }
+    }
+
+    var containerUsage: String {
+        Self.usage("swipterm container <command>", [
+            ("commands", Self.containerCommands(for: platform).map { ($0.syntax, $0.description) }),
+        ])
+    }
 
     static let kernelUsage = usage("swipterm container kernel [<container>] [<kernel>]", [
         ("kernels", [
@@ -56,8 +94,8 @@ nonisolated extension HostCommands {
         ]),
     ])
 
-    private static func createUsage(defaultSSHPort: Int) -> String {
-        usage("swipterm container \(containerCommandSyntax("create"))", createOptions.map { section in
+    private static func createUsage(for platform: ContainerPlatform, defaultSSHPort: Int) -> String {
+        usage("swipterm container \(containerCommandSyntax("create"))", createOptions(for: platform).map { section in
             (section.title, section.options.map { option in
                 let details = option.flag == "--ssh-port" ? option.details + " (default: \(defaultSSHPort))" : option.details
                 return (option.value.isEmpty ? option.flag : "\(option.flag) \(option.value)", option.description + details)
@@ -66,26 +104,35 @@ nonisolated extension HostCommands {
     }
 
     private static func containerCommandSyntax(_ name: String) -> String {
-        let command = containerCommands.first { $0.name == name }!
-        return command.arguments.isEmpty ? name : "\(name) \(command.arguments)"
+        containerCommands.first { $0.name == name }!.syntax
     }
 
     func handleContainer(_ invocation: HostCommandInvocation, arguments: ArraySlice<String>) async throws -> Int32 {
         guard let command = arguments.first else {
-            try await invocation.standardError.write(Data(Self.containerUsage.utf8))
+            try await invocation.standardError.write(Data(containerUsage.utf8))
             return 2
         }
         let rest = Array(arguments.dropFirst())
         do {
-            switch command {
-            case "-h", "--help", "help":
-                try await invocation.standardOutput.write(Data(Self.containerUsage.utf8))
+            if command == "-h" || command == "--help" || command == "help" {
+                try await invocation.standardOutput.write(Data(containerUsage.utf8))
                 return 0
-            case "list", "ls":
+            }
+            switch Self.containerCommands(for: platform).first(where: { $0.matches(command) })?.name {
+            case "list":
                 try await invocation.standardOutput.write(Data(await listContainers().utf8))
                 return 0
             case "create":
                 return try await createContainer(invocation, arguments: rest)
+            case "switch":
+                try await MainActor.run {
+                    let container = try other(Self.single(rest, command: "switch"))
+                    guard store.occupancy(of: container.id) == nil else {
+                        throw ContainerError.busy(container.metadata.name)
+                    }
+                    system.activate(container)
+                }
+                return 0
             case "kernel":
                 return try await handleContainerKernel(invocation, arguments: rest)
             case "check":
@@ -93,19 +140,19 @@ nonisolated extension HostCommands {
             case "mount":
                 try await mountContainer(invocation, arguments: rest)
                 return 0
-            case "umount", "unmount":
+            case "umount":
                 try await unmountContainer(invocation, arguments: rest)
                 return 0
             case "chroot":
                 return try await enterContainer(invocation, arguments: rest)
-            case "delete", "rm":
+            case "delete":
                 let container = try await other(Self.single(rest, command: "delete"))
                 try await MainActor.run { try system.delete(container) }
                 return 0
             default:
-                throw Failure(message: "unknown command: \(command)\n\(Self.containerUsage)", status: 2)
+                throw Failure(message: "unknown command: \(command)\n\(containerUsage)", status: 2)
             }
-        } catch let error as LinuxError where error == .EPIPE {
+        } catch let error as POSIXError where error.code == .EPIPE {
             return 0
         } catch is CancellationError {
             return 1
@@ -116,46 +163,56 @@ nonisolated extension HostCommands {
         }
     }
 
+    private static func containerCommands(for platform: ContainerPlatform) -> [Command] {
+        containerCommands.filter { $0.isAvailable(on: platform) }
+    }
+
     static func containerCompletionCandidates(
         for words: [String],
-        otherContainers: [String],
-        allContainers: [(name: String, id: String)]
+        platform: ContainerPlatform,
+        otherContainers: [(name: String, platform: ContainerPlatform)],
+        allContainers: [(name: String, id: String, platform: ContainerPlatform)]
     ) -> [(value: String, description: String)] {
         let current = words[words.count - 1]
+        let commands = containerCommands(for: platform)
         if words.count == 1 {
-            return containerCommands.map { ($0.name, $0.description) }.filter { $0.0.hasPrefix(current) }
+            return commands.filter { $0.name.hasPrefix(current) }.map { ($0.name, $0.description) }
         }
         let positional = words.dropFirst().dropLast().filter { !$0.hasPrefix("-") }
-        switch words[0] {
+        switch commands.first(where: { $0.matches(words[0]) })?.name {
         case "create":
+            let target = createPlatform(in: words)
             guard current.hasPrefix("-") else {
+                let software = softwareOptions(for: target)
                 let candidates: [(value: String, description: String)] = switch words[words.count - 2] {
-                case "--distribution":
+                case "--platform":
+                    ContainerPlatform.available.map { ($0.rawValue, $0.displayName) }
+                case "--distribution" where target == .linux:
                     LinuxDistribution.allCases.map { ($0.rawValue, $0.displayName) }
-                case "--kernel":
+                case "--kernel" where target == .linux:
                     [("swipterm", "Swipterm kernel"), ("container", "Container kernel")]
                 case "--shell":
-                    LoginShell.allCases.map { ($0.rawValue, $0.displayName) }
+                    software.shells.map { ($0.rawValue, $0.displayName) }
                 case "--tool":
-                    DeveloperTool.allCases.map { ($0.rawValue, $0.displayName) }
+                    software.tools.map { ($0.rawValue, $0.displayName(for: target)) }
                 case "--agent":
-                    CodingAgent.allCases.map { ($0.executableName, $0.displayName) }
-                case "--ssh-auth":
+                    software.agents.map { ($0.executableName, $0.displayName) }
+                case "--ssh-auth" where target == .linux:
                     sshAuthentications.map { ($0.name, "SSH authentication") }
                 default:
                     []
                 }
                 return candidates.filter { $0.value.hasPrefix(current) }
             }
-            return createOptions.flatMap(\.options).map { ($0.flag, $0.description) }.filter { $0.0.hasPrefix(current) }
+            return createOptions(for: target).flatMap(\.options).map { ($0.flag, $0.description) }.filter { $0.0.hasPrefix(current) }
         case "kernel":
             if current.hasPrefix("-") {
                 return [("-h", "Show help"), ("--help", "Show help")].filter { $0.0.hasPrefix(current) }
             }
             if positional.isEmpty {
-                return allContainers.filter { $0.name.hasPrefix(current) }.map { ($0.name, "Container") }
+                return allContainers.filter { $0.platform.hasDisk && $0.name.hasPrefix(current) }.map { ($0.name, "Container") }
             }
-            if positional.count == 1, let match = allContainers.first(where: { $0.name == positional[0] }) {
+            if positional.count == 1, let match = allContainers.first(where: { $0.platform.hasDisk && $0.name == positional[0] }) {
                 let releases = (try? LinuxRootImage.installedKernels(at: ContainerStore.rootURL(for: match.id))) ?? []
                 var kernels = [("swipterm", "Swipterm built-in kernel")]
                 if !releases.isEmpty {
@@ -167,9 +224,12 @@ nonisolated extension HostCommands {
             return []
         case "mount" where current.hasPrefix("-"):
             return [("--rw", "Mount read-write")].filter { $0.0.hasPrefix(current) }
-        case "check", "mount", "umount", "unmount", "chroot", "delete", "rm":
+        case "check", "mount", "umount", "chroot":
             guard positional.isEmpty else { return [] }
-            return otherContainers.filter { $0.hasPrefix(current) }.map { ($0, "Container") }
+            return otherContainers.filter { $0.platform.hasDisk && $0.name.hasPrefix(current) }.map { ($0.name, "Container") }
+        case "switch", "delete":
+            guard positional.isEmpty else { return [] }
+            return otherContainers.filter { $0.name.hasPrefix(current) }.map { ($0.name, "Container") }
         default:
             return []
         }
@@ -177,7 +237,7 @@ nonisolated extension HostCommands {
 
     @MainActor
     private func listContainers() -> String {
-        var rows = [["NAME", "STATUS", "DISTRIBUTION", "ID"]]
+        var rows = [["NAME", "STATUS", "SYSTEM", "ID"]]
         for container in store.containers {
             let status: String
             if container.id == store.activeContainerID {
@@ -194,7 +254,8 @@ nonisolated extension HostCommands {
                     status = "stopped"
                 }
             }
-            rows.append([container.metadata.name, status, container.metadata.distributionID ?? "-", String(container.id.prefix(8))])
+            let system = container.metadata.linux.map { $0.distributionID ?? "-" } ?? container.metadata.platform.rawValue
+            rows.append([container.metadata.name, status, system, String(container.id.prefix(8))])
         }
         for creation in store.creations {
             rows.append([creation.name, creation.state == .running ? "initializing" : "failed", "-", String(creation.id.prefix(8))])
@@ -206,22 +267,34 @@ nonisolated extension HostCommands {
         }.joined()
     }
 
-    private func createContainer(_ invocation: HostCommandInvocation, arguments: [String]) async throws -> Int32 {
-        let defaultSSHPort = await MainActor.run { SSHServer.defaultPort(network: system.network) }
-        let usage = Self.createUsage(defaultSSHPort: defaultSSHPort)
-        var name: String?
+    private struct CreateOptions {
+        var platform: ContainerPlatform
+        var name = ""
+        var user: String?
+        var password: String?
+        var software = ContainerSoftware()
+        var linux = LinuxCreateOptions()
+    }
+
+    private struct LinuxCreateOptions {
         var distribution: String?
         var version: String?
         var url: String?
         var image: String?
-        var user = "root"
-        var password: String?
         var kernel = ContainerKernel.swipterm
-        var shell: LoginShell?
-        var software = ContainerSoftware()
         var sshPort: String?
         var sshAuthentication: SSHAuthentication?
         var sshKeyFiles: [String] = []
+
+        var hasSSH: Bool { sshPort != nil || sshAuthentication != nil || !sshKeyFiles.isEmpty }
+    }
+
+    private func createContainer(_ invocation: HostCommandInvocation, arguments: [String]) async throws -> Int32 {
+        var options = CreateOptions(platform: Self.createPlatform(in: arguments))
+        let defaultSSHPort = await MainActor.run { SSHServer.defaultPort(network: system.network) }
+        let usage = Self.createUsage(for: options.platform, defaultSSHPort: defaultSSHPort)
+        let flags = Self.createOptions(for: options.platform).flatMap(\.options).map(\.flag)
+        var name: String?
         var index = 0
         func value(for option: String) throws -> String {
             index += 1
@@ -236,27 +309,34 @@ nonisolated extension HostCommands {
             case "-h", "--help":
                 try await invocation.standardOutput.write(Data(usage.utf8))
                 return 0
-            case "--blank":
-                break
+            case _ where !argument.hasPrefix("-") && name == nil:
+                name = argument
+            case _ where !flags.contains(argument):
+                throw Failure(message: "unexpected argument: \(argument)\n\(usage)", status: 2)
+            case "--platform":
+                let platform = try value(for: argument)
+                guard platform == options.platform.rawValue else {
+                    throw Failure(message: "unknown platform: \(platform)\n\(usage)", status: 2)
+                }
             case "--distribution":
-                distribution = try value(for: argument)
+                options.linux.distribution = try value(for: argument)
             case "--version":
-                version = try value(for: argument)
+                options.linux.version = try value(for: argument)
             case "--url":
-                url = try value(for: argument)
+                options.linux.url = try value(for: argument)
             case "--image":
-                image = try value(for: argument)
+                options.linux.image = try value(for: argument)
             case "--user":
-                user = try value(for: argument)
+                options.user = try value(for: argument)
             case "--password":
-                password = try value(for: argument)
+                options.password = try value(for: argument)
             case "--kernel":
                 let selection = try value(for: argument)
                 switch selection {
                 case "swipterm":
-                    kernel = .swipterm
+                    options.linux.kernel = .swipterm
                 case "container":
-                    kernel = .container
+                    options.linux.kernel = .container
                 default:
                     throw Failure(message: "unknown kernel: \(selection)\n\(usage)", status: 2)
                 }
@@ -265,38 +345,37 @@ nonisolated extension HostCommands {
                 guard let loginShell = LoginShell(rawValue: name) else {
                     throw Failure(message: "unknown shell: \(name)\n\(usage)", status: 2)
                 }
-                shell = loginShell
+                options.software.shell = loginShell
             case "--tool":
                 let name = try value(for: argument)
                 guard let tool = DeveloperTool(rawValue: name) else {
                     throw Failure(message: "unknown tool: \(name)\n\(usage)", status: 2)
                 }
-                software.setDeveloperTool(tool, isEnabled: true)
+                options.software.setDeveloperTool(tool, isEnabled: true, platform: options.platform)
             case "--agent":
                 let name = try value(for: argument)
                 guard let agent = CodingAgent.allCases.first(where: { $0.executableName == name }) else {
                     throw Failure(message: "unknown agent: \(name)\n\(usage)", status: 2)
                 }
-                software.setAgent(agent, isEnabled: true)
+                options.software.setAgent(agent, isEnabled: true)
             case "--ssh-port":
-                sshPort = try value(for: argument)
+                options.linux.sshPort = try value(for: argument)
             case "--ssh-auth":
                 let name = try value(for: argument)
                 guard let method = Self.sshAuthentications.first(where: { $0.name == name })?.value else {
                     throw Failure(message: "unknown SSH authentication: \(name)\n\(usage)", status: 2)
                 }
-                sshAuthentication = method
+                options.linux.sshAuthentication = method
             case "--ssh-key":
-                try sshKeyFiles.append(value(for: argument))
+                try options.linux.sshKeyFiles.append(value(for: argument))
+            case "--blank":
+                break
             default:
-                guard !argument.hasPrefix("-"), name == nil else {
-                    throw Failure(message: "unexpected argument: \(argument)\n\(usage)", status: 2)
-                }
-                name = argument
+                preconditionFailure()
             }
             index += 1
         }
-        guard let name, name == LinuxContainer.sanitizedName(name) else {
+        guard let name, name == Container.sanitizedName(name, platform: options.platform) else {
             throw Failure(
                 message: "the name must consist of lowercase letters, digits and hyphens\n\(usage)",
                 status: 2
@@ -305,133 +384,176 @@ nonisolated extension HostCommands {
         guard await MainActor.run(body: { !store.containers.contains { $0.metadata.name == name } }) else {
             throw Failure(message: "a container named \(name) exists")
         }
+        if let user = options.user, !Container.isValidUsername(user) {
+            throw Failure(message: "invalid user name: \(user)\n\(usage)", status: 2)
+        }
+        options.name = name
+        switch options.platform {
+        case .linux:
+            return try await createLinuxContainer(invocation, options: options, defaultSSHPort: defaultSSHPort)
+        case .macOS:
+            return try await createMacOSContainer(invocation, options: options)
+        }
+    }
 
-        let hasSSH = sshPort != nil || sshAuthentication != nil || !sshKeyFiles.isEmpty
-        if distribution == nil, url == nil, image == nil {
-            guard shell == nil, software == ContainerSoftware(), !hasSSH else {
+    private static func resolve(_ software: ContainerSoftware, on system: String, options: SoftwareOptions) throws -> ContainerSoftware {
+        if let tool = DeveloperTool.allCases.first(where: { software.developerTools.contains($0) && !options.tools.contains($0) }) {
+            throw Failure(message: "\(tool.rawValue) isn’t available on \(system)", status: 2)
+        }
+        if let agent = CodingAgent.allCases.first(where: { software.agents.contains($0) && !options.agents.contains($0) }) {
+            throw Failure(message: "\(agent.executableName) isn’t available on \(system)", status: 2)
+        }
+        if let shell = software.shell, !options.shells.contains(shell) {
+            let available = options.shells.map(\.rawValue).joined(separator: ", ")
+            throw Failure(message: "\(shell.rawValue) isn’t available on \(system); available: \(available)", status: 2)
+        }
+        var software = software
+        software.shell = software.shell ?? options.defaultShell
+        return software
+    }
+
+    private func createMacOSContainer(_ invocation: HostCommandInvocation, options: CreateOptions) async throws -> Int32 {
+        guard let user = options.user else {
+            throw Failure(message: "macOS containers require --user", status: 2)
+        }
+        guard !Container.macOSSystemUsers.contains(user) else {
+            throw Failure(message: "\(user) is a system account; choose another name with --user", status: 2)
+        }
+        return try await runCreation(.create(ContainerCreation.Request.Creation(
+            containerName: options.name,
+            user: user,
+            password: options.password,
+            system: .macOS(Self.resolve(options.software, on: options.platform.displayName, options: Self.softwareOptions(for: options.platform)))
+        )), invocation: invocation)
+    }
+
+    private func createLinuxContainer(_ invocation: HostCommandInvocation, options: CreateOptions, defaultSSHPort: Int) async throws -> Int32 {
+        let linux = options.linux
+        let user = options.user ?? "root"
+        var software = options.software
+        if linux.distribution == nil, linux.url == nil, linux.image == nil {
+            guard software == ContainerSoftware(), !linux.hasSSH else {
                 throw Failure(message: "software and SSH options require --distribution, --url or --image", status: 2)
             }
-            _ = try await store.createBlank(name: name, user: user, kernel: kernel)
-            try await invocation.standardOutput.write(Data("""
-            Created \(name) with an empty disk.
-            Install a system on it with: swipterm container mount --rw \(name)
-            Then check it with: swipterm container check \(name)
+            _ = try await store.createBlank(name: options.name, user: user, kernel: linux.kernel)
+            var output = "Created \(options.name) with an empty disk.\n"
+            if Self.containerCommands(for: platform).contains(where: { $0.name == "mount" }) {
+                output += """
+                Install a system on it with: swipterm container mount --rw \(options.name)
+                Then check it with: swipterm container check \(options.name)
 
-            """.utf8))
+                """
+            }
+            try await invocation.standardOutput.write(Data(output.utf8))
             return 0
         }
 
-        guard [distribution, url, image].compactMap(\.self).count == 1 else {
+        guard [linux.distribution, linux.url, linux.image].compactMap(\.self).count == 1 else {
             throw Failure(message: "use only one of --distribution, --url and --image", status: 2)
         }
-        let source: ContainerCreation.Request.Creation.Source
-        if let distribution {
-            guard let distribution = LinuxDistribution(rawValue: distribution) else {
-                throw Failure(message: "unknown distribution: \(distribution)\n\(usage)", status: 2)
+        let source: ContainerCreation.Request.Creation.Linux.Source
+        if let name = linux.distribution {
+            guard let distribution = LinuxDistribution(rawValue: name) else {
+                let available = LinuxDistribution.allCases.map(\.rawValue).joined(separator: ", ")
+                throw Failure(message: "unknown distribution: \(name); available: \(available)", status: 2)
             }
-            await catalog.loadIfNeeded(for: distribution)
-            if case let .failed(message) = await catalog.loadState(for: distribution) {
-                throw Failure(message: "cannot load versions of \(distribution.rawValue): \(message)")
-            }
-            let releases = await catalog.releases(for: distribution)
-            var release = await catalog.defaultRelease(for: distribution)
-            if let version {
-                release = releases.first { $0.releaseKey == version || $0.displayTitle == version }
-            }
-            guard let release else {
-                let available = releases.map(\.releaseKey).joined(separator: ", ")
-                throw Failure(message: "no such version of \(distribution.rawValue); available: \(available)")
-            }
-            guard kernel == .swipterm || distribution.kernelSource != .none else {
+            let release = try await release(of: distribution, version: linux.version)
+            guard linux.kernel == .swipterm || distribution.kernelSource != .none else {
                 throw Failure(message: "\(distribution.rawValue) has no kernel to install; use --kernel swipterm", status: 2)
             }
-            if let tool = DeveloperTool.allCases.first(where: { software.developerTools.contains($0) && !distribution.developerTools.contains($0) }) {
-                throw Failure(message: "\(tool.rawValue) isn’t available on \(distribution.rawValue)", status: 2)
-            }
-            if let agent = CodingAgent.allCases.first(where: { software.agents.contains($0) && !distribution.agents.contains($0) }) {
-                throw Failure(message: "\(agent.executableName) isn’t available on \(distribution.rawValue)", status: 2)
-            }
             let shells = distribution.shells(for: release)
-            if let shell {
-                guard shells.contains(shell) else {
-                    let available = shells.map(\.rawValue).joined(separator: ", ")
-                    throw Failure(message: "\(shell.rawValue) isn’t available on \(distribution.rawValue); available: \(available)", status: 2)
-                }
-                software.shell = shell
-            } else {
-                software.shell = shells.contains(.bash) ? .bash : shells[0]
-            }
+            software = try Self.resolve(software, on: distribution.rawValue, options: (
+                shells, shells.contains(.bash) ? .bash : shells[0], distribution.developerTools, distribution.agents
+            ))
             source = .catalog(release)
         } else {
-            guard version == nil else {
+            guard linux.version == nil else {
                 throw Failure(message: "--version requires --distribution", status: 2)
             }
-            guard shell == nil else {
+            guard software.shell == nil else {
                 throw Failure(message: "--shell requires --distribution", status: 2)
             }
-            if let image {
+            if let image = linux.image {
                 do {
                     source = try .image(OCIReference(parsing: image))
                 } catch {
                     throw Failure(message: error.localizedDescription, status: 2)
                 }
             } else {
-                let url = url!
+                let url = linux.url!
                 guard let archive = URL(string: url), ["http", "https"].contains(archive.scheme?.lowercased()), archive.host != nil else {
                     throw Failure(message: "invalid URL: \(url)")
                 }
                 source = .remoteArchive(archive)
             }
         }
-
-        if hasSSH {
-            guard let port = Int(sshPort ?? String(defaultSSHPort)), SSHServer.ports.contains(port) else {
-                throw Failure(message: "use an SSH port from \(SSHServer.ports.lowerBound) to \(SSHServer.ports.upperBound)", status: 2)
-            }
-            let authentication = sshAuthentication ?? (sshKeyFiles.isEmpty ? .password : .passwordAndPublicKey)
-            if !authentication.allowsPublicKey, !sshKeyFiles.isEmpty {
-                throw Failure(message: "--ssh-key requires public-key or both authentication", status: 2)
-            }
-            if !authentication.allowsPublicKey, password == nil {
-                throw Failure(message: "set --password or allow public key authentication to sign in over SSH", status: 2)
-            }
-            var sshKeys: [String] = []
-            if !sshKeyFiles.isEmpty {
-                guard let fileSystem = await MainActor.run(body: { system.guestFileSystem }) else {
-                    throw Failure(message: "no active container")
-                }
-                let home = invocation.environment["HOME"] ?? "/root"
-                for keyFile in sshKeyFiles {
-                    let expanded = keyFile == "~" ? home : keyFile.hasPrefix("~/") ? home + "/" + keyFile.dropFirst(2) : keyFile
-                    let path = Self.absolutePath(expanded, in: invocation.workingDirectory)
-                    let data: Data
-                    do {
-                        data = try await fileSystem.contents(of: path)
-                    } catch {
-                        throw Failure(message: "\(keyFile): \(error.localizedDescription)")
-                    }
-                    let key = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !key.isEmpty else {
-                        throw Failure(message: "\(keyFile): public key file is empty")
-                    }
-                    sshKeys.append(key)
-                }
-            }
-            software.ssh = SSHServer(
-                port: port,
-                authentication: authentication,
-                authorizedKeys: sshKeys.joined(separator: "\n")
-            )
+        if linux.hasSSH {
+            software.ssh = try await sshServer(invocation, options: options, defaultPort: defaultSSHPort)
         }
 
-        let request = ContainerCreation.Request.create(ContainerCreation.Request.Creation(
-            source: source,
-            containerName: name,
+        return try await runCreation(.create(ContainerCreation.Request.Creation(
+            containerName: options.name,
             user: user,
-            password: password,
-            software: software,
-            kernel: kernel
-        ))
+            password: options.password,
+            system: .linux(ContainerCreation.Request.Creation.Linux(source: source, software: software, kernel: linux.kernel))
+        )), invocation: invocation)
+    }
+
+    private func release(of distribution: LinuxDistribution, version: String?) async throws -> LinuxReleaseImage {
+        await catalog.loadIfNeeded(for: distribution)
+        if case let .failed(message) = await catalog.loadState(for: distribution) {
+            throw Failure(message: "cannot load versions of \(distribution.rawValue): \(message)")
+        }
+        let releases = await catalog.releases(for: distribution)
+        var release = await catalog.defaultRelease(for: distribution)
+        if let version {
+            release = releases.first { $0.releaseKey == version || $0.displayTitle == version }
+        }
+        guard let release else {
+            let available = releases.map(\.releaseKey).joined(separator: ", ")
+            throw Failure(message: "no such version of \(distribution.rawValue); available: \(available)")
+        }
+        return release
+    }
+
+    private func sshServer(_ invocation: HostCommandInvocation, options: CreateOptions, defaultPort: Int) async throws -> SSHServer {
+        let linux = options.linux
+        guard let port = Int(linux.sshPort ?? String(defaultPort)), SSHServer.ports.contains(port) else {
+            throw Failure(message: "use an SSH port from \(SSHServer.ports.lowerBound) to \(SSHServer.ports.upperBound)", status: 2)
+        }
+        let authentication = linux.sshAuthentication ?? (linux.sshKeyFiles.isEmpty ? .password : .passwordAndPublicKey)
+        if !authentication.allowsPublicKey, !linux.sshKeyFiles.isEmpty {
+            throw Failure(message: "--ssh-key requires public-key or both authentication", status: 2)
+        }
+        if !authentication.allowsPublicKey, options.password == nil {
+            throw Failure(message: "set --password or allow public key authentication to sign in over SSH", status: 2)
+        }
+        var keys: [String] = []
+        if !linux.sshKeyFiles.isEmpty {
+            guard let fileSystem = await MainActor.run(body: { system.guestFileSystem }) else {
+                throw Failure(message: "no active container")
+            }
+            let home = invocation.environment["HOME"] ?? "/root"
+            for keyFile in linux.sshKeyFiles {
+                let expanded = keyFile == "~" ? home : keyFile.hasPrefix("~/") ? home + "/" + keyFile.dropFirst(2) : keyFile
+                let path = Self.absolutePath(expanded, in: invocation.workingDirectory)
+                let data: Data
+                do {
+                    data = try await fileSystem.contents(of: path)
+                } catch {
+                    throw Failure(message: "\(keyFile): \(error.localizedDescription)")
+                }
+                let key = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !key.isEmpty else {
+                    throw Failure(message: "\(keyFile): public key file is empty")
+                }
+                keys.append(key)
+            }
+        }
+        return SSHServer(port: port, authentication: authentication, authorizedKeys: keys.joined(separator: "\n"))
+    }
+
+    private func runCreation(_ request: ContainerCreation.Request, invocation: HostCommandInvocation) async throws -> Int32 {
         let (output, continuation) = AsyncStream.makeStream(of: Data.self)
         let creation = try await MainActor.run {
             let creation = try system.create(request)!
@@ -478,7 +600,7 @@ nonisolated extension HostCommands {
             throw Failure(message: Self.kernelUsage, status: 2)
         }
 
-        var container: LinuxContainer = try await MainActor.run {
+        var container: Container = try await MainActor.run {
             if let reference = positional.first {
                 return try resolve(reference)
             }
@@ -487,16 +609,18 @@ nonisolated extension HostCommands {
             }
             return active
         }
+        var linux = try Self.requireLinux(container)
         let containerID = container.id
         let installedKernels = await Task.detached {
             (try? LinuxRootImage.installedKernels(at: ContainerStore.rootURL(for: containerID))) ?? []
         }.value
 
         if positional.count <= 1 {
-            let resolved = container.metadata.effectiveKernel.resolved(in: installedKernels)
-            if resolved != container.metadata.effectiveKernel {
-                var updated = container
-                updated.metadata.kernel = resolved
+            let resolved = linux.effectiveKernel.resolved(in: installedKernels)
+            if resolved != linux.effectiveKernel {
+                linux.kernel = resolved
+                container.metadata.configuration = .linux(linux)
+                let updated = container
                 await MainActor.run { store.update(updated) }
             }
             let currentName = switch resolved {
@@ -534,7 +658,8 @@ nonisolated extension HostCommands {
             targetKernel = .release(selection)
         }
 
-        container.metadata.kernel = targetKernel
+        linux.kernel = targetKernel
+        container.metadata.configuration = .linux(linux)
         let updated = container
         let needsRestart = await MainActor.run {
             store.update(updated)
@@ -548,7 +673,8 @@ nonisolated extension HostCommands {
 
     private func checkContainer(_ invocation: HostCommandInvocation, arguments: [String]) async throws -> Int32 {
         var container = try await resolve(Self.single(arguments, command: "check"))
-        let readiness = try await store.readiness(of: container)
+        var linux = try Self.requireLinux(container)
+        let readiness = try await store.readiness(of: container, linux: linux)
         let user = container.metadata.defaultUser
         let kernelLine = switch readiness.kernel.resolved(in: readiness.kernels) {
         case .swipterm:
@@ -564,10 +690,11 @@ nonisolated extension HostCommands {
             kernelLine,
             readiness.hasInit ? "init: /sbin/init" : "init: /sbin/init is missing; install an init system",
             readiness.hasDefaultUser ? "user: \(user)" : "user: \(user) is missing from /etc/passwd",
-            readiness.isReady ? "\(container.metadata.name) can be activated in Settings." : "\(container.metadata.name) can’t start yet.",
+            readiness.isReady ? "\(container.metadata.name) is ready to start." : "\(container.metadata.name) can’t start yet.",
         ]
-        if container.metadata.distributionID == nil, let distribution = readiness.release?.distribution {
-            container.metadata.distributionID = distribution.rawValue
+        if linux.distributionID == nil, let distribution = readiness.release?.distribution {
+            linux.distributionID = distribution.rawValue
+            container.metadata.configuration = .linux(linux)
             await store.update(container)
         }
         try await invocation.standardOutput.write(Data((lines.joined(separator: "\n") + "\n").utf8))
@@ -595,6 +722,7 @@ nonisolated extension HostCommands {
             throw Failure(message: usage, status: 2)
         }
         let container = try await other(positional[0])
+        try Self.requireLinux(container)
         let path = positional.count == 2
             ? Self.absolutePath(positional[1], in: invocation.workingDirectory)
             : "/mnt/\(container.metadata.name)"
@@ -620,6 +748,7 @@ nonisolated extension HostCommands {
             command.removeFirst()
         }
         let container = try await other(reference)
+        try Self.requireLinux(container)
         let name = container.metadata.name
         return try await store.withDisk(id: container.id, name: name) { disk in
             let process: LinuxProcess
@@ -657,7 +786,7 @@ nonisolated extension HostCommands {
     }
 
     @MainActor
-    private func resolve(_ reference: String) throws -> LinuxContainer {
+    private func resolve(_ reference: String) throws -> Container {
         if let container = store.containers.first(where: { $0.id == reference }) {
             return container
         }
@@ -674,12 +803,20 @@ nonisolated extension HostCommands {
     }
 
     @MainActor
-    private func other(_ reference: String) throws -> LinuxContainer {
+    private func other(_ reference: String) throws -> Container {
         let container = try resolve(reference)
         guard container.id != store.activeContainerID else {
             throw ContainerError.active(container.metadata.name)
         }
         return container
+    }
+
+    @discardableResult
+    private static func requireLinux(_ container: Container) throws -> LinuxContainerConfiguration {
+        guard let linux = container.metadata.linux else {
+            throw Failure(message: "\(container.metadata.name) isn’t a Linux container")
+        }
+        return linux
     }
 
     private static func single(_ arguments: [String], command: String) throws -> String {

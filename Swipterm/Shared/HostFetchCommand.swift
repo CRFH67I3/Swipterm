@@ -26,7 +26,7 @@ nonisolated enum HostFetchCommand {
     """
     private static let chunkSize = 1 << 20
 
-    static func register(on runtime: LinuxRuntime, store: ContainerStore) async throws {
+    static func register(on runtime: any HostCommandRegistry, store: ContainerStore) async throws {
         try await runtime.registerCommand(named: name) { invocation in
             try await run(invocation, store: store)
         }

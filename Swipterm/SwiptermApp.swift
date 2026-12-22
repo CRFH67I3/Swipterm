@@ -101,11 +101,7 @@ private struct ContentView: View {
                 system.onWillShutdown = {
                     sessionManager.closeAll()
                 }
-                #if DEBUG || SIDELOAD
-                    services.jit.refresh()
-                #endif
-                await services.fonts.bootstrap()
-                system.bootstrap()
+                await services.bootstrap()
             }
             #endif
             #if (DEBUG || SIDELOAD) && (!SWIPTERM_STORE_SCREENSHOTS || !targetEnvironment(simulator))

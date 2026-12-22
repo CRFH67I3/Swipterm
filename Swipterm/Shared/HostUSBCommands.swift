@@ -100,7 +100,7 @@ nonisolated extension HostCommands {
             default:
                 throw Failure(message: "unknown command: \(subcommand!)\n\(Self.usbUsage)", status: 2)
             }
-        } catch let error as LinuxError where error == .EPIPE {
+        } catch let error as POSIXError where error.code == .EPIPE {
             return 0
         } catch is CancellationError {
             return 1

@@ -1,6 +1,7 @@
 import CoreLocation
 import Foundation
 import Perception
+import SwiptermKit
 import UIKit
 
 @Perceptible
@@ -123,6 +124,7 @@ final class HostLocation: NSObject {
     @PerceptionIgnored private let settings: AppSettings
     #if DEBUG || SIDELOAD
         @PerceptionIgnored private let backgroundAssertion = UnsandboxedBackgroundAssertion()
+        @PerceptionIgnored private var caffeinateCommands = 0
     #endif
     @PerceptionIgnored private var isUpdating = false
     @PerceptionIgnored private var isContainerActive = false
@@ -148,6 +150,21 @@ final class HostLocation: NSObject {
         isContainerActive = isActive
         reconcile()
     }
+
+    #if DEBUG || SIDELOAD
+        func holdBackgroundAssertion(_ invocation: HostCommandInvocation) async throws -> Int32 {
+            caffeinateCommands += 1
+            reconcile()
+            defer {
+                caffeinateCommands -= 1
+                reconcile()
+            }
+            guard backgroundAssertion.isActive else { return 1 }
+            try await invocation.standardOutput.write(Data("+".utf8))
+            _ = try await invocation.standardInput.read()
+            return 0
+        }
+    #endif
 
     func setCaffeinateEnabled(_ isEnabled: Bool) {
         #if DEBUG || SIDELOAD
@@ -325,7 +342,7 @@ final class HostLocation: NSObject {
         var usesBackgroundAssertion = false
         #if DEBUG || SIDELOAD
             if UnsandboxedPlatform.isActive {
-                usesBackgroundAssertion = backgroundAssertion.setActive(caffeinateWantsUpdate) || !caffeinateWantsUpdate
+                usesBackgroundAssertion = backgroundAssertion.setActive(caffeinateWantsUpdate || caffeinateCommands > 0)
             }
         #endif
         let locationCaffeinate = caffeinateWantsUpdate && !usesBackgroundAssertion

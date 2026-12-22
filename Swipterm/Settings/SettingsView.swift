@@ -17,8 +17,10 @@ struct SettingsView: View {
                 Form {
                     #if DEBUG || SIDELOAD
                         Section("Engine") {
-                            JITRow()
                             caffeinateToggle
+                            if store.activeContainer?.metadata.platform == .linux {
+                                JITRow()
+                            }
                         }
                     #elseif TESTFLIGHT
                         Section("Engine") {

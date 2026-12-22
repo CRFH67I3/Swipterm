@@ -1,5 +1,4 @@
 import Foundation
-import SwiptermKit
 import UIKit
 
 nonisolated struct TerminalShortcut: Codable, Hashable, Identifiable, Sendable {
@@ -26,14 +25,8 @@ nonisolated struct TerminalShortcut: Codable, Hashable, Identifiable, Sendable {
 }
 
 extension TerminalShortcut {
-    static func suggestions(fileSystem: LinuxFileSystem?, user: String) async throws -> [TerminalShortcut] {
-        guard let fileSystem else { return [] }
-        let passwd = try await fileSystem.contents(of: "/etc/passwd")
-        guard let home = String(decoding: passwd, as: UTF8.self)
-            .split(separator: "\n")
-            .map({ $0.split(separator: ":", omittingEmptySubsequences: false) })
-            .first(where: { $0.count >= 6 && $0[0] == user })?[5]
-        else { return [] }
+    static func suggestions(fileSystem: (any GuestFileSystem)?, user: String) async throws -> [TerminalShortcut] {
+        guard let fileSystem, let home = try await fileSystem.homeDirectory(of: user) else { return [] }
 
         var suggestions: [TerminalShortcut] = []
         #if DEBUG || SIDELOAD
@@ -44,27 +37,23 @@ extension TerminalShortcut {
                 suggestions.append(TerminalShortcut(name: "Host", command: "swipterm host", icon: icon))
             }
         #endif
-        do {
-            let config = try await fileSystem.contents(of: "\(home)/.ssh/config")
+        if let config = try await fileSystem.contentsIfPresent(at: "\(home)/.ssh/config") {
             for host in sshHosts(in: String(decoding: config, as: UTF8.self)) {
                 suggestions.append(TerminalShortcut(name: "SSH \(host)", command: "ssh \(host)", icon: "network"))
             }
-        } catch let error as LinuxError where error == .ENOENT {}
+        }
         let binDirectories = [
             "\(home)/.local/share/pnpm/bin",
             "\(home)/.local/share/pnpm",
             "\(home)/.bun/bin",
             "\(home)/.local/bin",
+            "\(MacOSSoftware.homebrewPrefix)/bin",
             "/usr/local/bin",
             "/usr/bin",
         ]
         for agent in CodingAgent.allCases {
             for directory in binDirectories {
-                do {
-                    _ = try await fileSystem.stat("\(directory)/\(agent.executableName)")
-                } catch let error as LinuxError where error == .ENOENT {
-                    continue
-                }
+                guard try await fileSystem.fileType(at: "\(directory)/\(agent.executableName)") != nil else { continue }
                 suggestions.append(TerminalShortcut(name: agent.displayName, command: agent.executableName, icon: "sparkles"))
                 break
             }

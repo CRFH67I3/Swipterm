@@ -6,7 +6,7 @@ import SwiptermKit
 #endif
 
 @Perceptible
-final class LinuxSystem {
+final class ContainerSystem {
     enum State: Equatable {
         case checking
         case setup
@@ -23,13 +23,9 @@ final class LinuxSystem {
 
     struct BootFailure: Equatable, Identifiable {
         let id = UUID()
+        let platform: ContainerPlatform
         let message: String
-        let kernelAlternatives: [ContainerKernel]
-    }
-
-    struct SessionHandle: Sendable {
-        let terminal: LinuxTerminal
-        let process: LinuxProcess
+        var kernelAlternatives: [ContainerKernel] = []
     }
 
     static let loginTimeout: TimeInterval = 300
@@ -57,10 +53,10 @@ final class LinuxSystem {
     let usb: USBMonitor
     private let usbStore: USBStore
 
-    private var runtime: LinuxRuntime? {
+    private(set) var runtime: (any ContainerRuntime)? {
         didSet {
-            network.attach(runtime, containerID: store.activeContainerID)
-            usb.attach(runtime, containerID: store.activeContainerID)
+            network.attach(runtime?.linux, containerID: store.activeContainerID)
+            usb.attach(runtime?.linux, containerID: store.activeContainerID)
         }
     }
 
@@ -74,7 +70,6 @@ final class LinuxSystem {
     @PerceptionIgnored private var bootCount: UInt64 = 0
     @PerceptionIgnored private var runtimeBoot: UInt64 = 0
     @PerceptionIgnored private var consoleBoot: UInt64 = 0
-    private var bootstrapped = false
     private var generation: UInt64 = 0
     private var activeTask: Task<Void, Never>?
     private var pendingTeardown: Task<Void, Never>?
@@ -117,10 +112,10 @@ final class LinuxSystem {
     }
 
     func reclaimMemory() {
-        runtime?.reclaimMemory()
+        runtime?.linux?.reclaimMemory()
     }
 
-    var guestFileSystem: LinuxFileSystem? {
+    var guestFileSystem: (any GuestFileSystem)? {
         runtime?.fileSystem
     }
 
@@ -130,9 +125,7 @@ final class LinuxSystem {
             return nil
         }
     #else
-        func bootstrap() {
-            guard !bootstrapped else { return }
-            bootstrapped = true
+        func bootstrap(jobs: [ContainerCreation.Job]) {
             #if DEBUG || SIDELOAD
                 if UnsandboxedPlatform.isActive {
                     UnsandboxedPlatform.allowNetworkAccess()
@@ -145,7 +138,6 @@ final class LinuxSystem {
 
             let generation = beginOperation()
             activeTask = Task {
-                let jobs = await store.load()
                 guard self.generation == generation else { return }
                 for job in jobs {
                     let creation = ContainerCreation(job: job, name: job.metadata?.name ?? job.source!.displayName, store: store, system: self)
@@ -201,13 +193,13 @@ final class LinuxSystem {
         }
     }
 
-    func activate(_ container: LinuxContainer) {
+    func activate(_ container: Container) {
         store.activate(container.id)
         host.activeContainerDidChange()
         restart()
     }
 
-    func delete(_ container: LinuxContainer) throws {
+    func delete(_ container: Container) throws {
         let wasActive = container.id == store.activeContainerID
         try store.delete(container)
         portForwarding.removeAll(in: container.id)
@@ -220,7 +212,7 @@ final class LinuxSystem {
         store.emptyTrash(after: pendingTeardown)
     }
 
-    func export(_ container: LinuxContainer) async throws -> URL {
+    func export(_ container: Container) async throws -> URL {
         let restarts = container.id == store.activeContainerID && state == .running
         var shutDown = false
         defer {
@@ -245,7 +237,7 @@ final class LinuxSystem {
         if state == .booting {
             try? await waitUntilRunning()
         }
-        return state == .running ? runtime : nil
+        return state == .running ? runtime?.linux : nil
     }
 
     func withManagedRuntime<Result>(
@@ -320,35 +312,22 @@ final class LinuxSystem {
     }
 
     func openSession(
+        id: UUID,
         columns: UInt16,
         rows: UInt16,
         workingDirectory: String? = nil,
         command: String? = nil
-    ) async throws -> SessionHandle {
+    ) async throws -> GuestSession {
         guard let runtime, state == .running else {
-            throw LinuxError.ESRCH
+            throw ContainerError.noMachine
         }
-        let terminal = try runtime.makeTerminal(size: LinuxTerminal.Size(columns: columns, rows: rows))
-        do {
-            let process = try await runtime.login(
-                user: store.activeContainer!.metadata.defaultUser,
-                on: terminal,
-                workingDirectory: workingDirectory,
-                command: command,
-                environment: [
-                    "TERM": "xterm-256color",
-                    "COLORTERM": "truecolor",
-                    "LANG": "C.UTF-8",
-                    "TZ": TimeZone.current.identifier,
-                    "BROWSER": "/run/host-bin/xdg-open",
-                    "WAYLAND_DISPLAY": "/run/host/wayland-0",
-                ]
-            )
-            return SessionHandle(terminal: terminal, process: process)
-        } catch {
-            terminal.close()
-            throw error
-        }
+        return try await runtime.openSession(GuestSession.Request(
+            id: id,
+            user: store.activeContainer!.metadata.defaultUser,
+            size: TerminalSize(columns: columns, rows: rows),
+            workingDirectory: workingDirectory,
+            command: command
+        ))
     }
 
     private var awaitsRunning: Bool {
@@ -411,7 +390,7 @@ final class LinuxSystem {
         }
     }
 
-    private func detachRuntimeForShutdown() -> (runtime: LinuxRuntime, isBackground: Bool)? {
+    private func detachRuntimeForShutdown() -> (runtime: any ContainerRuntime, isBackground: Bool)? {
         onWillShutdown?()
         usageSamplingTask?.cancel()
         usageSamplingTask = nil
@@ -426,24 +405,28 @@ final class LinuxSystem {
         return nil
     }
 
-    private func shutDownRuntime(_ target: (runtime: LinuxRuntime, isBackground: Bool), collectUsage: Bool = true) async {
-        await pendingUsageFlush?.value
-        var sampleDate = Date()
-        if isSuspended {
-            if let suspendedAt {
-                sampleDate = suspendedAt
+    private func shutDownRuntime(_ target: (runtime: any ContainerRuntime, isBackground: Bool), collectUsage: Bool = true) async {
+        if let linux = target.runtime.linux {
+            await pendingUsageFlush?.value
+            var sampleDate = Date()
+            if isSuspended {
+                if let suspendedAt {
+                    sampleDate = suspendedAt
+                }
+                isSuspended = false
+                suspendedAt = nil
+                linux.resume()
             }
-            isSuspended = false
-            suspendedAt = nil
-            target.runtime.resume()
-        }
-        if collectUsage, let samples = try? await target.runtime.collectProcessEnergy(minimumCPUNanoseconds: 0), !samples.isEmpty {
-            powerUsage.record(samples, isBackground: target.isBackground, at: sampleDate)
+            if collectUsage, let samples = try? await linux.collectProcessEnergy(minimumCPUNanoseconds: 0), !samples.isEmpty {
+                powerUsage.record(samples, isBackground: target.isBackground, at: sampleDate)
+            }
         }
         await Task.detached {
             target.runtime.shutdown()
         }.value
-        releaseMachine()
+        if target.runtime.linux != nil {
+            releaseMachine()
+        }
     }
 
     private func shutDownDetachedRuntime() async {
@@ -452,7 +435,7 @@ final class LinuxSystem {
         }
     }
 
-    private func tearDownInBackground(_ target: (runtime: LinuxRuntime, isBackground: Bool)?, collectUsage: Bool = true) {
+    private func tearDownInBackground(_ target: (runtime: any ContainerRuntime, isBackground: Bool)?, collectUsage: Bool = true) {
         if let target {
             let previousTeardown = pendingTeardown
             pendingTeardown = Task {
@@ -466,7 +449,7 @@ final class LinuxSystem {
     @discardableResult
     private func enqueuePowerUsageFlush(isBackground: Bool, minimumCPUNanoseconds: UInt64 = 0, at date: Date = Date()) -> Task<Void, Never> {
         let previous = pendingUsageFlush
-        let currentRuntime = runtime
+        let currentRuntime = runtime?.linux
         let suspended = isSuspended
         let task = Task {
             await previous?.value
@@ -487,7 +470,7 @@ final class LinuxSystem {
         let previous = pendingUsageFlush
         let task = Task {
             await previous?.value
-            if let currentRuntime = runtime, !isSuspended {
+            if let currentRuntime = runtime?.linux, !isSuspended {
                 _ = try? await currentRuntime.collectProcessEnergy(minimumCPUNanoseconds: 0)
             }
             powerUsage.reset()
@@ -512,7 +495,7 @@ final class LinuxSystem {
     }
 
     private func startRuntime(
-        _ container: LinuxContainer,
+        _ container: Container,
         kernel: LinuxRuntime.Configuration.Kernel,
         generation: UInt64
     ) async throws -> LinuxRuntime {
@@ -555,6 +538,10 @@ final class LinuxSystem {
             },
             clipboard: host.clipboard
         )
+        let host = host
+        let makeContainerRuntime = { @Sendable (runtime: LinuxRuntime) in
+            LinuxContainerRuntime(runtime, activeMounts: { await host.activeMounts })
+        }
         let bootedRuntime: LinuxRuntime
         do {
             bootedRuntime = try await LinuxRuntime.boot(configuration) { runtime in
@@ -563,21 +550,22 @@ final class LinuxSystem {
                         try await runtime.fileSystem.removeFile(ContainerStore.archiveMetadataPath)
                     } catch let error as LinuxError where error == .ENOENT {}
                 }
-                try await prepareHost(runtime)
+                try await prepareHost(makeContainerRuntime(runtime))
             }
         } catch {
             releaseMachine()
             throw error
         }
+        let containerRuntime = makeContainerRuntime(bootedRuntime)
         guard self.generation == generation else {
-            tearDownInBackground((bootedRuntime, isInBackground), collectUsage: false)
+            tearDownInBackground((containerRuntime, isInBackground), collectUsage: false)
             throw CancellationError()
         }
         if removesLegacyMetadata {
             store.didRemoveLegacyGuestMetadata(container.id)
         }
-        hostBoot.attach(bootedRuntime)
-        runtime = bootedRuntime
+        hostBoot.attach(containerRuntime)
+        runtime = containerRuntime
         runtimeBoot = boot
         if isSuspended {
             bootedRuntime.suspend()
@@ -586,13 +574,27 @@ final class LinuxSystem {
     }
 
     private func bootInstalledRoot(
-        _ container: LinuxContainer,
+        _ container: Container,
         kernel: ContainerKernel? = nil,
         generation: UInt64
     ) async {
         console = ConsoleBuffer()
         state = .booting
-        var selectedKernel = kernel ?? container.metadata.effectiveKernel
+        switch container.metadata.configuration {
+        case let .linux(configuration):
+            await bootLinux(container, configuration: configuration, kernel: kernel, generation: generation)
+        case .macOS:
+            await bootMacOS(container, generation: generation)
+        }
+    }
+
+    private func bootLinux(
+        _ container: Container,
+        configuration linux: LinuxContainerConfiguration,
+        kernel: ContainerKernel?,
+        generation: UInt64
+    ) async {
+        var selectedKernel = kernel ?? linux.effectiveKernel
         if case .release = selectedKernel {
             let root = ContainerStore.rootURL(for: container.id)
             let releases = await Task.detached { (try? LinuxRootImage.installedKernels(at: root)) ?? [] }.value
@@ -602,7 +604,7 @@ final class LinuxSystem {
         let runtimeKernel = selectedKernel.runtimeKernel
         do {
             try await bootRoot(container, kernel: runtimeKernel, generation: generation)
-            store.runtime = runtime
+            store.runtime = runtime?.linux
             state = .running
             startUsageSampling()
             completeRunningWaiters()
@@ -614,11 +616,42 @@ final class LinuxSystem {
             guard self.generation == generation else { return }
             let alternatives = await Task.detached { Self.kernelAlternatives(in: container, excluding: runtimeKernel) }.value
             guard self.generation == generation else { return }
-            state = .failed(BootFailure(message: error.localizedDescription, kernelAlternatives: alternatives))
+            state = .failed(BootFailure(platform: .linux, message: error.localizedDescription, kernelAlternatives: alternatives))
         }
     }
 
-    private func bootRoot(_ container: LinuxContainer, kernel: LinuxRuntime.Configuration.Kernel, generation: UInt64) async throws {
+    private func bootMacOS(_ container: Container, generation: UInt64) async {
+        await pendingTeardown?.value
+        guard self.generation == generation else { return }
+        // A cancelled boot uses the volume until it has shut its runtime down.
+        let (use, end) = AsyncStream<Void>.makeStream()
+        pendingTeardown = Task { for await _ in use {} }
+        defer { end.finish() }
+        do {
+            let booted = try await ContainerPlatform.requireMacOS().boot(
+                volume: ContainerStore.rootURL(for: container.id),
+                hostname: container.metadata.name
+            )
+            let hostBoot = host.prepareBoot(of: self)
+            do {
+                try await hostBoot.prepare(booted)
+                try Task.checkCancellation()
+            } catch {
+                await Task.detached { booted.shutdown() }.value
+                throw error
+            }
+            hostBoot.attach(booted)
+            runtime = booted
+            state = .running
+            completeRunningWaiters()
+        } catch {
+            guard self.generation == generation else { return }
+            cancelRunningWaiters()
+            state = .failed(BootFailure(platform: .macOS, message: error.localizedDescription))
+        }
+    }
+
+    private func bootRoot(_ container: Container, kernel: LinuxRuntime.Configuration.Kernel, generation: UInt64) async throws {
         var reboots = 0
         while true {
             let bootedRuntime = try await startRuntime(container, kernel: kernel, generation: generation)
@@ -650,7 +683,7 @@ final class LinuxSystem {
     }
 
     private nonisolated static func kernelAlternatives(
-        in container: LinuxContainer,
+        in container: Container,
         excluding kernel: LinuxRuntime.Configuration.Kernel
     ) -> [ContainerKernel] {
         let releases = (try? LinuxRootImage.installedKernels(at: ContainerStore.rootURL(for: container.id))) ?? []
@@ -729,7 +762,7 @@ final class LinuxSystem {
                         let sampleDate = self.suspendedAt
                         self.isSuspended = false
                         self.suspendedAt = nil
-                        self.runtime?.resume()
+                        self.runtime?.linux?.resume()
                         self.auxiliaryRuntime?.resume()
                         if let sampleDate {
                             self.enqueuePowerUsageFlush(isBackground: true, at: sampleDate)
@@ -776,7 +809,7 @@ final class LinuxSystem {
                 }
                 isSuspended = false
                 suspendedAt = nil
-                runtime?.resume()
+                runtime?.linux?.resume()
                 auxiliaryRuntime?.resume()
             }
             if wasInBackground {
@@ -788,7 +821,7 @@ final class LinuxSystem {
             guard !isSuspended else { return }
             isSuspended = true
             suspendedAt = Date()
-            runtime?.suspend()
+            runtime?.linux?.suspend()
             auxiliaryRuntime?.suspend()
         }
 

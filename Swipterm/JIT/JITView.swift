@@ -10,7 +10,11 @@
 
         var body: some View {
             WithPerceptionTracking {
-                if !jit.hidesSettings {
+                if UnsandboxedPlatform.isActive, jit.isPrepared {
+                    Toggle(isOn: Binding(get: { jit.isEnabled }, set: jit.setEnabled)) {
+                        Text(verbatim: "JIT")
+                    }
+                } else if !jit.hidesSettings {
                     Button {
                         isPresented = true
                     } label: {
@@ -36,8 +40,7 @@
 
         var body: some View {
             WithPerceptionTracking {
-                let isEnabled = jit.isActive || jit.status == .enabling
-                let errorMessage = jit.errorMessage
+                let isEnabled = jit.isActive || jit.isEnabled && jit.status == .enabling
                 Form {
                     Section {
                         Toggle("Enabled", isOn: Binding {
@@ -56,15 +59,11 @@
                                 jit.updateToken(token.trimmingCharacters(in: .whitespacesAndNewlines))
                             }
                         }
-                    }
-                    .alert("Couldn’t Enable JIT", isPresented: Binding {
-                        errorMessage != nil
-                    } set: { presented in
-                        if !presented {
-                            jit.dismissError()
+                    } footer: {
+                        if let message = jit.errorMessage {
+                            Text(verbatim: message)
+                                .textSelection(.enabled)
                         }
-                    }, presenting: errorMessage) { _ in } message: { message in
-                        Text(message)
                     }
                 }
                 .navigationTitle(Text(verbatim: "JIT"))

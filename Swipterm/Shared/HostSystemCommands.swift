@@ -83,8 +83,8 @@ nonisolated extension HostCommands {
     }
 
     struct CompletionState: Sendable {
-        let otherContainers: [String]
-        let allContainers: [(name: String, id: String)]
+        let otherContainers: [(name: String, platform: ContainerPlatform)]
+        let allContainers: [(name: String, id: String, platform: ContainerPlatform)]
         let mounts: [(guestPath: String, hostLabel: String)]
         let unforwardedPorts: [(value: String, description: String)]
         let forwardedPorts: [(value: String, description: String)]
@@ -102,7 +102,7 @@ nonisolated extension HostCommands {
                     try await invocation.standardError.write(Data(Self.jitUsage.utf8))
                     return 2
                 }
-                let text = await MainActor.run { jit.commandStatusDescription }
+                let text = await jit.commandStatusDescription
                 try await invocation.standardOutput.write(Data((text + "\n").utf8))
                 return 0
             case "on":
@@ -204,7 +204,7 @@ nonisolated extension HostCommands {
             default:
                 throw Failure(message: "unknown command: \(subcommand!)\n\(Self.portUsage)", status: 2)
             }
-        } catch let error as LinuxError where error == .EPIPE {
+        } catch let error as POSIXError where error.code == .EPIPE {
             return 0
         } catch is CancellationError {
             return 1
@@ -478,7 +478,7 @@ nonisolated extension HostCommands {
             }
             try await invocation.standardOutput.write(Data(output.utf8))
             return 0
-        } catch let error as LinuxError where error == .EPIPE {
+        } catch let error as POSIXError where error.code == .EPIPE {
             return 0
         } catch is CancellationError {
             return 1
@@ -563,7 +563,7 @@ nonisolated extension HostCommands {
             default:
                 throw Failure(message: "unknown command: \(subcommand!)\n\(Self.fontUsage)", status: 2)
             }
-        } catch let error as LinuxError where error == .EPIPE {
+        } catch let error as POSIXError where error.code == .EPIPE {
             return 0
         } catch is CancellationError {
             return 1
@@ -789,7 +789,7 @@ nonisolated extension HostCommands {
             default:
                 throw Failure(message: "unknown command: \(subcommand!)\n\(Self.tabUsage)", status: 2)
             }
-        } catch let error as LinuxError where error == .EPIPE {
+        } catch let error as POSIXError where error.code == .EPIPE {
             return 0
         } catch is CancellationError {
             return 1
