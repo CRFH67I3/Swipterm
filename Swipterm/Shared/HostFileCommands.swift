@@ -313,22 +313,6 @@ nonisolated extension HostCommands {
         ("options", pickOptions.map { ("-\($0.short), --\($0.long)", $0.description) }),
     ])
 
-    static func resolveGuestPath(_ raw: String, workingDirectory: String, home: String?) -> String {
-        let expanded: String
-        if let home, raw == "~" {
-            expanded = home
-        } else if let home, raw.hasPrefix("~/") {
-            expanded = home + "/" + raw.dropFirst(2)
-        } else {
-            expanded = raw
-        }
-        return URL(
-            fileURLWithPath: expanded,
-            isDirectory: false,
-            relativeTo: URL(fileURLWithPath: workingDirectory, isDirectory: true)
-        ).standardizedFileURL.path
-    }
-
     private static func makeStagingDirectory(prefix: String) throws -> URL {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(prefix, isDirectory: true)
@@ -337,18 +321,14 @@ nonisolated extension HostCommands {
         return directory
     }
 
-    func stageGuestFile(
+    func stageFile(
         _ rawPath: String,
-        invocation: HostCommandInvocation,
+        invocation: Invocation,
         in batchDirectory: URL,
         index: Int
     ) async throws -> URL {
-        let guestPath = Self.resolveGuestPath(
-            rawPath,
-            workingDirectory: invocation.workingDirectory,
-            home: invocation.environment["HOME"]
-        )
-        let fileName = (guestPath as NSString).lastPathComponent
+        let path = invocation.path(rawPath)
+        let fileName = (path as NSString).lastPathComponent
         guard !fileName.isEmpty, fileName != "/" else {
             throw Failure(message: "\(rawPath): Is a directory")
         }
@@ -356,10 +336,8 @@ nonisolated extension HostCommands {
         try FileManager.default.createDirectory(at: slotDirectory, withIntermediateDirectories: true)
         let destination = slotDirectory.appendingPathComponent(fileName)
 
-        guard let fileSystem = await MainActor.run(body: { system.guestFileSystem }) else {
-            throw ContainerError.noMachine
-        }
-        if let hostURL = try? await fileSystem.hostURL(for: guestPath, writable: false, followingLast: true),
+        let fileSystem = invocation.fileSystem
+        if let hostURL = try? await fileSystem.hostURL(for: path, writable: false, followingLast: true),
            FileManager.default.fileExists(atPath: hostURL.path)
         {
             let values = try hostURL.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey])
@@ -373,7 +351,7 @@ nonisolated extension HostCommands {
         }
         let type: GuestFileType
         do {
-            guard let fileType = try await fileSystem.fileType(at: guestPath) else { throw POSIXError(.ENOENT) }
+            guard let fileType = try await fileSystem.fileType(at: path) else { throw POSIXError(.ENOENT) }
             type = fileType
         } catch {
             throw Failure(message: "\(rawPath): \(error.localizedDescription)")
@@ -386,7 +364,7 @@ nonisolated extension HostCommands {
         }
         let data: Data
         do {
-            data = try await fileSystem.contents(of: guestPath)
+            data = try await fileSystem.contents(of: path)
         } catch {
             throw Failure(message: "\(rawPath): \(error.localizedDescription)")
         }
@@ -475,7 +453,7 @@ nonisolated extension HostCommands {
     }
 
     func handleOpen(
-        _ invocation: HostCommandInvocation,
+        _ invocation: Invocation,
         arguments: ArraySlice<String>,
         commandName: String,
         strictHelp: Bool
@@ -551,7 +529,7 @@ nonisolated extension HostCommands {
                 } else {
                     target
                 }
-                try await stagedURLs.append(stageGuestFile(path, invocation: invocation, in: batchDirectory, index: index))
+                try await stagedURLs.append(stageFile(path, invocation: invocation, in: batchDirectory, index: index))
             }
             let dismissed = try await HostModalPresenter.presentPreview(urls: stagedURLs, cleanupDirectory: batchDirectory)
             if wait {
@@ -569,7 +547,7 @@ nonisolated extension HostCommands {
         }
     }
 
-    func handleShare(_ invocation: HostCommandInvocation, arguments: ArraySlice<String>) async throws -> Int32 {
+    func handleShare(_ invocation: Invocation, arguments: ArraySlice<String>) async throws -> Int32 {
         let usageText = Self.commandUsage("share")
         var targets: [String] = []
         var parsingOptions = true
@@ -605,17 +583,7 @@ nonisolated extension HostCommands {
                    !scheme.isEmpty,
                    scheme.lowercased() != "file"
                 {
-                    let guestPath = Self.resolveGuestPath(
-                        target,
-                        workingDirectory: invocation.workingDirectory,
-                        home: invocation.environment["HOME"]
-                    )
-                    let existsInGuest: Bool = if let fileSystem = await MainActor.run(body: { system.guestFileSystem }) {
-                        try await fileSystem.fileType(at: guestPath) != nil
-                    } else {
-                        false
-                    }
-                    if !existsInGuest {
+                    guard try await invocation.fileSystem.fileType(at: invocation.path(target)) != nil else {
                         items.append(.url(url))
                         continue
                     }
@@ -625,7 +593,7 @@ nonisolated extension HostCommands {
                 } else {
                     target
                 }
-                let fileURL = try await stageGuestFile(path, invocation: invocation, in: batchDirectory, index: index)
+                let fileURL = try await stageFile(path, invocation: invocation, in: batchDirectory, index: index)
                 items.append(.file(fileURL))
             }
             try await HostModalPresenter.share(items)
@@ -639,7 +607,7 @@ nonisolated extension HostCommands {
         }
     }
 
-    func handleSave(_ invocation: HostCommandInvocation, arguments: ArraySlice<String>) async throws -> Int32 {
+    func handleSave(_ invocation: Invocation, arguments: ArraySlice<String>) async throws -> Int32 {
         let usageText = Self.commandUsage("save")
         var targets: [String] = []
         var parsingOptions = true
@@ -675,7 +643,7 @@ nonisolated extension HostCommands {
                 } else {
                     target
                 }
-                try await stagedURLs.append(stageGuestFile(path, invocation: invocation, in: batchDirectory, index: index))
+                try await stagedURLs.append(stageFile(path, invocation: invocation, in: batchDirectory, index: index))
             }
             guard try await HostModalPresenter.presentDocumentPicker(.export(stagedURLs)) != nil else {
                 return 1
@@ -690,7 +658,7 @@ nonisolated extension HostCommands {
         }
     }
 
-    func handlePick(_ invocation: HostCommandInvocation, arguments: ArraySlice<String>) async throws -> Int32 {
+    func handlePick(_ invocation: Invocation, arguments: ArraySlice<String>) async throws -> Int32 {
         var directory = false
         var photo = false
         var force = false
@@ -750,14 +718,9 @@ nonisolated extension HostCommands {
                 throw Failure(message: Self.pickUsage, status: 2)
             }
 
-            guard let fileSystem = await MainActor.run(body: { system.guestFileSystem }) else {
-                throw ContainerError.noMachine
-            }
-
+            let fileSystem = invocation.fileSystem
             let rawDest = positional.first
-            let destPath = rawDest.map {
-                Self.resolveGuestPath($0, workingDirectory: invocation.workingDirectory, home: invocation.environment["HOME"])
-            } ?? invocation.workingDirectory
+            let destPath = rawDest.map(invocation.path) ?? invocation.workingDirectory
 
             let targetIsDirectory: Bool
             if let stat = try await fileSystem.fileType(at: destPath) {

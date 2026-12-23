@@ -73,10 +73,11 @@ final class AppHostIntegration: HostIntegration {
         hostMounts.activeMounts
     }
 
-    private func commands(for platform: ContainerPlatform, system: ContainerSystem) -> HostCommands {
+    func commands(for platform: ContainerPlatform, caller: HostCommands.Caller, system: ContainerSystem) -> HostCommands {
         #if DEBUG || SIDELOAD
             HostCommands(
                 platform: platform,
+                caller: caller,
                 system: system,
                 store: store,
                 settings: settings,
@@ -91,6 +92,7 @@ final class AppHostIntegration: HostIntegration {
         #else
             HostCommands(
                 platform: platform,
+                caller: caller,
                 system: system,
                 store: store,
                 settings: settings,
@@ -118,7 +120,7 @@ final class AppHostIntegration: HostIntegration {
                 if !savedMounts.isEmpty {
                     await bootMounts.mount(savedMounts, on: runtime)
                 }
-                let commands = await self.commands(for: runtime.platform, system: system)
+                let commands = await self.commands(for: runtime.platform, caller: .guest, system: system)
                 try await commands.register(on: runtime)
             },
             attach: { runtime in

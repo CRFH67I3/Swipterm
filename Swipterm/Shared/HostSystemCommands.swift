@@ -95,7 +95,7 @@ nonisolated extension HostCommands {
     }
 
     #if DEBUG || SIDELOAD
-        func handleJIT(_ invocation: HostCommandInvocation, arguments: ArraySlice<String>) async throws -> Int32 {
+        func handleJIT(_ invocation: Invocation, arguments: ArraySlice<String>) async throws -> Int32 {
             switch arguments.first {
             case nil, "status":
                 guard arguments.count <= 1 else {
@@ -144,7 +144,7 @@ nonisolated extension HostCommands {
         }
     #endif
 
-    func handleReclaim(_ invocation: HostCommandInvocation, arguments: ArraySlice<String>) async throws -> Int32 {
+    func handleReclaim(_ invocation: Invocation, arguments: ArraySlice<String>) async throws -> Int32 {
         let usageText = Self.commandUsage("reclaim")
         if let first = arguments.first {
             if arguments.count == 1, first == "-h" || first == "--help" {
@@ -160,7 +160,7 @@ nonisolated extension HostCommands {
         return 0
     }
 
-    func handleRestart(_ invocation: HostCommandInvocation, arguments: ArraySlice<String>) async throws -> Int32 {
+    func handleRestart(_ invocation: Invocation, arguments: ArraySlice<String>) async throws -> Int32 {
         let usageText = Self.commandUsage("restart")
         if let first = arguments.first {
             if arguments.count == 1, first == "-h" || first == "--help" {
@@ -173,10 +173,13 @@ nonisolated extension HostCommands {
         await MainActor.run {
             system.restart()
         }
+        if caller == .host {
+            _ = try await system.bootedRuntime()
+        }
         return 0
     }
 
-    func handlePort(_ invocation: HostCommandInvocation, arguments: ArraySlice<String>) async throws -> Int32 {
+    func handlePort(_ invocation: Invocation, arguments: ArraySlice<String>) async throws -> Int32 {
         let subcommand = arguments.first
         let rest = Array(arguments.dropFirst())
         do {
@@ -259,7 +262,7 @@ nonisolated extension HostCommands {
     }
 
     private func setPortsForwarding(
-        _ invocation: HostCommandInvocation,
+        _ invocation: Invocation,
         arguments: [String],
         enabled: Bool
     ) async throws -> Int32 {
@@ -350,7 +353,7 @@ nonisolated extension HostCommands {
         return LinuxPort(transport, number)
     }
 
-    func handlePower(_ invocation: HostCommandInvocation, arguments: ArraySlice<String>) async throws -> Int32 {
+    func handlePower(_ invocation: Invocation, arguments: ArraySlice<String>) async throws -> Int32 {
         if arguments.count == 1, arguments.first == "reset" {
             await system.resetPowerUsage()
             return 0
@@ -541,7 +544,7 @@ nonisolated extension HostCommands {
         return "\(Int((share * 100).rounded()))%"
     }
 
-    func handleFont(_ invocation: HostCommandInvocation, arguments: ArraySlice<String>) async throws -> Int32 {
+    func handleFont(_ invocation: Invocation, arguments: ArraySlice<String>) async throws -> Int32 {
         await fonts.bootstrap()
         let subcommand = arguments.first
         let rest = Array(arguments.dropFirst())
@@ -577,7 +580,7 @@ nonisolated extension HostCommands {
         }
     }
 
-    private func listFonts(_ invocation: HostCommandInvocation, arguments: [String]) async throws -> Int32 {
+    private func listFonts(_ invocation: Invocation, arguments: [String]) async throws -> Int32 {
         var showAll = false
         for argument in arguments {
             switch argument {
@@ -617,7 +620,7 @@ nonisolated extension HostCommands {
         return 0
     }
 
-    private func importFonts(_ invocation: HostCommandInvocation, arguments: [String]) async throws -> Int32 {
+    private func importFonts(_ invocation: Invocation, arguments: [String]) async throws -> Int32 {
         let usageText = "usage: swipterm font import [-u|--use] <file...>\n"
         var activate = false
         var files: [String] = []
@@ -654,7 +657,7 @@ nonisolated extension HostCommands {
 
         var importedFamilies: [String] = []
         for (index, rawPath) in files.enumerated() {
-            let stagedURL = try await stageGuestFile(rawPath, invocation: invocation, in: batchDirectory, index: index)
+            let stagedURL = try await stageFile(rawPath, invocation: invocation, in: batchDirectory, index: index)
             let beforeURLs = await MainActor.run { Set(fonts.fonts.map(\.fileURL)) }
             try await fonts.importFile(from: stagedURL)
             let added = await MainActor.run {
@@ -676,7 +679,7 @@ nonisolated extension HostCommands {
         return 0
     }
 
-    private func useFont(_ invocation: HostCommandInvocation, arguments: [String]) async throws -> Int32 {
+    private func useFont(_ invocation: Invocation, arguments: [String]) async throws -> Int32 {
         let usageText = "usage: swipterm font use <family|theme>\n"
         if arguments.count == 1, arguments[0] == "-h" || arguments[0] == "--help" {
             try await invocation.standardOutput.write(Data(usageText.utf8))
@@ -705,7 +708,7 @@ nonisolated extension HostCommands {
         return 0
     }
 
-    private func fontSizeCommand(_ invocation: HostCommandInvocation, arguments: [String]) async throws -> Int32 {
+    private func fontSizeCommand(_ invocation: Invocation, arguments: [String]) async throws -> Int32 {
         let usageText = "usage: swipterm font size [<8..32>]\n"
         if arguments.isEmpty {
             let size = await MainActor.run { Int(settings.fontSize) }
@@ -725,7 +728,7 @@ nonisolated extension HostCommands {
         return 0
     }
 
-    private func removeFont(_ invocation: HostCommandInvocation, arguments: [String]) async throws -> Int32 {
+    private func removeFont(_ invocation: Invocation, arguments: [String]) async throws -> Int32 {
         let usageText = "usage: swipterm font remove <family>\n"
         if arguments.count == 1, arguments[0] == "-h" || arguments[0] == "--help" {
             try await invocation.standardOutput.write(Data(usageText.utf8))
@@ -761,7 +764,7 @@ nonisolated extension HostCommands {
             .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
-    func handleTab(_ invocation: HostCommandInvocation, arguments: ArraySlice<String>) async throws -> Int32 {
+    func handleTab(_ invocation: Invocation, arguments: ArraySlice<String>) async throws -> Int32 {
         let subcommand = arguments.first
         let rest = Array(arguments.dropFirst())
         do {
@@ -825,9 +828,9 @@ nonisolated extension HostCommands {
         }.joined()
     }
 
-    private func openNewTab(_ invocation: HostCommandInvocation, arguments: [String]) async throws -> Int32 {
+    private func openNewTab(_ invocation: Invocation, arguments: [String]) async throws -> Int32 {
         let usageText = "usage: swipterm tab new [-d <dir>] [-n <title>] [--] [command...]\n"
-        var directory = invocation.workingDirectory
+        var directory = invocation.guestWorkingDirectory
         var title = ""
         var commandTokens: [String] = []
         var index = 0
@@ -849,11 +852,7 @@ nonisolated extension HostCommands {
                 guard index < arguments.count else {
                     throw Failure(message: "missing value for \(argument)\n\(usageText)", status: 2)
                 }
-                directory = Self.resolveGuestPath(
-                    arguments[index],
-                    workingDirectory: invocation.workingDirectory,
-                    home: invocation.environment["HOME"]
-                )
+                directory = invocation.guestPath(arguments[index])
                 index += 1
                 continue
             }
@@ -890,7 +889,7 @@ nonisolated extension HostCommands {
         return 0
     }
 
-    private func closeTab(_ invocation: HostCommandInvocation, arguments: [String]) async throws -> Int32 {
+    private func closeTab(_ invocation: Invocation, arguments: [String]) async throws -> Int32 {
         let usageText = "usage: swipterm tab close [<id>]\n"
         if arguments.count == 1, arguments[0] == "-h" || arguments[0] == "--help" {
             try await invocation.standardOutput.write(Data(usageText.utf8))
@@ -925,7 +924,7 @@ nonisolated extension HostCommands {
         return 0
     }
 
-    private static func shellQuote(_ token: String) -> String {
+    static func shellQuote(_ token: String) -> String {
         guard !token.isEmpty else { return "''" }
         let safe = token.allSatisfy { ch in
             ch.isASCII && (ch.isLetter || ch.isNumber || "-._/:=@+,".contains(ch))

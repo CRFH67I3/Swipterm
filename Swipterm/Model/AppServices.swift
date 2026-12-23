@@ -11,6 +11,7 @@ final class AppServices {
     let portForwarding: PortForwardingStore
     let hostMounts: HostMountStore
     let system: ContainerSystem
+    let host: AppHostIntegration
     private(set) var sessionManager: TerminalSessionManager!
     #if DEBUG || SIDELOAD
         let jit: SwiptJIT
@@ -30,7 +31,6 @@ final class AppServices {
             jit = SwiptJIT(store: preferences)
         #endif
         let clipboard = HostClipboard()
-        let host: AppHostIntegration
         #if DEBUG || SIDELOAD
             host = AppHostIntegration(
                 store: containers,
@@ -64,17 +64,18 @@ final class AppServices {
     }
 
     #if !SWIPTERM_STORE_SCREENSHOTS || !targetEnvironment(simulator)
-        private var bootstrapped = false
-
-        func bootstrap() async {
-            guard !bootstrapped else { return }
-            bootstrapped = true
+        private lazy var bootstrapping = Task { @MainActor in
             async let jobs = containers.load()
             #if DEBUG || SIDELOAD
                 jit.refresh()
             #endif
             await fonts.bootstrap()
             system.bootstrap(jobs: await jobs)
+            await system.waitWhile { system.state == .checking }
+        }
+
+        func bootstrap() async {
+            await bootstrapping.value
         }
     #endif
 }

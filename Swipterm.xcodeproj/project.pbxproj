@@ -45,6 +45,7 @@
 		5D0000000000000000000101 /* Swipterm.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Swipterm.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		5D0000000000000000000102 /* SwiptermScreenshotTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SwiptermScreenshotTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		5D0000000000000000000103 /* usb-helper */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "usb-helper"; sourceTree = BUILT_PRODUCTS_DIR; };
+		5D0000000000000000000104 /* swipterm-cli */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "swipterm-cli"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -57,6 +58,15 @@
 			);
 			target = 5D0000000000000000000501 /* Swipterm */;
 		};
+		5D0000000000000000000312 /* Exceptions for "Swipterm" folder in "CommandLineTool" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				CommandLine/CommandLineConnection.swift,
+				Shared/StandardDescriptors.swift,
+				Shared/UnsandboxedPlatform.swift,
+			);
+			target = 5D0000000000000000000504 /* CommandLineTool */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -64,6 +74,7 @@
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
 				5D0000000000000000000311 /* Exceptions for "Swipterm" folder in "Swipterm" target */,
+				5D0000000000000000000312 /* Exceptions for "Swipterm" folder in "CommandLineTool" target */,
 			);
 			path = Swipterm;
 			sourceTree = "<group>";
@@ -76,6 +87,11 @@
 		5D0000000000000000000303 /* USBHelper */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = USBHelper;
+			sourceTree = "<group>";
+		};
+		5D0000000000000000000304 /* CommandLineTool */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = CommandLineTool;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -109,6 +125,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		5D000000000000000000040B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -118,6 +141,7 @@
 				5D0000000000000000000301 /* Swipterm */,
 				5D0000000000000000000302 /* SwiptermScreenshotTests */,
 				5D0000000000000000000303 /* USBHelper */,
+				5D0000000000000000000304 /* CommandLineTool */,
 				5D0000000000000000000013 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -128,6 +152,7 @@
 				5D0000000000000000000101 /* Swipterm.app */,
 				5D0000000000000000000102 /* SwiptermScreenshotTests.xctest */,
 				5D0000000000000000000103 /* usb-helper */,
+				5D0000000000000000000104 /* swipterm-cli */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -207,6 +232,25 @@
 			productReference = 5D0000000000000000000103 /* usb-helper */;
 			productType = "com.apple.product-type.tool";
 		};
+		5D0000000000000000000504 /* CommandLineTool */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5D0000000000000000000705 /* Build configuration list for PBXNativeTarget "CommandLineTool" */;
+			buildPhases = (
+				5D000000000000000000040A /* Sources */,
+				5D000000000000000000040B /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				5D0000000000000000000304 /* CommandLineTool */,
+			);
+			name = CommandLineTool;
+			productName = "swipterm-cli";
+			productReference = 5D0000000000000000000104 /* swipterm-cli */;
+			productType = "com.apple.product-type.tool";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -225,6 +269,9 @@
 						TestTargetID = 5D0000000000000000000501;
 					};
 					5D0000000000000000000503 = {
+						CreatedOnToolsVersion = 27.2;
+					};
+					5D0000000000000000000504 = {
 						CreatedOnToolsVersion = 27.2;
 					};
 				};
@@ -303,6 +350,7 @@
 				5D0000000000000000000501 /* Swipterm */,
 				5D0000000000000000000502 /* SwiptermScreenshotTests */,
 				5D0000000000000000000503 /* USBHelper */,
+				5D0000000000000000000504 /* CommandLineTool */,
 			);
 		};
 /* End PBXProject section */
@@ -340,6 +388,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		5D0000000000000000000407 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5D000000000000000000040A /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -631,6 +686,36 @@
 			};
 			name = Release;
 		};
+		5D0000000000000000000609 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGNING_ALLOWED = NO;
+				INSTALL_PATH = /usr/libexec;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_NAME = "swipterm-cli";
+				SKIP_INSTALL = NO;
+				SUPPORTED_PLATFORMS = iphoneos;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		5D000000000000000000060A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGNING_ALLOWED = NO;
+				INSTALL_PATH = /usr/libexec;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_NAME = "swipterm-cli";
+				SKIP_INSTALL = NO;
+				SUPPORTED_PLATFORMS = iphoneos;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -666,6 +751,15 @@
 			buildConfigurations = (
 				5D0000000000000000000607 /* Debug */,
 				5D0000000000000000000608 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5D0000000000000000000705 /* Build configuration list for PBXNativeTarget "CommandLineTool" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5D0000000000000000000609 /* Debug */,
+				5D000000000000000000060A /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

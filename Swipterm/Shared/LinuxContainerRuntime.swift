@@ -6,6 +6,15 @@ final nonisolated class LinuxContainerRuntime: ContainerRuntime {
     let platform = ContainerPlatform.linux
     let fileSystem: any GuestFileSystem
 
+    private static var sessionEnvironment: [String: String] {
+        [
+            "LANG": "C.UTF-8",
+            "TZ": TimeZone.current.identifier,
+            "BROWSER": "/run/host-bin/xdg-open",
+            "WAYLAND_DISPLAY": "/run/host/wayland-0",
+        ]
+    }
+
     init(_ runtime: LinuxRuntime, activeMounts: @escaping @Sendable () async -> [HostMount]) {
         self.runtime = runtime
         fileSystem = LinuxGuestFileSystem(fileSystem: runtime.fileSystem, activeMounts: activeMounts)
@@ -46,14 +55,7 @@ final nonisolated class LinuxContainerRuntime: ContainerRuntime {
                 on: terminal,
                 workingDirectory: request.workingDirectory,
                 command: request.command,
-                environment: [
-                    "TERM": "xterm-256color",
-                    "COLORTERM": "truecolor",
-                    "LANG": "C.UTF-8",
-                    "TZ": TimeZone.current.identifier,
-                    "BROWSER": "/run/host-bin/xdg-open",
-                    "WAYLAND_DISPLAY": "/run/host/wayland-0",
-                ]
+                environment: Self.sessionEnvironment.merging(["TERM": "xterm-256color", "COLORTERM": "truecolor"]) { $1 }
             )
             return GuestSession(terminal: terminal, process: process)
         } catch {
@@ -61,6 +63,35 @@ final nonisolated class LinuxContainerRuntime: ContainerRuntime {
             throw error
         }
     }
+
+    #if JAILBREAK
+        func run(_ command: String?, as user: String, in directory: String?, standardIO: StandardDescriptors) async throws -> Int32 {
+            let input = PipeReader(fileDescriptor: fcntl(standardIO.input, F_DUPFD_CLOEXEC, 0))
+            let output = PipeWriter(fileDescriptor: fcntl(standardIO.output, F_DUPFD_CLOEXEC, 0))
+            let error = PipeWriter(fileDescriptor: fcntl(standardIO.error, F_DUPFD_CLOEXEC, 0))
+            defer {
+                input.close()
+                output.close()
+                error.close()
+            }
+            let process = try await runtime.login(
+                user: user,
+                standardInput: input,
+                standardOutput: output,
+                standardError: error,
+                workingDirectory: directory,
+                command: command,
+                environment: Self.sessionEnvironment
+            )
+            return await withTaskCancellationHandler {
+                await process.termination
+            } onCancel: {
+                try? process.send(ProcessSignal(rawValue: SIGHUP))
+                output.close()
+                error.close()
+            }.exitStatus
+        }
+    #endif
 
     func shutdown() {
         runtime.shutdown()

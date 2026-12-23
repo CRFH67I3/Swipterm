@@ -16,7 +16,18 @@ enum SwiptermMain {
 }
 
 struct SwiptermApp: App {
-    @State private var services = AppServices()
+    @State private var services: AppServices
+    #if JAILBREAK
+        private let commandLine: CommandLineServer
+    #endif
+
+    init() {
+        let services = AppServices()
+        _services = State(initialValue: services)
+        #if JAILBREAK
+            commandLine = CommandLineServer(services: services)
+        #endif
+    }
 
     var body: some Scene {
         WindowGroup {

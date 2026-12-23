@@ -110,7 +110,7 @@
             private let isValidSelector: Selector
             private let isValidMethod: IsValid
 
-            init?() {
+            init?(processID: pid_t) {
                 guard Self.framework != nil,
                       let targetClass = NSClassFromString("RBSTarget"),
                       let attributeClass = NSClassFromString("RBSDomainAttribute"),
@@ -130,7 +130,7 @@
                       let (acquireSelector, acquireIMP) = Self.method(assertionClass, "acquireWithError:"),
                       let (invalidateSelector, invalidateIMP) = Self.method(assertionClass, "invalidate"),
                       let (isValidSelector, isValidIMP) = Self.method(assertionClass, "isValid"),
-                      let target = unsafeBitCast(targetIMP, to: Target.self)(targetClass as AnyObject, targetSelector, getpid())?.takeUnretainedValue(),
+                      let target = unsafeBitCast(targetIMP, to: Target.self)(targetClass as AnyObject, targetSelector, processID)?.takeUnretainedValue(),
                       let attribute = unsafeBitCast(attributeIMP, to: Attribute.self)(
                           attributeClass as AnyObject,
                           attributeSelector,
@@ -178,7 +178,12 @@
             }
         }
 
+        private let processID: pid_t
         private var handle: Handle?
+
+        init(processID: pid_t = getpid()) {
+            self.processID = processID
+        }
 
         var isActive: Bool {
             handle?.isValid == true
@@ -198,7 +203,7 @@
                 return true
             }
             handle?.invalidate()
-            handle = Handle()
+            handle = Handle(processID: processID)
             UnsandboxedPlatform.removeMemoryLimit()
             return isActive
         }

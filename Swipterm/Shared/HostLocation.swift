@@ -153,16 +153,22 @@ final class HostLocation: NSObject {
 
     #if DEBUG || SIDELOAD
         func holdBackgroundAssertion(_ invocation: HostCommandInvocation) async throws -> Int32 {
+            try await withBackgroundAssertion {
+                guard backgroundAssertion.isActive else { return 1 }
+                try await invocation.standardOutput.write(Data("+".utf8))
+                _ = try await invocation.standardInput.read()
+                return 0
+            }
+        }
+
+        func withBackgroundAssertion<Result>(_ body: () async throws -> Result) async rethrows -> Result {
             caffeinateCommands += 1
             reconcile()
             defer {
                 caffeinateCommands -= 1
                 reconcile()
             }
-            guard backgroundAssertion.isActive else { return 1 }
-            try await invocation.standardOutput.write(Data("+".utf8))
-            _ = try await invocation.standardInput.read()
-            return 0
+            return try await body()
         }
     #endif
 

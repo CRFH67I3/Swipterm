@@ -1,0 +1,157 @@
+import Darwin
+import Foundation
+import SwiptermKit
+
+nonisolated extension HostCommands {
+    enum Caller: Sendable {
+        case guest, host
+    }
+
+    struct Invocation: Sendable {
+        enum Origin: Sendable {
+            case guest(HostCommandInvocation)
+            case host(StandardDescriptors)
+        }
+
+        let origin: Origin
+        let arguments: [String]
+        let environment: [String: String]
+        let workingDirectory: String
+        let fileSystem: any GuestFileSystem
+        let standardInput: PipeReader
+        let standardOutput: PipeWriter
+        let standardError: PipeWriter
+        let terminalResizes: AsyncStream<TerminalSize>
+
+        init(_ invocation: HostCommandInvocation, fileSystem: any GuestFileSystem) {
+            origin = .guest(invocation)
+            arguments = invocation.arguments
+            environment = invocation.environment
+            workingDirectory = invocation.workingDirectory
+            self.fileSystem = fileSystem
+            standardInput = invocation.standardInput
+            standardOutput = invocation.standardOutput
+            standardError = invocation.standardError
+            terminalResizes = invocation.terminalResizes
+        }
+
+        init(
+            arguments: [String],
+            environment: [String: String],
+            workingDirectory: String,
+            descriptors: StandardDescriptors,
+            terminalResizes: AsyncStream<TerminalSize>
+        ) {
+            origin = .host(descriptors)
+            self.arguments = arguments
+            self.environment = environment
+            self.workingDirectory = workingDirectory
+            fileSystem = HostFileSystem()
+            standardInput = PipeReader(fileDescriptor: descriptors.input)
+            standardOutput = PipeWriter(fileDescriptor: descriptors.output)
+            standardError = PipeWriter(fileDescriptor: descriptors.error)
+            self.terminalResizes = terminalResizes
+        }
+
+        var guestWorkingDirectory: String {
+            switch origin {
+            case .guest: workingDirectory
+            case .host: "/"
+            }
+        }
+
+        func path(_ raw: String) -> String {
+            Self.resolve(raw, in: workingDirectory, home: environment["HOME"])
+        }
+
+        func guestPath(_ raw: String) -> String {
+            switch origin {
+            case .guest: path(raw)
+            case .host: raw == "~" || raw.hasPrefix("~/") ? raw : Self.resolve(raw, in: "/", home: nil)
+            }
+        }
+
+        func enableRawTerminal() async throws -> TerminalSize? {
+            switch origin {
+            case let .guest(invocation):
+                return try await invocation.enableRawTerminal()
+            case let .host(descriptors):
+                var attributes = termios()
+                guard isatty(descriptors.output) != 0, tcgetattr(descriptors.input, &attributes) == 0 else { return nil }
+                cfmakeraw(&attributes)
+                guard tcsetattr(descriptors.input, TCSANOW, &attributes) == 0 else {
+                    throw POSIXError(POSIXErrorCode(rawValue: errno)!)
+                }
+                return TerminalSize(of: descriptors.input)
+            }
+        }
+
+        private static func resolve(_ raw: String, in directory: String, home: String?) -> String {
+            let expanded: String
+            if let home, raw == "~" {
+                expanded = home
+            } else if let home, raw.hasPrefix("~/") {
+                expanded = home + "/" + raw.dropFirst(2)
+            } else {
+                expanded = raw
+            }
+            return URL(
+                fileURLWithPath: expanded,
+                isDirectory: false,
+                relativeTo: URL(fileURLWithPath: directory, isDirectory: true)
+            ).standardizedFileURL.path
+        }
+    }
+}
+
+nonisolated extension TerminalSize {
+    init(of descriptor: Int32) {
+        var window = winsize()
+        _ = ioctl(descriptor, TIOCGWINSZ, &window)
+        self.init(columns: window.ws_col, rows: window.ws_row)
+    }
+}
+
+nonisolated extension ProcessTermination {
+    var exitStatus: Int32 {
+        switch self {
+        case let .exited(code): code
+        case let .signaled(signal): 128 + signal.rawValue
+        }
+    }
+}
+
+private nonisolated struct HostFileSystem: GuestFileSystem {
+    func fileType(at path: String) async throws -> GuestFileType? {
+        try GuestFileType.hostFileType(at: path)
+    }
+
+    func hostURL(for path: String, writable _: Bool, followingLast _: Bool) async throws -> URL? {
+        URL(fileURLWithPath: path)
+    }
+
+    func contentsIfPresent(at path: String) async throws -> Data? {
+        do {
+            return try Data(contentsOf: URL(fileURLWithPath: path))
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        }
+    }
+
+    func writeFile(_ path: String, contents: Data, permissions: UInt32) async throws {
+        try contents.write(to: URL(fileURLWithPath: path), options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: permissions], ofItemAtPath: path)
+    }
+
+    func createDirectory(_ path: String, permissions: UInt32, withIntermediateDirectories: Bool) async throws {
+        try FileManager.default.createDirectory(
+            atPath: path,
+            withIntermediateDirectories: withIntermediateDirectories,
+            attributes: [.posixPermissions: permissions]
+        )
+    }
+
+    func homeDirectory(of user: String) async throws -> String? {
+        NSHomeDirectoryForUser(user)
+    }
+}

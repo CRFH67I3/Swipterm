@@ -30,6 +30,20 @@
                ReferencedContainer="container:Swipterm.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting="NO"
+            buildForRunning="YES"
+            buildForProfiling="NO"
+            buildForArchiving="YES"
+            buildForAnalyzing="YES">
+            <BuildableReference
+               BuildableIdentifier="primary"
+               BlueprintIdentifier="5D0000000000000000000504"
+               BuildableName="swipterm-cli"
+               BlueprintName="CommandLineTool"
+               ReferencedContainer="container:Swipterm.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/>

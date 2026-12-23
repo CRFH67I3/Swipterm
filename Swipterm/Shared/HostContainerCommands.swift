@@ -10,7 +10,7 @@ nonisolated extension HostCommands {
         Command(name: "check", arguments: "<container>", description: "Check that a container can start on its own"),
         Command(name: "mount", arguments: "[--rw] <container> [<dir>]", description: "Mount the disk of another container (default: /mnt/<name>)", platform: .linux),
         Command(name: "umount", arguments: "<container|dir>", description: "Unmount the disk of another container", platform: .linux, alias: "unmount"),
-        Command(name: "chroot", arguments: "<container> [command...]", description: "Run a command or a shell in another container", platform: .linux),
+        Command(name: "chroot", arguments: "<container> [command...]", description: "Run a command or a shell in another container", platform: .linux, caller: .guest),
         Command(name: "delete", arguments: "<container>", description: "Delete another container", alias: "rm"),
     ]
 
@@ -82,7 +82,7 @@ nonisolated extension HostCommands {
 
     var containerUsage: String {
         Self.usage("swipterm container <command>", [
-            ("commands", Self.containerCommands(for: platform).map { ($0.syntax, $0.description) }),
+            ("commands", Self.containerCommands(for: platform, caller: caller).map { ($0.syntax, $0.description) }),
         ])
     }
 
@@ -107,7 +107,7 @@ nonisolated extension HostCommands {
         containerCommands.first { $0.name == name }!.syntax
     }
 
-    func handleContainer(_ invocation: HostCommandInvocation, arguments: ArraySlice<String>) async throws -> Int32 {
+    func handleContainer(_ invocation: Invocation, arguments: ArraySlice<String>) async throws -> Int32 {
         guard let command = arguments.first else {
             try await invocation.standardError.write(Data(containerUsage.utf8))
             return 2
@@ -118,7 +118,7 @@ nonisolated extension HostCommands {
                 try await invocation.standardOutput.write(Data(containerUsage.utf8))
                 return 0
             }
-            switch Self.containerCommands(for: platform).first(where: { $0.matches(command) })?.name {
+            switch Self.containerCommands(for: platform, caller: caller).first(where: { $0.matches(command) })?.name {
             case "list":
                 try await invocation.standardOutput.write(Data(await listContainers().utf8))
                 return 0
@@ -131,6 +131,9 @@ nonisolated extension HostCommands {
                         throw ContainerError.busy(container.metadata.name)
                     }
                     system.activate(container)
+                }
+                if caller == .host {
+                    _ = try await system.bootedRuntime()
                 }
                 return 0
             case "kernel":
@@ -163,18 +166,19 @@ nonisolated extension HostCommands {
         }
     }
 
-    private static func containerCommands(for platform: ContainerPlatform) -> [Command] {
-        containerCommands.filter { $0.isAvailable(on: platform) }
+    private static func containerCommands(for platform: ContainerPlatform, caller: Caller) -> [Command] {
+        containerCommands.filter { $0.isAvailable(on: platform, to: caller) }
     }
 
     static func containerCompletionCandidates(
         for words: [String],
         platform: ContainerPlatform,
+        caller: Caller,
         otherContainers: [(name: String, platform: ContainerPlatform)],
         allContainers: [(name: String, id: String, platform: ContainerPlatform)]
     ) -> [(value: String, description: String)] {
         let current = words[words.count - 1]
-        let commands = containerCommands(for: platform)
+        let commands = containerCommands(for: platform, caller: caller)
         if words.count == 1 {
             return commands.filter { $0.name.hasPrefix(current) }.map { ($0.name, $0.description) }
         }
@@ -289,7 +293,7 @@ nonisolated extension HostCommands {
         var hasSSH: Bool { sshPort != nil || sshAuthentication != nil || !sshKeyFiles.isEmpty }
     }
 
-    private func createContainer(_ invocation: HostCommandInvocation, arguments: [String]) async throws -> Int32 {
+    private func createContainer(_ invocation: Invocation, arguments: [String]) async throws -> Int32 {
         var options = CreateOptions(platform: Self.createPlatform(in: arguments))
         let defaultSSHPort = await MainActor.run { SSHServer.defaultPort(network: system.network) }
         let usage = Self.createUsage(for: options.platform, defaultSSHPort: defaultSSHPort)
@@ -412,7 +416,7 @@ nonisolated extension HostCommands {
         return software
     }
 
-    private func createMacOSContainer(_ invocation: HostCommandInvocation, options: CreateOptions) async throws -> Int32 {
+    private func createMacOSContainer(_ invocation: Invocation, options: CreateOptions) async throws -> Int32 {
         guard let user = options.user else {
             throw Failure(message: "macOS containers require --user", status: 2)
         }
@@ -427,7 +431,7 @@ nonisolated extension HostCommands {
         )), invocation: invocation)
     }
 
-    private func createLinuxContainer(_ invocation: HostCommandInvocation, options: CreateOptions, defaultSSHPort: Int) async throws -> Int32 {
+    private func createLinuxContainer(_ invocation: Invocation, options: CreateOptions, defaultSSHPort: Int) async throws -> Int32 {
         let linux = options.linux
         let user = options.user ?? "root"
         var software = options.software
@@ -437,7 +441,7 @@ nonisolated extension HostCommands {
             }
             _ = try await store.createBlank(name: options.name, user: user, kernel: linux.kernel)
             var output = "Created \(options.name) with an empty disk.\n"
-            if Self.containerCommands(for: platform).contains(where: { $0.name == "mount" }) {
+            if Self.containerCommands(for: platform, caller: caller).contains(where: { $0.name == "mount" }) {
                 output += """
                 Install a system on it with: swipterm container mount --rw \(options.name)
                 Then check it with: swipterm container check \(options.name)
@@ -516,7 +520,7 @@ nonisolated extension HostCommands {
         return release
     }
 
-    private func sshServer(_ invocation: HostCommandInvocation, options: CreateOptions, defaultPort: Int) async throws -> SSHServer {
+    private func sshServer(_ invocation: Invocation, options: CreateOptions, defaultPort: Int) async throws -> SSHServer {
         let linux = options.linux
         guard let port = Int(linux.sshPort ?? String(defaultPort)), SSHServer.ports.contains(port) else {
             throw Failure(message: "use an SSH port from \(SSHServer.ports.lowerBound) to \(SSHServer.ports.upperBound)", status: 2)
@@ -530,16 +534,10 @@ nonisolated extension HostCommands {
         }
         var keys: [String] = []
         if !linux.sshKeyFiles.isEmpty {
-            guard let fileSystem = await MainActor.run(body: { system.guestFileSystem }) else {
-                throw Failure(message: "no active container")
-            }
-            let home = invocation.environment["HOME"] ?? "/root"
             for keyFile in linux.sshKeyFiles {
-                let expanded = keyFile == "~" ? home : keyFile.hasPrefix("~/") ? home + "/" + keyFile.dropFirst(2) : keyFile
-                let path = Self.absolutePath(expanded, in: invocation.workingDirectory)
                 let data: Data
                 do {
-                    data = try await fileSystem.contents(of: path)
+                    data = try await invocation.fileSystem.contents(of: invocation.path(keyFile))
                 } catch {
                     throw Failure(message: "\(keyFile): \(error.localizedDescription)")
                 }
@@ -553,7 +551,7 @@ nonisolated extension HostCommands {
         return SSHServer(port: port, authentication: authentication, authorizedKeys: keys.joined(separator: "\n"))
     }
 
-    private func runCreation(_ request: ContainerCreation.Request, invocation: HostCommandInvocation) async throws -> Int32 {
+    private func runCreation(_ request: ContainerCreation.Request, invocation: Invocation) async throws -> Int32 {
         let (output, continuation) = AsyncStream.makeStream(of: Data.self)
         let creation = try await MainActor.run {
             let creation = try system.create(request)!
@@ -579,7 +577,7 @@ nonisolated extension HostCommands {
         return 1
     }
 
-    private func handleContainerKernel(_ invocation: HostCommandInvocation, arguments: [String]) async throws -> Int32 {
+    private func handleContainerKernel(_ invocation: Invocation, arguments: [String]) async throws -> Int32 {
         var positional: [String] = []
         var parsingOptions = true
         for argument in arguments {
@@ -671,7 +669,7 @@ nonisolated extension HostCommands {
         return 0
     }
 
-    private func checkContainer(_ invocation: HostCommandInvocation, arguments: [String]) async throws -> Int32 {
+    private func checkContainer(_ invocation: Invocation, arguments: [String]) async throws -> Int32 {
         var container = try await resolve(Self.single(arguments, command: "check"))
         var linux = try Self.requireLinux(container)
         let readiness = try await store.readiness(of: container, linux: linux)
@@ -701,7 +699,7 @@ nonisolated extension HostCommands {
         return readiness.isReady ? 0 : 1
     }
 
-    private func mountContainer(_ invocation: HostCommandInvocation, arguments: [String]) async throws {
+    private func mountContainer(_ invocation: Invocation, arguments: [String]) async throws {
         let usage = "usage: swipterm container \(Self.containerCommandSyntax("mount"))"
         var readOnly = true
         var positional: [String] = []
@@ -724,22 +722,23 @@ nonisolated extension HostCommands {
         let container = try await other(positional[0])
         try Self.requireLinux(container)
         let path = positional.count == 2
-            ? Self.absolutePath(positional[1], in: invocation.workingDirectory)
+            ? invocation.guestPath(positional[1])
             : "/mnt/\(container.metadata.name)"
         try await store.mount(container, at: path, readOnly: readOnly)
         try await invocation.standardOutput.write(Data("Mounted \(container.metadata.name) \(readOnly ? "read-only" : "read-write") at \(path)\n".utf8))
     }
 
-    private func unmountContainer(_ invocation: HostCommandInvocation, arguments: [String]) async throws {
+    private func unmountContainer(_ invocation: Invocation, arguments: [String]) async throws {
         let reference = try Self.single(arguments, command: "umount")
-        var container = await store.container(mountedAt: Self.absolutePath(reference, in: invocation.workingDirectory))
+        var container = await store.container(mountedAt: invocation.guestPath(reference))
         if container == nil {
             container = try await other(reference)
         }
         try await store.unmount(container!)
     }
 
-    private func enterContainer(_ invocation: HostCommandInvocation, arguments: [String]) async throws -> Int32 {
+    private func enterContainer(_ invocation: Invocation, arguments: [String]) async throws -> Int32 {
+        guard case let .guest(guest) = invocation.origin else { preconditionFailure() }
         guard let reference = arguments.first, !reference.hasPrefix("-") else {
             throw Failure(message: "usage: swipterm container \(Self.containerCommandSyntax("chroot"))", status: 2)
         }
@@ -753,7 +752,7 @@ nonisolated extension HostCommands {
         return try await store.withDisk(id: container.id, name: name) { disk in
             let process: LinuxProcess
             if command.isEmpty {
-                process = try await disk.shell(environment: invocation.environment, hostname: name, attachedTo: invocation)
+                process = try await disk.shell(environment: invocation.environment, hostname: name, attachedTo: guest)
             } else {
                 var environment = invocation.environment.filter { key, _ in
                     ["TERM", "COLORTERM", "LANG", "LANGUAGE", "TZ"].contains(key) || key.hasPrefix("LC_")
@@ -768,20 +767,14 @@ nonisolated extension HostCommands {
                         workingDirectory: "/"
                     ),
                     hostname: name,
-                    attachedTo: invocation
+                    attachedTo: guest
                 )
             }
-            let termination = await withTaskCancellationHandler {
+            return await withTaskCancellationHandler {
                 await process.termination
             } onCancel: {
                 try? process.send(.kill)
-            }
-            switch termination {
-            case let .exited(code):
-                return code
-            case let .signaled(signal):
-                return 128 + signal.rawValue
-            }
+            }.exitStatus
         }
     }
 
@@ -824,10 +817,6 @@ nonisolated extension HostCommands {
             throw Failure(message: "usage: swipterm container \(containerCommandSyntax(command))", status: 2)
         }
         return arguments[0]
-    }
-
-    private static func absolutePath(_ path: String, in directory: String) -> String {
-        URL(fileURLWithPath: path, isDirectory: false, relativeTo: URL(fileURLWithPath: directory, isDirectory: true)).standardizedFileURL.path
     }
 
     private static func describe(_ error: any Error) -> String {

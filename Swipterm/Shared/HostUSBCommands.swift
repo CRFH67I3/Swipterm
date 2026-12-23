@@ -53,7 +53,7 @@ nonisolated extension HostCommands {
         ("commands", usbServerCommands.map { ($0.arguments.isEmpty ? $0.name : "\($0.name) \($0.arguments)", $0.description) }),
     ])
 
-    func handleUSB(_ invocation: HostCommandInvocation, arguments: ArraySlice<String>) async throws -> Int32 {
+    func handleUSB(_ invocation: Invocation, arguments: ArraySlice<String>) async throws -> Int32 {
         let subcommand = arguments.first
         let rest = Array(arguments.dropFirst())
         do {
@@ -111,7 +111,7 @@ nonisolated extension HostCommands {
         }
     }
 
-    private func handleUSBServer(_ invocation: HostCommandInvocation, arguments: [String]) async throws -> Int32 {
+    private func handleUSBServer(_ invocation: Invocation, arguments: [String]) async throws -> Int32 {
         let rest = Array(arguments.dropFirst())
         switch arguments.first {
         case nil, "list", "ls":
@@ -154,7 +154,7 @@ nonisolated extension HostCommands {
         }
     }
 
-    private static func showsHelp(_ invocation: HostCommandInvocation, _ arguments: [String], usage: String) async throws -> Bool {
+    private static func showsHelp(_ invocation: Invocation, _ arguments: [String], usage: String) async throws -> Bool {
         guard let first = arguments.first else { return false }
         guard arguments.count == 1, first == "-h" || first == "--help" else {
             throw Failure(message: usage, status: 2)
@@ -163,7 +163,7 @@ nonisolated extension HostCommands {
         return true
     }
 
-    private static func singleArgument(_ invocation: HostCommandInvocation, _ arguments: [String], usage: String) async throws -> String? {
+    private static func singleArgument(_ invocation: Invocation, _ arguments: [String], usage: String) async throws -> String? {
         guard arguments.count == 1 else {
             throw Failure(message: usage, status: 2)
         }
@@ -175,7 +175,7 @@ nonisolated extension HostCommands {
     }
 
     private func usbDevice(
-        _ invocation: HostCommandInvocation,
+        _ invocation: Invocation,
         _ arguments: [String],
         verb: String,
         where isCandidate: @Sendable (USBMonitor.Entry) -> Bool

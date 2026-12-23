@@ -49,31 +49,56 @@
         }
 
         func openSession(_ request: GuestSession.Request) async throws -> GuestSession {
-            let account = try await account(named: request.user)
-            var environment = try await environment(of: account)
-            environment["TERM_SESSION_ID"] = request.id.uuidString
-            let directory = request.workingDirectory.map { path in
-                path == "~" || path.hasPrefix("~/") ? account.home + path.dropFirst() : path
-            }
             let (terminal, slave) = try PTY.open(size: request.size)
             defer { Darwin.close(slave) }
             do {
-                let process = try await runtime.spawn(DarwinProcess.Configuration(
-                    user: account.name,
-                    executablePath: account.shell,
-                    arguments: request.command.map { ["-l", "-c", $0] } ?? ["-l"],
-                    environment: environment,
-                    workingDirectory: directory ?? account.home,
-                    standardInput: .fileDescriptor(slave),
-                    standardOutput: .fileDescriptor(slave),
-                    standardError: .fileDescriptor(slave),
+                let process = try await spawnShell(
+                    request.command,
+                    as: request.user,
+                    in: request.workingDirectory,
+                    environment: ["TERM_SESSION_ID": request.id.uuidString],
+                    standardIO: StandardDescriptors(input: slave, output: slave, error: slave),
                     startsSession: true
-                ))
+                )
                 return GuestSession(terminal: terminal, process: process)
             } catch {
                 terminal.close()
                 throw error
             }
+        }
+
+        func run(_ command: String?, as user: String, in directory: String?, standardIO: StandardDescriptors) async throws -> Int32 {
+            let process = try await spawnShell(command, as: user, in: directory, environment: [:], standardIO: standardIO, startsSession: false)
+            return await withTaskCancellationHandler {
+                await process.termination
+            } onCancel: {
+                try? process.send(ProcessSignal(rawValue: SIGHUP))
+            }.exitStatus
+        }
+
+        private func spawnShell(
+            _ command: String?,
+            as user: String,
+            in directory: String?,
+            environment: [String: String],
+            standardIO: StandardDescriptors,
+            startsSession: Bool
+        ) async throws -> DarwinProcess {
+            let account = try await account(named: user)
+            let directory = directory.map { path in
+                path == "~" || path.hasPrefix("~/") ? account.home + path.dropFirst() : path
+            }
+            return try await runtime.spawn(DarwinProcess.Configuration(
+                user: account.name,
+                executablePath: account.shell,
+                arguments: command.map { ["-l", "-c", $0] } ?? ["-l"],
+                environment: self.environment(of: account).merging(environment) { $1 },
+                workingDirectory: directory ?? account.home,
+                standardInput: .fileDescriptor(standardIO.input),
+                standardOutput: .fileDescriptor(standardIO.output),
+                standardError: .fileDescriptor(standardIO.error),
+                startsSession: startsSession
+            ))
         }
 
         func shutdown() {

@@ -29,6 +29,8 @@ import (
 const (
 	debugPath         = "build/Debug"
 	packageMaintainer = "nekohasekai <i@sekai.icu>"
+	usbHelper         = "usb-helper"
+	commandLineTool   = "swipterm-cli"
 	arMagic           = "!<arch>\n"
 	arHeaderSize      = 60
 )
@@ -53,24 +55,28 @@ var debTargets = []debTarget{
 }
 
 type buildProducts struct {
-	app       string
-	usbHelper string
+	app   string
+	tools []string
 }
 
 var (
-	sideloadProducts  = archivedProducts("build/Swipterm-Sideload.xcarchive")
-	jailbreakProducts = archivedProducts("build/Swipterm-Jailbreak.xcarchive")
+	sideloadProducts  = archivedProducts("build/Swipterm-Sideload.xcarchive", usbHelper)
+	jailbreakProducts = archivedProducts("build/Swipterm-Jailbreak.xcarchive", usbHelper, commandLineTool)
 )
 
-func archivedProducts(archivePath string) buildProducts {
-	return buildProducts{
-		app:       filepath.Join(archivePath, "Products/Applications/Swipterm.app"),
-		usbHelper: filepath.Join(archivePath, "Products/usr/libexec/usb-helper"),
+func archivedProducts(archivePath string, tools ...string) buildProducts {
+	products := buildProducts{app: filepath.Join(archivePath, "Products/Applications/Swipterm.app")}
+	for _, tool := range tools {
+		products.tools = append(products.tools, filepath.Join(archivePath, "Products/usr/libexec", tool))
 	}
+	return products
 }
 
 func packageDebug(format, productsDir string) error {
-	products := buildProducts{app: filepath.Join(productsDir, "Swipterm.app"), usbHelper: filepath.Join(productsDir, "usb-helper")}
+	products := buildProducts{
+		app:   filepath.Join(productsDir, "Swipterm.app"),
+		tools: []string{filepath.Join(productsDir, usbHelper), filepath.Join(productsDir, commandLineTool)},
+	}
 	if err := os.MkdirAll(debugPath, 0o755); err != nil {
 		return err
 	}
@@ -182,16 +188,18 @@ func (p buildProducts) stageJailbreakApp(stagingDir string) (appDir string, info
 	if err := copyAppBundle(p.app, appDir); err != nil {
 		return "", nil, err
 	}
-	helper, err := os.ReadFile(p.usbHelper)
-	if err != nil {
-		return "", nil, err
-	}
-	helperPath := filepath.Join(appDir, "usb-helper")
-	if err := os.WriteFile(helperPath, helper, 0o755); err != nil {
-		return "", nil, err
-	}
-	if err := codesign("--force", "--sign", "-", "--timestamp=none", "--entitlements", jailbreakEntitlements, helperPath); err != nil {
-		return "", nil, err
+	for _, tool := range p.tools {
+		content, err := os.ReadFile(tool)
+		if err != nil {
+			return "", nil, err
+		}
+		toolPath := filepath.Join(appDir, filepath.Base(tool))
+		if err := os.WriteFile(toolPath, content, 0o755); err != nil {
+			return "", nil, err
+		}
+		if err := codesign("--force", "--sign", "-", "--timestamp=none", "--entitlements", jailbreakEntitlements, toolPath); err != nil {
+			return "", nil, err
+		}
 	}
 	plistBytes, err := os.ReadFile(filepath.Join(appDir, "Info.plist"))
 	if err != nil {
@@ -414,11 +422,12 @@ func writeDebDataTarGz(output io.Writer, appDir, installPrefix string, modTime t
 			ancestors = append(ancestors, current+"/")
 		}
 	}
-	appsPrefix := "./Applications"
+	rootPrefix := "."
 	if prefixTrimmed != "" {
-		appsPrefix = "./" + prefixTrimmed + "/Applications"
+		rootPrefix = "./" + prefixTrimmed
 	}
-	ancestors = append(ancestors, appsPrefix+"/")
+	appsPrefix := rootPrefix + "/Applications"
+	ancestors = append(ancestors, appsPrefix+"/", rootPrefix+"/usr/", rootPrefix+"/usr/bin/")
 
 	for _, dirPath := range ancestors {
 		if err := tarWriter.WriteHeader(&tar.Header{
@@ -432,6 +441,19 @@ func writeDebDataTarGz(output io.Writer, appDir, installPrefix string, modTime t
 		}); err != nil {
 			return 0, err
 		}
+	}
+
+	if err := tarWriter.WriteHeader(&tar.Header{
+		Typeflag: tar.TypeSymlink,
+		Name:     rootPrefix + "/usr/bin/swipterm",
+		Linkname: "../../Applications/Swipterm.app/" + commandLineTool,
+		Mode:     0o755,
+		Uname:    "root",
+		Gname:    "wheel",
+		ModTime:  modTime,
+		Format:   tar.FormatGNU,
+	}); err != nil {
+		return 0, err
 	}
 
 	var installedBytes int64

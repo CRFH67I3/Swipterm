@@ -65,7 +65,7 @@ altstore_source: altstore_icon
 	go run ./internal/cmd/ci altstore
 
 fmt:
-	swiftformat Swipterm USBHelper
+	swiftformat Swipterm USBHelper CommandLineTool
 	go fmt ./...
 
 .PHONY: build_ios build_ios_ipa build_ios_jailbreak build_ios_simulator screenshots_ios release_ios archive_ios upload_ios export_ios archive_sideload archive_jailbreak ipa tipa deb dist archive_ios_ipa altstore_icon altstore_source fmt

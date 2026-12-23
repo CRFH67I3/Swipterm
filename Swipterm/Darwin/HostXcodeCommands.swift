@@ -13,7 +13,7 @@
             ]),
         ])
 
-        func handleXcode(_ invocation: HostCommandInvocation, arguments: ArraySlice<String>) async throws -> Int32 {
+        func handleXcode(_ invocation: Invocation, arguments: ArraySlice<String>) async throws -> Int32 {
             var rest = arguments
             let command = rest.popFirst()
             let option = command == "install" ? rest.first : command
@@ -37,7 +37,7 @@
                     }
                     return (container, metadata.defaultUser)
                 }
-                guard let archive = try await xcodeArchive(rest.first, for: invocation, in: container.fileSystem) else {
+                guard let archive = try await xcodeArchive(rest.first, for: invocation) else {
                     return 1
                 }
                 let file = try await Self.openArchive(archive)
@@ -69,21 +69,12 @@
             }
         }
 
-        private func xcodeArchive(
-            _ path: String?,
-            for invocation: HostCommandInvocation,
-            in fileSystem: any GuestFileSystem
-        ) async throws -> URL? {
+        private func xcodeArchive(_ path: String?, for invocation: Invocation) async throws -> URL? {
             guard let path else {
                 let archives = UTType(filenameExtension: "xip")!
                 return try await HostModalPresenter.presentDocumentPicker(.openFiles(allowsMultiple: false, contentTypes: [archives]))?.first
             }
-            let guestPath = Self.resolveGuestPath(
-                path,
-                workingDirectory: invocation.workingDirectory,
-                home: invocation.environment["HOME"]
-            )
-            return try await fileSystem.hostURL(for: guestPath, writable: false, followingLast: true)
+            return try await invocation.fileSystem.hostURL(for: invocation.path(path), writable: false, followingLast: true)
         }
 
         /// Coordination downloads the file when a file provider has not done so yet.

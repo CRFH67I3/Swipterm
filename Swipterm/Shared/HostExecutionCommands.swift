@@ -82,7 +82,7 @@
         }
 
         static func run(
-            _ invocation: HostCommandInvocation,
+            _ invocation: HostCommands.Invocation,
             executable: String,
             arguments: [String],
             environment: [String: String],
@@ -123,7 +123,7 @@
         }
 
         private static func runInTerminal(
-            _ invocation: HostCommandInvocation,
+            _ invocation: HostCommands.Invocation,
             size: TerminalSize,
             executable: String,
             arguments: [String],
@@ -182,7 +182,7 @@
         }
 
         private static func relay(
-            _ invocation: HostCommandInvocation,
+            _ invocation: HostCommands.Invocation,
             pid: pid_t,
             input: PipeWriter,
             outputs: [(source: PipeReader, destination: PipeWriter)],
@@ -309,7 +309,7 @@
             var command: [String] = []
         }
 
-        func handleHost(_ invocation: HostCommandInvocation, arguments: ArraySlice<String>) async throws -> Int32 {
+        func handleHost(_ invocation: Invocation, arguments: ArraySlice<String>) async throws -> Int32 {
             let options: HostOptions
             do {
                 options = try Self.parseHostOptions(arguments)
@@ -324,8 +324,7 @@
 
             do {
                 let account = HostExecution.account()
-                let fileSystem = await MainActor.run { system.guestFileSystem }
-                let base = (try? await fileSystem?.hostURL(for: invocation.workingDirectory, writable: false, followingLast: true))?.path ?? account.home
+                let base = (try? await invocation.fileSystem.hostURL(for: invocation.workingDirectory, writable: false, followingLast: true))?.path ?? account.home
                 var directory = base
                 if let requested = options.directory {
                     directory = HostExecution.expandPath(requested, relativeTo: base, home: account.home)

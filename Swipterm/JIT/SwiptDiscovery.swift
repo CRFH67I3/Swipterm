@@ -1,6 +1,6 @@
 #if DEBUG || SIDELOAD
-    import Foundation
     import dnssd
+    import Foundation
 
     final class SwiptDiscovery {
         struct Service: Equatable {
@@ -42,7 +42,8 @@
                             discovery.browse(flags, name: String(cString: name!), type: String(cString: type!), domain: String(cString: domain!))
                         }
                     }
-                }, Unmanaged.passUnretained(self).toOpaque())
+                }, Unmanaged.passUnretained(self).toOpaque()
+            )
             if code != kDNSServiceErr_NoError {
                 fail(code)
                 return
@@ -84,7 +85,8 @@
                         }
                         discovery.publish()
                     }
-                }, Unmanaged.passUnretained(self).toOpaque())
+                }, Unmanaged.passUnretained(self).toOpaque()
+            )
             if code != kDNSServiceErr_NoError {
                 fail(code)
                 return

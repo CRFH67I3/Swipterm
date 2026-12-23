@@ -136,6 +136,7 @@ final class ContainerSystem {
                 URLSession.shared.dataTask(with: URL(string: "https://captive.apple.com")!) { _, _, _ in }.resume()
             #endif
 
+            isInBackground = UIApplication.shared.applicationState == .background
             let generation = beginOperation()
             activeTask = Task {
                 guard self.generation == generation else { return }
@@ -309,6 +310,29 @@ final class ContainerSystem {
                 self.runningWaiters.removeValue(forKey: id)?.resume(throwing: CancellationError())
             }
         }
+    }
+
+    func waitWhile(_ isPending: () -> Bool) async {
+        while isPending() {
+            await withCheckedContinuation { continuation in
+                withPerceptionTracking {
+                    _ = isPending()
+                } onChange: {
+                    continuation.resume()
+                }
+            }
+        }
+    }
+
+    func bootedRuntime() async throws -> any ContainerRuntime {
+        await waitWhile { state == .checking || state == .booting || state == .shuttingDown }
+        if case let .failed(failure) = state {
+            throw HostCommands.Failure(message: failure.message)
+        }
+        guard let runtime, state == .running else {
+            throw ContainerError.noMachine
+        }
+        return runtime
     }
 
     func openSession(
@@ -768,8 +792,8 @@ final class ContainerSystem {
                             self.enqueuePowerUsageFlush(isBackground: true, at: sampleDate)
                         }
                     }
-                } else if self.isInBackground, self.backgroundTaskID == .invalid {
-                    self.suspendRuntimeIfNeeded()
+                } else if self.isInBackground {
+                    self.suspendAfterBackgroundTask()
                 }
             }
         }
@@ -781,6 +805,10 @@ final class ContainerSystem {
             let wasInBackground = isInBackground
             isInBackground = true
             enqueuePowerUsageFlush(isBackground: wasInBackground)
+            suspendAfterBackgroundTask()
+        }
+
+        private func suspendAfterBackgroundTask() {
             guard backgroundTaskID == .invalid else { return }
             backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "Swipterm.LinuxRuntime") {
                 MainActor.assumeIsolated {
