@@ -117,7 +117,6 @@ final class HostLocation: NSObject {
     }
 
     var isPresentingDeniedAlert = false
-    @PerceptionIgnored var isSettingsVisible = false
     @PerceptionIgnored var onBackgroundKeepAliveChange: (() -> Void)?
 
     @PerceptionIgnored private let manager = CLLocationManager()
@@ -129,7 +128,6 @@ final class HostLocation: NSObject {
     @PerceptionIgnored private var isUpdating = false
     @PerceptionIgnored private var isContainerActive = false
     @PerceptionIgnored private var requestedAlwaysUpgrade = false
-    @PerceptionIgnored private var pendingUICaffeinateAuthorization = false
     @PerceptionIgnored private var authorizationWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     @PerceptionIgnored private var leases: [UUID: Lease] = [:]
     @PerceptionIgnored private var singleRequests: [UUID: SingleRequest] = [:]
@@ -172,50 +170,20 @@ final class HostLocation: NSObject {
         }
     #endif
 
-    func setCaffeinateEnabled(_ isEnabled: Bool) {
-        #if DEBUG || SIDELOAD
-            if UnsandboxedPlatform.isActive {
-                pendingUICaffeinateAuthorization = false
-                settings.isCaffeinateEnabled = isEnabled
-                reconcile()
-                return
-            }
-        #endif
-        guard isEnabled else {
-            pendingUICaffeinateAuthorization = false
-            settings.isCaffeinateEnabled = false
+    #if !DEBUG && !SIDELOAD
+        func setCaffeinateEnabled(_ isEnabled: Bool) {
+            settings.isCaffeinateEnabled = isEnabled
             reconcile()
-            return
         }
-        if authorization == .denied || authorization == .restricted {
-            settings.isCaffeinateEnabled = false
-            isPresentingDeniedAlert = true
-            reconcile()
-            return
-        }
-        pendingUICaffeinateAuthorization = authorization == .notDetermined
-        settings.isCaffeinateEnabled = true
-        reconcile()
-    }
 
-    func enableCaffeinateFromCommand() async throws {
-        settings.isCaffeinateAvailable = true
-        #if DEBUG || SIDELOAD
-            if UnsandboxedPlatform.isActive {
-                settings.isCaffeinateEnabled = true
-                reconcile()
-                return
+        func enableCaffeinateFromCommand() async throws {
+            setCaffeinateEnabled(true)
+            try await requestAuthorizationIfNeeded()
+            if let failure = authorizationFailure {
+                throw failure
             }
-        #endif
-        try await requestAuthorizationIfNeeded()
-        if let failure = authorizationFailure {
-            settings.isCaffeinateEnabled = false
-            reconcile()
-            throw failure
         }
-        settings.isCaffeinateEnabled = true
-        reconcile()
-    }
+    #endif
 
     func prepareAccess(accuracy: Accuracy?) async throws {
         try await requestAuthorizationIfNeeded()
@@ -352,20 +320,12 @@ final class HostLocation: NSObject {
             }
         #endif
         let locationCaffeinate = caffeinateWantsUpdate && !usesBackgroundAssertion
-        if locationCaffeinate {
+        if locationCaffeinate, !inBackground {
             switch authorization {
-            case .notDetermined where !inBackground:
+            case .notDetermined:
                 manager.requestWhenInUseAuthorization()
-            case .authorizedWhenInUse where !inBackground:
+            case .authorizedWhenInUse:
                 requestAlwaysIfNeeded()
-            case .denied, .restricted:
-                settings.isCaffeinateEnabled = false
-                if pendingUICaffeinateAuthorization {
-                    pendingUICaffeinateAuthorization = false
-                    if isSettingsVisible {
-                        isPresentingDeniedAlert = true
-                    }
-                }
             default:
                 break
             }
@@ -453,6 +413,7 @@ final class HostLocation: NSObject {
     }
 
     private func handleAuthorizationUpdate() {
+        let wasNotDetermined = authorization == .notDetermined
         authorization = manager.authorizationStatus
         accuracyAuthorization = manager.accuracyAuthorization
         if authorization != .notDetermined {
@@ -464,8 +425,9 @@ final class HostLocation: NSObject {
         }
         if authorization == .denied || authorization == .restricted {
             failLeases(.authorizationDenied)
-        } else {
-            pendingUICaffeinateAuthorization = false
+            if wasNotDetermined {
+                isPresentingDeniedAlert = true
+            }
         }
         reconcile()
     }

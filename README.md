@@ -77,10 +77,6 @@ APT repository:
 https://apt.swipt.io/nightly/
 ```
 
-## Run in the background
-
-To run in the background using low-precision location (which does not actually activate your GPS or drain your battery), run `swipterm caffeinate` in the terminal. This turns on background execution and shows a toggle in Settings.
-
 ## Benchmarks
 
 iPhone 15 Pro, with GCC on Linux and Clang on macOS.

@@ -64,6 +64,7 @@ private struct ContentView: View {
 
     var body: some View {
         WithPerceptionTracking {
+            @Perception.Bindable var location = services.location
             let system = services.system
             let sessionManager = services.sessionManager!
             let containers = services.containers
@@ -95,6 +96,12 @@ private struct ContentView: View {
             .modifier(KeepScreenAwakeModifier(
                 isRequired: system.state == .shuttingDown || containers.creations.contains { $0.state == .running } || !containers.exportProgress.isEmpty
             ))
+            .alert("No Location Access", isPresented: $location.isPresentingDeniedAlert) {
+                Button("Open Settings") {
+                    UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!)
+                }
+                Button("OK", role: .cancel) {}
+            }
             .modifier(OpenURLPromptModifier())
             .modifier(BootFailurePromptModifier())
             .onChangeCompat(of: system.state) { state in

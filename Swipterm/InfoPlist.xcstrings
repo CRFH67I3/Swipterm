@@ -335,313 +335,313 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يمكن لبرامج Linux في Swipterm الوصول إلى موقعك، بما في ذلك في الخلفية."
+            "value" : "يستخدم Swipterm موقعك التقريبي لمواصلة العمل في الخلفية. يمكن لبرامج Linux في Swipterm أيضًا الوصول إلى موقعك."
           }
         },
         "bg" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Програмите за Linux в Swipterm имат достъп до местоположението Ви, включително във фонов режим."
+            "value" : "Swipterm използва приблизителното Ви местоположение, за да продължи да работи във фонов режим. Програмите за Linux в Swipterm също имат достъп до местоположението Ви."
           }
         },
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm-এর Linux প্রোগ্রামগুলি ব্যাকগ্রাউন্ড সহ আপনার লোকেশন অ্যাক্সেস করতে পারে।"
+            "value" : "ব্যাকগ্রাউন্ডে চালু থাকতে Swipterm আপনার আনুমানিক লোকেশন ব্যবহার করে। Swipterm-এর Linux প্রোগ্রামগুলিও আপনার লোকেশন অ্যাক্সেস করতে পারে।"
           }
         },
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Els programes Linux del Swipterm poden accedir a la teva ubicació, fins i tot en segon pla."
+            "value" : "El Swipterm utilitza la teva ubicació aproximada per continuar executant-se en segon pla. Els programes Linux del Swipterm també poden accedir a la teva ubicació."
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Linuxové programy ve Swipterm mají přístup k vaší poloze, a to i na pozadí."
+            "value" : "Swipterm používá vaši přibližnou polohu, aby mohl zůstat spuštěný na pozadí. K vaší poloze mají přístup také linuxové programy ve Swipterm."
           }
         },
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Linux-programmer i Swipterm har adgang til din lokalitet, også i baggrunden."
+            "value" : "Swipterm bruger din omtrentlige lokalitet til at blive ved med at køre i baggrunden. Linux-programmer i Swipterm har også adgang til din lokalitet."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Linux-Programme in Swipterm können auf deinen Standort zugreifen, auch im Hintergrund."
+            "value" : "Swipterm verwendet deinen ungefähren Standort, um im Hintergrund weiter ausgeführt zu werden. Linux-Programme in Swipterm können ebenfalls auf deinen Standort zugreifen."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Τα προγράμματα Linux στο Swipterm μπορούν να έχουν πρόσβαση στην τοποθεσία σας, ακόμη και στο παρασκήνιο."
+            "value" : "Το Swipterm χρησιμοποιεί την κατά προσέγγιση τοποθεσία σας για να συνεχίσει να εκτελείται στο παρασκήνιο. Τα προγράμματα Linux στο Swipterm μπορούν επίσης να έχουν πρόσβαση στην τοποθεσία σας."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Linux programs in Swipterm can access your location, including in the background."
+            "value" : "Swipterm uses your approximate location to keep running in the background. Linux programs in Swipterm can also access your location."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Los programas de Linux de Swipterm pueden acceder a tu ubicación, incluso en segundo plano."
+            "value" : "Swipterm usa tu ubicación aproximada para seguir ejecutándose en segundo plano. Los programas de Linux de Swipterm también pueden acceder a tu ubicación."
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Los programas de Linux de Swipterm pueden acceder a tu ubicación, incluso en segundo plano."
+            "value" : "Swipterm usa tu ubicación aproximada para seguir ejecutándose en segundo plano. Los programas de Linux de Swipterm también pueden acceder a tu ubicación."
           }
         },
         "fa" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "برنامه‌های Linux در Swipterm می‌توانند به مکان شما، از جمله در پس‌زمینه، دسترسی داشته باشند."
+            "value" : "Swipterm از مکان تقریبی شما برای ادامه اجرا در پس‌زمینه استفاده می‌کند. برنامه‌های Linux در Swipterm نیز می‌توانند به مکان شما دسترسی داشته باشند."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swiptermin Linux-ohjelmat voivat käyttää sijaintiasi myös taustalla."
+            "value" : "Swipterm käyttää likimääräistä sijaintiasi pysyäkseen käynnissä taustalla. Myös Swiptermin Linux-ohjelmat voivat käyttää sijaintiasi."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les programmes Linux de Swipterm peuvent accéder à votre position, y compris en arrière-plan."
+            "value" : "Swipterm utilise votre position approximative pour continuer à fonctionner en arrière-plan. Les programmes Linux de Swipterm peuvent également accéder à votre position."
           }
         },
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les programmes Linux de Swipterm peuvent accéder à votre position, y compris en arrière-plan."
+            "value" : "Swipterm utilise votre position approximative pour continuer à fonctionner en arrière-plan. Les programmes Linux de Swipterm peuvent également accéder à votre position."
           }
         },
         "gu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swiptermમાંના Linux પ્રોગ્રામ બૅકગ્રાઉન્ડ સહિત તમારા સ્થાનને ઍક્સેસ કરી શકે છે."
+            "value" : "બૅકગ્રાઉન્ડમાં ચાલુ રહેવા માટે Swipterm તમારા અંદાજિત સ્થાનનો ઉપયોગ કરે છે. Swiptermમાંના Linux પ્રોગ્રામ પણ તમારા સ્થાનને ઍક્સેસ કરી શકે છે."
           }
         },
         "he" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "תוכנות Linux ב-Swipterm יכולות לגשת למיקום שלך, כולל ברקע."
+            "value" : "Swipterm משתמש במיקום המשוער שלך כדי להמשיך לפעול ברקע. גם תוכנות Linux ב-Swipterm יכולות לגשת למיקום שלך."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm के Linux प्रोग्राम बैकग्राउंड सहित आपकी लोकेशन ऐक्सेस कर सकते हैं।"
+            "value" : "Swipterm बैकग्राउंड में चालू रहने के लिए आपकी अनुमानित लोकेशन का उपयोग करता है। Swipterm के Linux प्रोग्राम भी आपकी लोकेशन ऐक्सेस कर सकते हैं।"
           }
         },
         "hr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Linux programi u aplikaciji Swipterm mogu pristupiti vašoj lokaciji, uključujući u pozadini."
+            "value" : "Swipterm koristi vašu približnu lokaciju za nastavak rada u pozadini. Linux programi u aplikaciji Swipterm također mogu pristupiti vašoj lokaciji."
           }
         },
         "hu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A Swiptermben futó Linux-programok hozzáférhetnek a helyzetéhez, a háttérben is."
+            "value" : "A Swipterm a hozzávetőleges helyzetét használja ahhoz, hogy a háttérben tovább fusson. A Swiptermben futó Linux-programok is hozzáférhetnek a helyzetéhez."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Program Linux di Swipterm dapat mengakses lokasi Anda, termasuk di latar belakang."
+            "value" : "Swipterm menggunakan perkiraan lokasi Anda agar tetap berjalan di latar belakang. Program Linux di Swipterm juga dapat mengakses lokasi Anda."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "I programmi Linux in Swipterm possono accedere alla tua posizione, anche in background."
+            "value" : "Swipterm utilizza la tua posizione approssimativa per rimanere in esecuzione in background. Anche i programmi Linux in Swipterm possono accedere alla tua posizione."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "SwiptermのLinuxプログラムは、バックグラウンドも含めて位置情報にアクセスできます。"
+            "value" : "Swiptermは、バックグラウンドで実行を継続するためにおおよその位置情報を使用します。SwiptermのLinuxプログラムも位置情報にアクセスできます。"
           }
         },
         "kk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm ішіндегі Linux бағдарламалары геолокацияңызға, соның ішінде аялық режимде де қол жеткізе алады."
+            "value" : "Swipterm фондық режимде жұмысын жалғастыру үшін шамамен алынған геолокацияңызды пайдаланады. Swipterm ішіндегі Linux бағдарламалары да геолокацияңызға қол жеткізе алады."
           }
         },
         "kn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm ನಲ್ಲಿರುವ Linux ಪ್ರೋಗ್ರಾಂಗಳು ಹಿನ್ನೆಲೆಯನ್ನೂ ಒಳಗೊಂಡಂತೆ ನಿಮ್ಮ ಸ್ಥಳವನ್ನು ಪ್ರವೇಶಿಸಬಹುದು."
+            "value" : "ಹಿನ್ನೆಲೆಯಲ್ಲಿ ಚಾಲನೆಯಲ್ಲಿರಲು Swipterm ನಿಮ್ಮ ಅಂದಾಜು ಸ್ಥಳವನ್ನು ಬಳಸುತ್ತದೆ. Swipterm ನಲ್ಲಿರುವ Linux ಪ್ರೋಗ್ರಾಂಗಳು ಸಹ ನಿಮ್ಮ ಸ್ಥಳವನ್ನು ಪ್ರವೇಶಿಸಬಹುದು."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm의 Linux 프로그램은 백그라운드를 포함하여 사용자의 위치에 접근할 수 있습니다."
+            "value" : "Swipterm은 백그라운드에서 계속 실행하기 위해 사용자의 대략적인 위치를 사용합니다. Swipterm의 Linux 프로그램도 사용자의 위치에 접근할 수 있습니다."
           }
         },
         "lt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "„Swipterm“ esančios „Linux“ programos gali pasiekti jūsų vietovės duomenis, įskaitant fone."
+            "value" : "„Swipterm“ naudoja apytikslius jūsų vietovės duomenis, kad galėtų toliau veikti fone. „Swipterm“ esančios „Linux“ programos taip pat gali pasiekti jūsų vietovės duomenis."
           }
         },
         "ml" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm-ലെ Linux പ്രോഗ്രാമുകൾക്ക് പശ്ചാത്തലത്തിലുൾപ്പെടെ നിങ്ങളുടെ ലൊക്കേഷൻ ആക്സസ് ചെയ്യാൻ കഴിയും."
+            "value" : "പശ്ചാത്തലത്തിൽ പ്രവർത്തിക്കുന്നത് തുടരാൻ Swipterm നിങ്ങളുടെ ഏകദേശ ലൊക്കേഷൻ ഉപയോഗിക്കുന്നു. Swipterm-ലെ Linux പ്രോഗ്രാമുകൾക്കും നിങ്ങളുടെ ലൊക്കേഷൻ ആക്സസ് ചെയ്യാൻ കഴിയും."
           }
         },
         "mr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm मधील Linux प्रोग्राम बॅकग्राउंडसह तुमच्या स्थानाचा ॲक्सेस मिळवू शकतात."
+            "value" : "बॅकग्राउंडमध्ये सुरू राहण्यासाठी Swipterm तुमचे अंदाजे स्थान वापरते. Swipterm मधील Linux प्रोग्रामदेखील तुमच्या स्थानाचा ॲक्सेस मिळवू शकतात."
           }
         },
         "ms" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Program Linux dalam Swipterm boleh mengakses lokasi anda, termasuk di latar belakang."
+            "value" : "Swipterm menggunakan lokasi anggaran anda untuk terus berjalan di latar belakang. Program Linux dalam Swipterm juga boleh mengakses lokasi anda."
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Linux-programmer i Swipterm har tilgang til posisjonen din, også i bakgrunnen."
+            "value" : "Swipterm bruker den omtrentlige posisjonen din for å fortsette å kjøre i bakgrunnen. Linux-programmer i Swipterm har også tilgang til posisjonen din."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Linux-programma’s in Swipterm hebben toegang tot je locatie, ook op de achtergrond."
+            "value" : "Swipterm gebruikt je geschatte locatie om op de achtergrond actief te blijven. Linux-programma’s in Swipterm hebben ook toegang tot je locatie."
           }
         },
         "or" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm ରେ ଥିବା Linux ପ୍ରୋଗ୍ରାମ୍ ବ୍ୟାକ୍‌ଗ୍ରାଉଣ୍ଡ୍ ସମେତ ଆପଣଙ୍କ ଲୋକେସନ୍ ଆକ୍ସେସ୍ କରିପାରିବେ।"
+            "value" : "ବ୍ୟାକ୍‌ଗ୍ରାଉଣ୍ଡ୍‌ରେ ଚାଲୁ ରହିବା ପାଇଁ Swipterm ଆପଣଙ୍କ ଆନୁମାନିକ ଲୋକେସନ୍ ବ୍ୟବହାର କରେ। Swipterm ରେ ଥିବା Linux ପ୍ରୋଗ୍ରାମ୍ ମଧ୍ୟ ଆପଣଙ୍କ ଲୋକେସନ୍ ଆକ୍ସେସ୍ କରିପାରିବ।"
           }
         },
         "pa" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm ਵਿਚਲੇ Linux ਪ੍ਰੋਗਰਾਮ ਬੈਕਗ੍ਰਾਊਂਡ ਸਮੇਤ ਤੁਹਾਡੀ ਲੋਕੇਸ਼ਨ ਤੱਕ ਪਹੁੰਚ ਕਰ ਸਕਦੇ ਹਨ।"
+            "value" : "Swipterm ਬੈਕਗ੍ਰਾਊਂਡ ਵਿੱਚ ਚੱਲਦੇ ਰਹਿਣ ਲਈ ਤੁਹਾਡੀ ਅੰਦਾਜ਼ਨ ਲੋਕੇਸ਼ਨ ਵਰਤਦੀ ਹੈ। Swipterm ਵਿਚਲੇ Linux ਪ੍ਰੋਗਰਾਮ ਵੀ ਤੁਹਾਡੀ ਲੋਕੇਸ਼ਨ ਤੱਕ ਪਹੁੰਚ ਕਰ ਸਕਦੇ ਹਨ।"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Programy systemu Linux w Swipterm mogą uzyskiwać dostęp do Twojego położenia, również w tle."
+            "value" : "Swipterm używa Twojego przybliżonego położenia, aby kontynuować działanie w tle. Programy systemu Linux w Swipterm również mogą uzyskiwać dostęp do Twojego położenia."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Os programas Linux no Swipterm podem acessar sua localização, inclusive em segundo plano."
+            "value" : "O Swipterm usa sua localização aproximada para continuar em execução em segundo plano. Os programas Linux no Swipterm também podem acessar sua localização."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Os programas Linux no Swipterm podem aceder à sua localização, incluindo em segundo plano."
+            "value" : "O Swipterm utiliza a sua localização aproximada para continuar em execução em segundo plano. Os programas Linux no Swipterm também podem aceder à sua localização."
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Programele Linux din Swipterm vă pot accesa locația, inclusiv în fundal."
+            "value" : "Swipterm vă utilizează locația aproximativă pentru a continua să ruleze în fundal. Programele Linux din Swipterm vă pot accesa, de asemenea, locația."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Программы Linux в Swipterm могут получать доступ к Вашей геопозиции, в том числе в фоновом режиме."
+            "value" : "Swipterm использует Вашу приблизительную геопозицию, чтобы продолжать работу в фоновом режиме. Программы Linux в Swipterm также могут получать доступ к Вашей геопозиции."
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Linuxové programy vo Swipterm majú prístup k vašej polohe, a to aj na pozadí."
+            "value" : "Swipterm používa vašu približnú polohu, aby mohol zostať spustený na pozadí. Prístup k vašej polohe majú aj linuxové programy vo Swipterm."
           }
         },
         "sl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Programi Linux v aplikaciji Swipterm lahko dostopajo do vaše lokacije, tudi v ozadju."
+            "value" : "Swipterm uporablja vašo približno lokacijo za nadaljnje delovanje v ozadju. Do vaše lokacije lahko dostopajo tudi programi Linux v aplikaciji Swipterm."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Linux-program i Swipterm kan få åtkomst till din plats, även i bakgrunden."
+            "value" : "Swipterm använder din ungefärliga plats för att fortsätta köra i bakgrunden. Linux-program i Swipterm kan också få åtkomst till din plats."
           }
         },
         "ta" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm இல் உள்ள Linux நிரல்கள் பின்னணி உட்பட உங்கள் இருப்பிடத்தை அணுகலாம்."
+            "value" : "பின்னணியில் தொடர்ந்து இயங்க Swipterm உங்கள் தோராயமான இருப்பிடத்தைப் பயன்படுத்துகிறது. Swipterm இல் உள்ள Linux நிரல்களும் உங்கள் இருப்பிடத்தை அணுகலாம்."
           }
         },
         "te" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm‌లోని Linux ప్రోగ్రామ్‌లు బ్యాక్‌గ్రౌండ్‌తో సహా మీ లొకేషన్‌ను యాక్సెస్ చేయగలవు."
+            "value" : "బ్యాక్‌గ్రౌండ్‌లో రన్ అవుతూ ఉండటానికి Swipterm మీ సుమారు లొకేషన్‌ను ఉపయోగిస్తుంది. Swipterm‌లోని Linux ప్రోగ్రామ్‌లు కూడా మీ లొకేషన్‌ను యాక్సెస్ చేయగలవు."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "โปรแกรม Linux ใน Swipterm สามารถเข้าถึงตำแหน่งที่ตั้งของคุณได้ รวมถึงขณะทำงานอยู่เบื้องหลัง"
+            "value" : "Swipterm ใช้ตำแหน่งที่ตั้งโดยประมาณของคุณเพื่อทำงานต่อในเบื้องหลัง โปรแกรม Linux ใน Swipterm สามารถเข้าถึงตำแหน่งที่ตั้งของคุณได้ด้วย"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm’deki Linux programları arka plan da dahil olmak üzere konumunuza erişebilir."
+            "value" : "Swipterm, arka planda çalışmayı sürdürmek için yaklaşık konumunuzu kullanır. Swipterm’deki Linux programları da konumunuza erişebilir."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Програми Linux у Swipterm можуть отримувати доступ до вашої геопозиції, зокрема у фоновому режимі."
+            "value" : "Swipterm використовує вашу приблизну геопозицію, щоб продовжувати роботу у фоновому режимі. Програми Linux у Swipterm також можуть отримувати доступ до вашої геопозиції."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm میں Linux پروگرامز پس منظر سمیت آپ کے مقام تک رسائی حاصل کر سکتے ہیں۔"
+            "value" : "Swipterm پس منظر میں چلتے رہنے کے لیے آپ کا تخمینی مقام استعمال کرتا ہے۔ Swipterm میں Linux پروگرامز بھی آپ کے مقام تک رسائی حاصل کر سکتے ہیں۔"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Các chương trình Linux trong Swipterm có thể truy cập vị trí của bạn, kể cả trong nền."
+            "value" : "Swipterm sử dụng vị trí gần đúng của bạn để tiếp tục chạy trong nền. Các chương trình Linux trong Swipterm cũng có thể truy cập vị trí của bạn."
           }
         },
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm 中的 Linux 程式可以取用你的位置，包括在背景執行期間。"
+            "value" : "Swipterm 會使用你的大概位置以保持背景執行。Swipterm 中的 Linux 程式也可以取用你的位置。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm 中的 Linux 程序可以访问你的位置信息，包括在后台运行期间。"
+            "value" : "Swipterm 会使用你的大致位置以保持后台运行。Swipterm 中的 Linux 程序也可以访问你的位置信息。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm 中的 Linux 程式可以取用你的位置，包括在背景執行期間。"
+            "value" : "Swipterm 會使用你的大概位置以保持背景執行。Swipterm 中的 Linux 程式也可以取用你的位置。"
           }
         }
       }
@@ -652,313 +652,313 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يمكن لبرامج Linux في Swipterm الوصول إلى موقعك، بما في ذلك في الخلفية."
+            "value" : "يستخدم Swipterm موقعك التقريبي لمواصلة العمل في الخلفية. يمكن لبرامج Linux في Swipterm أيضًا الوصول إلى موقعك."
           }
         },
         "bg" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Програмите за Linux в Swipterm имат достъп до местоположението Ви, включително във фонов режим."
+            "value" : "Swipterm използва приблизителното Ви местоположение, за да продължи да работи във фонов режим. Програмите за Linux в Swipterm също имат достъп до местоположението Ви."
           }
         },
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm-এর Linux প্রোগ্রামগুলি ব্যাকগ্রাউন্ড সহ আপনার লোকেশন অ্যাক্সেস করতে পারে।"
+            "value" : "ব্যাকগ্রাউন্ডে চালু থাকতে Swipterm আপনার আনুমানিক লোকেশন ব্যবহার করে। Swipterm-এর Linux প্রোগ্রামগুলিও আপনার লোকেশন অ্যাক্সেস করতে পারে।"
           }
         },
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Els programes Linux del Swipterm poden accedir a la teva ubicació, fins i tot en segon pla."
+            "value" : "El Swipterm utilitza la teva ubicació aproximada per continuar executant-se en segon pla. Els programes Linux del Swipterm també poden accedir a la teva ubicació."
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Linuxové programy ve Swipterm mají přístup k vaší poloze, a to i na pozadí."
+            "value" : "Swipterm používá vaši přibližnou polohu, aby mohl zůstat spuštěný na pozadí. K vaší poloze mají přístup také linuxové programy ve Swipterm."
           }
         },
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Linux-programmer i Swipterm har adgang til din lokalitet, også i baggrunden."
+            "value" : "Swipterm bruger din omtrentlige lokalitet til at blive ved med at køre i baggrunden. Linux-programmer i Swipterm har også adgang til din lokalitet."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Linux-Programme in Swipterm können auf deinen Standort zugreifen, auch im Hintergrund."
+            "value" : "Swipterm verwendet deinen ungefähren Standort, um im Hintergrund weiter ausgeführt zu werden. Linux-Programme in Swipterm können ebenfalls auf deinen Standort zugreifen."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Τα προγράμματα Linux στο Swipterm μπορούν να έχουν πρόσβαση στην τοποθεσία σας, ακόμη και στο παρασκήνιο."
+            "value" : "Το Swipterm χρησιμοποιεί την κατά προσέγγιση τοποθεσία σας για να συνεχίσει να εκτελείται στο παρασκήνιο. Τα προγράμματα Linux στο Swipterm μπορούν επίσης να έχουν πρόσβαση στην τοποθεσία σας."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Linux programs in Swipterm can access your location, including in the background."
+            "value" : "Swipterm uses your approximate location to keep running in the background. Linux programs in Swipterm can also access your location."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Los programas de Linux de Swipterm pueden acceder a tu ubicación, incluso en segundo plano."
+            "value" : "Swipterm usa tu ubicación aproximada para seguir ejecutándose en segundo plano. Los programas de Linux de Swipterm también pueden acceder a tu ubicación."
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Los programas de Linux de Swipterm pueden acceder a tu ubicación, incluso en segundo plano."
+            "value" : "Swipterm usa tu ubicación aproximada para seguir ejecutándose en segundo plano. Los programas de Linux de Swipterm también pueden acceder a tu ubicación."
           }
         },
         "fa" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "برنامه‌های Linux در Swipterm می‌توانند به مکان شما، از جمله در پس‌زمینه، دسترسی داشته باشند."
+            "value" : "Swipterm از مکان تقریبی شما برای ادامه اجرا در پس‌زمینه استفاده می‌کند. برنامه‌های Linux در Swipterm نیز می‌توانند به مکان شما دسترسی داشته باشند."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swiptermin Linux-ohjelmat voivat käyttää sijaintiasi myös taustalla."
+            "value" : "Swipterm käyttää likimääräistä sijaintiasi pysyäkseen käynnissä taustalla. Myös Swiptermin Linux-ohjelmat voivat käyttää sijaintiasi."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les programmes Linux de Swipterm peuvent accéder à votre position, y compris en arrière-plan."
+            "value" : "Swipterm utilise votre position approximative pour continuer à fonctionner en arrière-plan. Les programmes Linux de Swipterm peuvent également accéder à votre position."
           }
         },
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les programmes Linux de Swipterm peuvent accéder à votre position, y compris en arrière-plan."
+            "value" : "Swipterm utilise votre position approximative pour continuer à fonctionner en arrière-plan. Les programmes Linux de Swipterm peuvent également accéder à votre position."
           }
         },
         "gu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swiptermમાંના Linux પ્રોગ્રામ બૅકગ્રાઉન્ડ સહિત તમારા સ્થાનને ઍક્સેસ કરી શકે છે."
+            "value" : "બૅકગ્રાઉન્ડમાં ચાલુ રહેવા માટે Swipterm તમારા અંદાજિત સ્થાનનો ઉપયોગ કરે છે. Swiptermમાંના Linux પ્રોગ્રામ પણ તમારા સ્થાનને ઍક્સેસ કરી શકે છે."
           }
         },
         "he" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "תוכנות Linux ב-Swipterm יכולות לגשת למיקום שלך, כולל ברקע."
+            "value" : "Swipterm משתמש במיקום המשוער שלך כדי להמשיך לפעול ברקע. גם תוכנות Linux ב-Swipterm יכולות לגשת למיקום שלך."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm के Linux प्रोग्राम बैकग्राउंड सहित आपकी लोकेशन ऐक्सेस कर सकते हैं।"
+            "value" : "Swipterm बैकग्राउंड में चालू रहने के लिए आपकी अनुमानित लोकेशन का उपयोग करता है। Swipterm के Linux प्रोग्राम भी आपकी लोकेशन ऐक्सेस कर सकते हैं।"
           }
         },
         "hr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Linux programi u aplikaciji Swipterm mogu pristupiti vašoj lokaciji, uključujući u pozadini."
+            "value" : "Swipterm koristi vašu približnu lokaciju za nastavak rada u pozadini. Linux programi u aplikaciji Swipterm također mogu pristupiti vašoj lokaciji."
           }
         },
         "hu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A Swiptermben futó Linux-programok hozzáférhetnek a helyzetéhez, a háttérben is."
+            "value" : "A Swipterm a hozzávetőleges helyzetét használja ahhoz, hogy a háttérben tovább fusson. A Swiptermben futó Linux-programok is hozzáférhetnek a helyzetéhez."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Program Linux di Swipterm dapat mengakses lokasi Anda, termasuk di latar belakang."
+            "value" : "Swipterm menggunakan perkiraan lokasi Anda agar tetap berjalan di latar belakang. Program Linux di Swipterm juga dapat mengakses lokasi Anda."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "I programmi Linux in Swipterm possono accedere alla tua posizione, anche in background."
+            "value" : "Swipterm utilizza la tua posizione approssimativa per rimanere in esecuzione in background. Anche i programmi Linux in Swipterm possono accedere alla tua posizione."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "SwiptermのLinuxプログラムは、バックグラウンドも含めて位置情報にアクセスできます。"
+            "value" : "Swiptermは、バックグラウンドで実行を継続するためにおおよその位置情報を使用します。SwiptermのLinuxプログラムも位置情報にアクセスできます。"
           }
         },
         "kk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm ішіндегі Linux бағдарламалары геолокацияңызға, соның ішінде аялық режимде де қол жеткізе алады."
+            "value" : "Swipterm фондық режимде жұмысын жалғастыру үшін шамамен алынған геолокацияңызды пайдаланады. Swipterm ішіндегі Linux бағдарламалары да геолокацияңызға қол жеткізе алады."
           }
         },
         "kn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm ನಲ್ಲಿರುವ Linux ಪ್ರೋಗ್ರಾಂಗಳು ಹಿನ್ನೆಲೆಯನ್ನೂ ಒಳಗೊಂಡಂತೆ ನಿಮ್ಮ ಸ್ಥಳವನ್ನು ಪ್ರವೇಶಿಸಬಹುದು."
+            "value" : "ಹಿನ್ನೆಲೆಯಲ್ಲಿ ಚಾಲನೆಯಲ್ಲಿರಲು Swipterm ನಿಮ್ಮ ಅಂದಾಜು ಸ್ಥಳವನ್ನು ಬಳಸುತ್ತದೆ. Swipterm ನಲ್ಲಿರುವ Linux ಪ್ರೋಗ್ರಾಂಗಳು ಸಹ ನಿಮ್ಮ ಸ್ಥಳವನ್ನು ಪ್ರವೇಶಿಸಬಹುದು."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm의 Linux 프로그램은 백그라운드를 포함하여 사용자의 위치에 접근할 수 있습니다."
+            "value" : "Swipterm은 백그라운드에서 계속 실행하기 위해 사용자의 대략적인 위치를 사용합니다. Swipterm의 Linux 프로그램도 사용자의 위치에 접근할 수 있습니다."
           }
         },
         "lt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "„Swipterm“ esančios „Linux“ programos gali pasiekti jūsų vietovės duomenis, įskaitant fone."
+            "value" : "„Swipterm“ naudoja apytikslius jūsų vietovės duomenis, kad galėtų toliau veikti fone. „Swipterm“ esančios „Linux“ programos taip pat gali pasiekti jūsų vietovės duomenis."
           }
         },
         "ml" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm-ലെ Linux പ്രോഗ്രാമുകൾക്ക് പശ്ചാത്തലത്തിലുൾപ്പെടെ നിങ്ങളുടെ ലൊക്കേഷൻ ആക്സസ് ചെയ്യാൻ കഴിയും."
+            "value" : "പശ്ചാത്തലത്തിൽ പ്രവർത്തിക്കുന്നത് തുടരാൻ Swipterm നിങ്ങളുടെ ഏകദേശ ലൊക്കേഷൻ ഉപയോഗിക്കുന്നു. Swipterm-ലെ Linux പ്രോഗ്രാമുകൾക്കും നിങ്ങളുടെ ലൊക്കേഷൻ ആക്സസ് ചെയ്യാൻ കഴിയും."
           }
         },
         "mr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm मधील Linux प्रोग्राम बॅकग्राउंडसह तुमच्या स्थानाचा ॲक्सेस मिळवू शकतात."
+            "value" : "बॅकग्राउंडमध्ये सुरू राहण्यासाठी Swipterm तुमचे अंदाजे स्थान वापरते. Swipterm मधील Linux प्रोग्रामदेखील तुमच्या स्थानाचा ॲक्सेस मिळवू शकतात."
           }
         },
         "ms" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Program Linux dalam Swipterm boleh mengakses lokasi anda, termasuk di latar belakang."
+            "value" : "Swipterm menggunakan lokasi anggaran anda untuk terus berjalan di latar belakang. Program Linux dalam Swipterm juga boleh mengakses lokasi anda."
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Linux-programmer i Swipterm har tilgang til posisjonen din, også i bakgrunnen."
+            "value" : "Swipterm bruker den omtrentlige posisjonen din for å fortsette å kjøre i bakgrunnen. Linux-programmer i Swipterm har også tilgang til posisjonen din."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Linux-programma’s in Swipterm hebben toegang tot je locatie, ook op de achtergrond."
+            "value" : "Swipterm gebruikt je geschatte locatie om op de achtergrond actief te blijven. Linux-programma’s in Swipterm hebben ook toegang tot je locatie."
           }
         },
         "or" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm ରେ ଥିବା Linux ପ୍ରୋଗ୍ରାମ୍ ବ୍ୟାକ୍‌ଗ୍ରାଉଣ୍ଡ୍ ସମେତ ଆପଣଙ୍କ ଲୋକେସନ୍ ଆକ୍ସେସ୍ କରିପାରିବେ।"
+            "value" : "ବ୍ୟାକ୍‌ଗ୍ରାଉଣ୍ଡ୍‌ରେ ଚାଲୁ ରହିବା ପାଇଁ Swipterm ଆପଣଙ୍କ ଆନୁମାନିକ ଲୋକେସନ୍ ବ୍ୟବହାର କରେ। Swipterm ରେ ଥିବା Linux ପ୍ରୋଗ୍ରାମ୍ ମଧ୍ୟ ଆପଣଙ୍କ ଲୋକେସନ୍ ଆକ୍ସେସ୍ କରିପାରିବ।"
           }
         },
         "pa" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm ਵਿਚਲੇ Linux ਪ੍ਰੋਗਰਾਮ ਬੈਕਗ੍ਰਾਊਂਡ ਸਮੇਤ ਤੁਹਾਡੀ ਲੋਕੇਸ਼ਨ ਤੱਕ ਪਹੁੰਚ ਕਰ ਸਕਦੇ ਹਨ।"
+            "value" : "Swipterm ਬੈਕਗ੍ਰਾਊਂਡ ਵਿੱਚ ਚੱਲਦੇ ਰਹਿਣ ਲਈ ਤੁਹਾਡੀ ਅੰਦਾਜ਼ਨ ਲੋਕੇਸ਼ਨ ਵਰਤਦੀ ਹੈ। Swipterm ਵਿਚਲੇ Linux ਪ੍ਰੋਗਰਾਮ ਵੀ ਤੁਹਾਡੀ ਲੋਕੇਸ਼ਨ ਤੱਕ ਪਹੁੰਚ ਕਰ ਸਕਦੇ ਹਨ।"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Programy systemu Linux w Swipterm mogą uzyskiwać dostęp do Twojego położenia, również w tle."
+            "value" : "Swipterm używa Twojego przybliżonego położenia, aby kontynuować działanie w tle. Programy systemu Linux w Swipterm również mogą uzyskiwać dostęp do Twojego położenia."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Os programas Linux no Swipterm podem acessar sua localização, inclusive em segundo plano."
+            "value" : "O Swipterm usa sua localização aproximada para continuar em execução em segundo plano. Os programas Linux no Swipterm também podem acessar sua localização."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Os programas Linux no Swipterm podem aceder à sua localização, incluindo em segundo plano."
+            "value" : "O Swipterm utiliza a sua localização aproximada para continuar em execução em segundo plano. Os programas Linux no Swipterm também podem aceder à sua localização."
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Programele Linux din Swipterm vă pot accesa locația, inclusiv în fundal."
+            "value" : "Swipterm vă utilizează locația aproximativă pentru a continua să ruleze în fundal. Programele Linux din Swipterm vă pot accesa, de asemenea, locația."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Программы Linux в Swipterm могут получать доступ к Вашей геопозиции, в том числе в фоновом режиме."
+            "value" : "Swipterm использует Вашу приблизительную геопозицию, чтобы продолжать работу в фоновом режиме. Программы Linux в Swipterm также могут получать доступ к Вашей геопозиции."
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Linuxové programy vo Swipterm majú prístup k vašej polohe, a to aj na pozadí."
+            "value" : "Swipterm používa vašu približnú polohu, aby mohol zostať spustený na pozadí. Prístup k vašej polohe majú aj linuxové programy vo Swipterm."
           }
         },
         "sl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Programi Linux v aplikaciji Swipterm lahko dostopajo do vaše lokacije, tudi v ozadju."
+            "value" : "Swipterm uporablja vašo približno lokacijo za nadaljnje delovanje v ozadju. Do vaše lokacije lahko dostopajo tudi programi Linux v aplikaciji Swipterm."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Linux-program i Swipterm kan få åtkomst till din plats, även i bakgrunden."
+            "value" : "Swipterm använder din ungefärliga plats för att fortsätta köra i bakgrunden. Linux-program i Swipterm kan också få åtkomst till din plats."
           }
         },
         "ta" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm இல் உள்ள Linux நிரல்கள் பின்னணி உட்பட உங்கள் இருப்பிடத்தை அணுகலாம்."
+            "value" : "பின்னணியில் தொடர்ந்து இயங்க Swipterm உங்கள் தோராயமான இருப்பிடத்தைப் பயன்படுத்துகிறது. Swipterm இல் உள்ள Linux நிரல்களும் உங்கள் இருப்பிடத்தை அணுகலாம்."
           }
         },
         "te" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm‌లోని Linux ప్రోగ్రామ్‌లు బ్యాక్‌గ్రౌండ్‌తో సహా మీ లొకేషన్‌ను యాక్సెస్ చేయగలవు."
+            "value" : "బ్యాక్‌గ్రౌండ్‌లో రన్ అవుతూ ఉండటానికి Swipterm మీ సుమారు లొకేషన్‌ను ఉపయోగిస్తుంది. Swipterm‌లోని Linux ప్రోగ్రామ్‌లు కూడా మీ లొకేషన్‌ను యాక్సెస్ చేయగలవు."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "โปรแกรม Linux ใน Swipterm สามารถเข้าถึงตำแหน่งที่ตั้งของคุณได้ รวมถึงขณะทำงานอยู่เบื้องหลัง"
+            "value" : "Swipterm ใช้ตำแหน่งที่ตั้งโดยประมาณของคุณเพื่อทำงานต่อในเบื้องหลัง โปรแกรม Linux ใน Swipterm สามารถเข้าถึงตำแหน่งที่ตั้งของคุณได้ด้วย"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm’deki Linux programları arka plan da dahil olmak üzere konumunuza erişebilir."
+            "value" : "Swipterm, arka planda çalışmayı sürdürmek için yaklaşık konumunuzu kullanır. Swipterm’deki Linux programları da konumunuza erişebilir."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Програми Linux у Swipterm можуть отримувати доступ до вашої геопозиції, зокрема у фоновому режимі."
+            "value" : "Swipterm використовує вашу приблизну геопозицію, щоб продовжувати роботу у фоновому режимі. Програми Linux у Swipterm також можуть отримувати доступ до вашої геопозиції."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm میں Linux پروگرامز پس منظر سمیت آپ کے مقام تک رسائی حاصل کر سکتے ہیں۔"
+            "value" : "Swipterm پس منظر میں چلتے رہنے کے لیے آپ کا تخمینی مقام استعمال کرتا ہے۔ Swipterm میں Linux پروگرامز بھی آپ کے مقام تک رسائی حاصل کر سکتے ہیں۔"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Các chương trình Linux trong Swipterm có thể truy cập vị trí của bạn, kể cả trong nền."
+            "value" : "Swipterm sử dụng vị trí gần đúng của bạn để tiếp tục chạy trong nền. Các chương trình Linux trong Swipterm cũng có thể truy cập vị trí của bạn."
           }
         },
         "zh-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm 中的 Linux 程式可以取用你的位置，包括在背景執行期間。"
+            "value" : "Swipterm 會使用你的大概位置以保持背景執行。Swipterm 中的 Linux 程式也可以取用你的位置。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm 中的 Linux 程序可以访问你的位置信息，包括在后台运行期间。"
+            "value" : "Swipterm 会使用你的大致位置以保持后台运行。Swipterm 中的 Linux 程序也可以访问你的位置信息。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Swipterm 中的 Linux 程式可以取用你的位置，包括在背景執行期間。"
+            "value" : "Swipterm 會使用你的大概位置以保持背景執行。Swipterm 中的 Linux 程式也可以取用你的位置。"
           }
         }
       }

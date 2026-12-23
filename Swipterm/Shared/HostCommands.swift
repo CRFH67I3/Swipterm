@@ -32,11 +32,13 @@ nonisolated struct HostCommands: Sendable {
         ("--help", "Show help"),
     ]
 
-    private static let caffeinateModes: [(value: String, description: String)] = [
-        ("on", "Enable background execution"),
-        ("off", "Disable background execution"),
-        ("status", "Show current status"),
-    ]
+    #if !DEBUG && !SIDELOAD
+        private static let caffeinateModes: [(value: String, description: String)] = [
+            ("on", "Enable background execution"),
+            ("off", "Disable background execution"),
+            ("status", "Show current status"),
+        ]
+    #endif
 
     private static let completionShells: [(value: String, description: String)] = [
         ("bash", "Bash completion script"),
@@ -78,8 +80,10 @@ nonisolated struct HostCommands: Sendable {
             Command(name: "save", arguments: "<file...>", description: "Save files to the host"),
             Command(name: "pick", arguments: "[options] [<dest>]", description: "Import files, folders or photos from the host", help: pickUsage),
             Command(name: "location", arguments: "[options]", description: "Read device location", help: locationUsage),
-            Command(name: "caffeinate", arguments: "[\(caffeinateModes.map(\.value).joined(separator: "|"))]", description: "Manage background execution"),
         ])
+        #if !DEBUG && !SIDELOAD
+            list.append(Command(name: "caffeinate", arguments: "[\(caffeinateModes.map(\.value).joined(separator: "|"))]", description: "Manage background execution"))
+        #endif
         #if JAILBREAK
             list.append(Command(name: "xcode", arguments: xcodeArguments, description: "Install or update Xcode", platform: .macOS, help: xcodeUsage))
         #endif
@@ -140,7 +144,9 @@ nonisolated struct HostCommands: Sendable {
         ("levels", accuracyLevels.map { ($0.value, $0.description) }),
     ])
 
-    private static let caffeinateUsage = commandUsage("caffeinate")
+    #if !DEBUG && !SIDELOAD
+        private static let caffeinateUsage = commandUsage("caffeinate")
+    #endif
     private static let completionUsage = commandUsage("completion")
 
     static func usage(_ synopsis: String, _ sections: [(title: String, rows: [(syntax: String, description: String)])]) -> String {
@@ -232,8 +238,10 @@ nonisolated struct HostCommands: Sendable {
             return try await handlePick(invocation, arguments: rest)
         case "location":
             return try await handleLocation(invocation, arguments: rest)
-        case "caffeinate":
-            return try await handleCaffeinate(invocation, arguments: rest)
+        #if !DEBUG && !SIDELOAD
+            case "caffeinate":
+                return try await handleCaffeinate(invocation, arguments: rest)
+        #endif
         #if DEBUG || SIDELOAD
             case "jit":
                 return try await handleJIT(invocation, arguments: rest)
@@ -272,40 +280,42 @@ nonisolated struct HostCommands: Sendable {
         }
     }
 
-    private func handleCaffeinate(
-        _ invocation: Invocation,
-        arguments: ArraySlice<String>
-    ) async throws -> Int32 {
-        if arguments.count > 1 {
-            try await invocation.standardError.write(Data(Self.caffeinateUsage.utf8))
-            return 2
-        }
-        switch arguments.first {
-        case nil, "on":
-            do {
-                try await location.enableCaffeinateFromCommand()
-                return 0
-            } catch is CancellationError {
-                return 1
-            } catch {
-                try await invocation.standardError.write(Data("swipterm caffeinate: \(error.localizedDescription)\n".utf8))
-                return 1
+    #if !DEBUG && !SIDELOAD
+        private func handleCaffeinate(
+            _ invocation: Invocation,
+            arguments: ArraySlice<String>
+        ) async throws -> Int32 {
+            if arguments.count > 1 {
+                try await invocation.standardError.write(Data(Self.caffeinateUsage.utf8))
+                return 2
             }
-        case "off":
-            await location.setCaffeinateEnabled(false)
-            return 0
-        case "status":
-            let enabled = await MainActor.run { settings.isCaffeinateEnabled }
-            try await invocation.standardOutput.write(Data((enabled ? "enabled\n" : "disabled\n").utf8))
-            return 0
-        case "-h", "--help":
-            try await invocation.standardOutput.write(Data(Self.caffeinateUsage.utf8))
-            return 0
-        default:
-            try await invocation.standardError.write(Data(Self.caffeinateUsage.utf8))
-            return 2
+            switch arguments.first {
+            case nil, "on":
+                do {
+                    try await location.enableCaffeinateFromCommand()
+                    return 0
+                } catch is CancellationError {
+                    return 1
+                } catch {
+                    try await invocation.standardError.write(Data("swipterm caffeinate: \(error.localizedDescription)\n".utf8))
+                    return 1
+                }
+            case "off":
+                await location.setCaffeinateEnabled(false)
+                return 0
+            case "status":
+                let enabled = await MainActor.run { settings.isCaffeinateEnabled && location.isKeepingBackgroundAlive }
+                try await invocation.standardOutput.write(Data((enabled ? "enabled\n" : "disabled\n").utf8))
+                return 0
+            case "-h", "--help":
+                try await invocation.standardOutput.write(Data(Self.caffeinateUsage.utf8))
+                return 0
+            default:
+                try await invocation.standardError.write(Data(Self.caffeinateUsage.utf8))
+                return 2
+            }
         }
-    }
+    #endif
 
     private func handleCompletion(
         _ invocation: Invocation,
@@ -511,12 +521,14 @@ nonisolated struct HostCommands: Sendable {
                 return [("install", "Install or update Xcode from a .xip archive")]
         #endif
 
-        case "caffeinate":
-            if current.hasPrefix("-") {
-                return helpFlags.filter { $0.value.hasPrefix(current) }
-            }
-            guard words.count == 2 else { return [] }
-            return caffeinateModes.filter { $0.value.hasPrefix(current) }
+        #if !DEBUG && !SIDELOAD
+            case "caffeinate":
+                if current.hasPrefix("-") {
+                    return helpFlags.filter { $0.value.hasPrefix(current) }
+                }
+                guard words.count == 2 else { return [] }
+                return caffeinateModes.filter { $0.value.hasPrefix(current) }
+        #endif
 
         case "location":
             if let previous, previous == "--accuracy" || isShortAccuracyOption(previous) {
