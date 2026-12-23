@@ -104,7 +104,6 @@
                 "TERM": "xterm-256color",
                 "COLORTERM": "truecolor",
                 "LANG": "en_US.UTF-8",
-                "NODE_OPTIONS": "--jitless",
                 "TZ": TimeZone.current.identifier,
                 "BROWSER": "/usr/local/bin/open",
             ]

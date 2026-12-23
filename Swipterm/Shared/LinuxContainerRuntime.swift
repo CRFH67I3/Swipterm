@@ -39,7 +39,7 @@ final nonisolated class LinuxContainerRuntime: ContainerRuntime {
     }
 
     func openSession(_ request: GuestSession.Request) async throws -> GuestSession {
-        let terminal = try runtime.makeTerminal(size: request.size)
+        let terminal = try await runtime.makeTerminal(size: request.size)
         do {
             let process = try await runtime.login(
                 user: request.user,

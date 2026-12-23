@@ -69,8 +69,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/swipt-automation/SwiptermKit",
       "state" : {
-        "revision" : "be6b25533eb4cd298778a73d969441309090a6dd",
-        "version" : "0.2.2026122301"
+        "revision" : "a09489ff89fa710d8d19a937dabbf0e950796820",
+        "version" : "0.2.2026122302"
       }
     }
   ],
