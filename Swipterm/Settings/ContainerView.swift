@@ -3,10 +3,10 @@ import SwiftUI
 import SwiptermKit
 
 struct ContainerView: View {
-    let container: LinuxContainer
+    let container: Container
     let dismissSettings: () -> Void
 
-    @Environment(LinuxSystem.self) private var system
+    @Environment(ContainerSystem.self) private var system
     @Environment(ContainerStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var dataSize: Int64?
@@ -32,7 +32,12 @@ struct ContainerView: View {
             let occupancy = store.occupancy(of: container.id)
             Form {
                 Section {
-                    if let distribution = container.metadata.distribution {
+                    if ContainerPlatform.available.count > 1 {
+                        LabeledContentCompat("Platform") {
+                            Text(verbatim: container.metadata.platform.displayName)
+                        }
+                    }
+                    if let distribution = container.metadata.linux?.distribution {
                         LabeledContentCompat("Distribution") {
                             Text(verbatim: distribution.displayName)
                         }
@@ -59,24 +64,26 @@ struct ContainerView: View {
                         EmptyView()
                     }
                 }
-                Section("Configuration") {
-                    let selectedKernel = container.metadata.effectiveKernel
-                    Picker("Kernel", selection: Binding {
-                        selectedKernel
-                    } set: { kernel in
-                        updateKernel(kernel)
-                    }) {
-                        Text(verbatim: "Swipterm").tag(ContainerKernel.swipterm)
-                        Text("Container").tag(ContainerKernel.container)
-                        if let installedKernels, !installedKernels.isEmpty {
-                            Section {
-                                ForEach(installedKernels, id: \.self) { release in
-                                    Text(verbatim: release).tag(ContainerKernel.release(release))
+                if let linux = container.metadata.linux {
+                    Section("Configuration") {
+                        let selectedKernel = linux.effectiveKernel
+                        Picker("Kernel", selection: Binding {
+                            selectedKernel
+                        } set: { kernel in
+                            updateKernel(kernel)
+                        }) {
+                            Text(verbatim: "Swipterm").tag(ContainerKernel.swipterm)
+                            Text("Container").tag(ContainerKernel.container)
+                            if let installedKernels, !installedKernels.isEmpty {
+                                Section {
+                                    ForEach(installedKernels, id: \.self) { release in
+                                        Text(verbatim: release).tag(ContainerKernel.release(release))
+                                    }
                                 }
                             }
                         }
+                        .disabled(installedKernels == nil)
                     }
-                    .disabled(installedKernels == nil)
                 }
                 Section("Actions") {
                     if !isActive {
@@ -155,16 +162,20 @@ struct ContainerView: View {
             }
             .task {
                 let (size, kernels) = await Task.detached(priority: .utility) {
-                    let size = ContainerStore.dataSize(of: container)
-                    let kernels = (try? LinuxRootImage.installedKernels(at: ContainerStore.rootURL(for: container.id))) ?? []
+                    let size = try? ContainerStore.dataSize(of: container)
+                    let kernels: [String]? = container.metadata.platform.hasDisk
+                        ? (try? LinuxRootImage.installedKernels(at: ContainerStore.rootURL(for: container.id))) ?? []
+                        : nil
                     return (size, kernels)
                 }.value
                 dataSize = size
+                guard let kernels, var linux = container.metadata.linux else { return }
                 installedKernels = kernels
-                let kernel = container.metadata.effectiveKernel.resolved(in: kernels)
-                if kernel != container.metadata.effectiveKernel {
+                let kernel = linux.effectiveKernel.resolved(in: kernels)
+                if kernel != linux.effectiveKernel {
+                    linux.kernel = kernel
                     var updated = container
-                    updated.metadata.kernel = kernel
+                    updated.metadata.configuration = .linux(linux)
                     store.update(updated)
                 }
             }
@@ -172,7 +183,7 @@ struct ContainerView: View {
     }
 
     private func updateKernel(_ kernel: ContainerKernel) {
-        guard let installedKernels else { return }
+        guard let installedKernels, var linux = container.metadata.linux else { return }
         guard kernel.isInstalled(in: installedKernels) else {
             failure = Failure(
                 title: "Missing Kernel in Container",
@@ -181,8 +192,9 @@ struct ContainerView: View {
             isPresentingFailure = true
             return
         }
+        linux.kernel = kernel
         var container = container
-        container.metadata.kernel = kernel
+        container.metadata.configuration = .linux(linux)
         store.update(container)
         if container.id == store.activeContainerID, system.state == .running {
             isPromptingRestart = true

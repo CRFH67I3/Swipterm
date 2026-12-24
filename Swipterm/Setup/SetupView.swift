@@ -17,7 +17,7 @@ struct SetupView: View {
     let onCreated: (ContainerCreation) -> Void
 
     @Environment(LinuxDistributionCatalogStore.self) private var catalog
-    @Environment(LinuxSystem.self) private var system
+    @Environment(ContainerSystem.self) private var system
     @Environment(ContainerStore.self) private var store
 
     @State private var showFileImporter = false
@@ -31,7 +31,7 @@ struct SetupView: View {
             Form {
                 Section {
                     LabeledContentCompat("Name") {
-                        TextField("Name", text: $draft.containerName, prompt: Text(verbatim: "linux"))
+                        TextField("Name", text: $draft.containerName, prompt: Text(verbatim: draft.platform.defaultContainerName))
                             .foregroundStyle(.primary)
                             .focused($focusedField, equals: .name)
                             .labelsHidden()
@@ -43,104 +43,54 @@ struct SetupView: View {
                         #endif
                     }
 
-                    Picker("Distribution", selection: clearingFocus($draft.source)) {
-                        ForEach(LinuxDistribution.allCases) { distribution in
-                            Text(verbatim: distribution.displayName)
-                                .tag(SetupDraft.Source.distribution(distribution))
-                        }
-                        Section("Custom") {
-                            Text("Local Archive")
-                                .tag(SetupDraft.Source.localArchive)
-                            Text("Archive URL")
-                                .tag(SetupDraft.Source.archiveURL)
-                            Text("Container Image")
-                                .tag(SetupDraft.Source.image)
+                    if ContainerPlatform.available.count > 1 {
+                        Picker("Platform", selection: clearingFocus($draft.platform)) {
+                            ForEach(ContainerPlatform.available, id: \.self) { platform in
+                                Text(verbatim: platform.displayName)
+                                    .tag(platform)
+                            }
                         }
                     }
 
-                    switch draft.source {
-                    case let .distribution(distribution):
-                        let selectedReleaseID = draft.release(in: catalog)?.id
-                        SetupReleasePicker(
-                            selectedReleaseID: clearingFocus(Binding {
-                                selectedReleaseID
-                            } set: { newValue in
-                                draft.selectedReleaseID = newValue
-                            }),
-                            loadState: catalog.loadState(for: distribution),
-                            releases: catalog.releases(for: distribution),
-                            onRetry: {
-                                catalog.retry(distribution)
-                            }
-                        )
-                    case .localArchive:
-                        Button {
-                            focusedField = nil
-                            importsContainer = false
-                            showFileImporter = true
-                        } label: {
-                            LabeledContentCompat("Archive") {
-                                if let customFileURL = draft.customFileURL {
-                                    Text(customFileURL.lastPathComponent)
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
-                                } else {
-                                    Text("Choose File…")
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                        .foregroundStyle(.primary)
-                    case .archiveURL:
-                        TextField("Archive URL", text: $draft.customRemoteURLText, prompt: Text(verbatim: "https://example.com/rootfs.tar.xz"))
-                            .focused($focusedField, equals: .archiveURL)
-                            .keyboardType(.URL)
-                            .textContentType(.URL)
-                            .disableAutocorrection(true)
-                            .textInputAutocapitalization(.never)
-                    case .image:
-                        TextField("Image", text: $draft.customImageText, prompt: Text(verbatim: "docker.io/library/debian:trixie"))
-                            .focused($focusedField, equals: .image)
-                            .keyboardType(.URL)
-                            .disableAutocorrection(true)
-                            .textInputAutocapitalization(.never)
+                    if draft.platform == .linux {
+                        linuxSourceRows
                     }
                 }
 
                 Section("Configuration") {
-                    if draft.distribution?.kernelSource != KernelSource.none {
-                        Picker("Kernel", selection: clearingFocus($draft.kernel)) {
+                    if draft.platform == .linux, draft.linux.distribution?.kernelSource != KernelSource.none {
+                        Picker("Kernel", selection: clearingFocus($draft.linux.kernel)) {
                             Text(verbatim: "Swipterm").tag(ContainerKernel.swipterm)
                             Text("Container").tag(ContainerKernel.container)
                         }
                     }
-                    if isInitialSetup {
-                        #if DEBUG || SIDELOAD
+                    #if DEBUG || SIDELOAD
+                        if isInitialSetup, draft.platform == .linux {
                             JITRow()
-                        #endif
+                        }
+                    #endif
+                    if isInitialSetup {
                         Button {
                             focusedField = nil
                             showSoftware = true
                         } label: {
-                            LabeledContentCompat("Software") {
-                                softwareSummary
-                            }
+                            softwareLabel
                         }
                         .foregroundStyle(.primary)
                     } else {
                         NavigationLink {
                             softwareView
                         } label: {
-                            LabeledContentCompat("Software") {
-                                softwareSummary
-                            }
+                            softwareLabel
                         }
                     }
                 }
 
                 Section("User") {
-                    Toggle("Don’t Use Separate User", isOn: clearingFocus($draft.usesRootUser))
-                    if !draft.usesRootUser {
+                    if draft.platform == .linux {
+                        Toggle("Don’t Use Separate User", isOn: clearingFocus($draft.linux.usesRootUser))
+                    }
+                    if draft.platform != .linux || !draft.linux.usesRootUser {
                         LabeledContentCompat("Username") {
                             TextField("Username", text: $draft.username, prompt: Text(verbatim: Self.fallbackUsername))
                                 .foregroundStyle(.primary)
@@ -220,7 +170,7 @@ struct SetupView: View {
                         try create(.importArchive(url))
                         return
                     }
-                    draft.customFileURL = url
+                    draft.linux.customFileURL = url
                     applyAutoContainerName(Self.suggestedContainerName(fromArchive: url.lastPathComponent))
                 } catch {
                     errorMessage = error.localizedDescription
@@ -240,54 +190,109 @@ struct SetupView: View {
                 await catalog.loadIfNeeded()
                 syncSelectedRelease()
             }
-            .onChangeCompat(of: draft.source) { newSource in
-                switch newSource {
-                case let .distribution(distribution):
-                    applyAutoContainerName(distribution.defaultContainerName)
-                    if distribution.kernelSource == .none {
-                        draft.kernel = .swipterm
-                    }
-                    syncSelectedRelease()
-                case .localArchive:
-                    if let customFileURL = draft.customFileURL {
-                        applyAutoContainerName(Self.suggestedContainerName(fromArchive: customFileURL.lastPathComponent))
-                    }
-                case .archiveURL:
-                    if let url = draft.remoteArchiveURL {
-                        applyAutoContainerName(Self.suggestedContainerName(fromArchive: url.lastPathComponent))
-                    }
-                case .image:
-                    if let imageReference = draft.imageReference {
-                        applyAutoContainerName(Self.suggestedContainerName(fromImage: imageReference))
-                    }
+            .onChangeCompat(of: draft.platform) { platform in
+                switch platform {
+                case .linux:
+                    applySource(draft.linux.source)
+                case .macOS:
+                    applyAutoContainerName(platform.defaultContainerName)
                 }
             }
-            .onChangeCompat(of: draft.customRemoteURLText) {
-                if let url = draft.remoteArchiveURL {
+            .onChangeCompat(of: draft.linux.source) { newSource in
+                applySource(newSource)
+            }
+            .onChangeCompat(of: draft.linux.customRemoteURLText) {
+                if let url = draft.linux.remoteArchiveURL {
                     applyAutoContainerName(Self.suggestedContainerName(fromArchive: url.lastPathComponent))
                 }
             }
-            .onChangeCompat(of: draft.customImageText) {
-                if let imageReference = draft.imageReference {
+            .onChangeCompat(of: draft.linux.customImageText) {
+                if let imageReference = draft.linux.imageReference {
                     applyAutoContainerName(Self.suggestedContainerName(fromImage: imageReference))
                 }
             }
-            .onChangeCompat(of: draft.distribution.map(catalog.releases(for:))) {
+            .onChangeCompat(of: draft.linux.distribution.map(catalog.releases(for:))) {
                 syncSelectedRelease()
             }
-            .onChangeCompat(of: draft.release(in: catalog)) { release in
-                guard let distribution = draft.distribution else { return }
-                if !distribution.shells(for: release).contains(draft.software.shell!) {
-                    draft.software.shell = .bash
+            .onChangeCompat(of: draft.linux.release(in: catalog)) { release in
+                guard let distribution = draft.linux.distribution else { return }
+                if !distribution.shells(for: release).contains(draft.linux.software.shell!) {
+                    draft.linux.software.shell = .bash
                 }
-                draft.software.developerTools.formIntersection(distribution.developerTools)
-                draft.software.agents.formIntersection(distribution.agents)
+                draft.linux.software.developerTools.formIntersection(distribution.developerTools)
+                draft.linux.software.agents.formIntersection(distribution.agents)
             }
         }
     }
 
     private var isInitialSetup: Bool {
         store.containers.isEmpty
+    }
+
+    @ViewBuilder
+    private var linuxSourceRows: some View {
+        Picker("Distribution", selection: clearingFocus($draft.linux.source)) {
+            ForEach(LinuxDistribution.allCases) { distribution in
+                Text(verbatim: distribution.displayName)
+                    .tag(SetupDraft.Linux.Source.distribution(distribution))
+            }
+            Section("Custom") {
+                Text("Local Archive")
+                    .tag(SetupDraft.Linux.Source.localArchive)
+                Text("Archive URL")
+                    .tag(SetupDraft.Linux.Source.archiveURL)
+                Text("Container Image")
+                    .tag(SetupDraft.Linux.Source.image)
+            }
+        }
+
+        switch draft.linux.source {
+        case let .distribution(distribution):
+            let selectedReleaseID = draft.linux.release(in: catalog)?.id
+            SetupReleasePicker(
+                selectedReleaseID: clearingFocus(Binding {
+                    selectedReleaseID
+                } set: { newValue in
+                    draft.linux.selectedReleaseID = newValue
+                }),
+                loadState: catalog.loadState(for: distribution),
+                releases: catalog.releases(for: distribution),
+                onRetry: {
+                    catalog.retry(distribution)
+                }
+            )
+        case .localArchive:
+            Button {
+                focusedField = nil
+                importsContainer = false
+                showFileImporter = true
+            } label: {
+                LabeledContentCompat("Archive") {
+                    if let customFileURL = draft.linux.customFileURL {
+                        Text(customFileURL.lastPathComponent)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                    } else {
+                        Text("Choose File…")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .foregroundStyle(.primary)
+        case .archiveURL:
+            TextField("Archive URL", text: $draft.linux.customRemoteURLText, prompt: Text(verbatim: "https://example.com/rootfs.tar.xz"))
+                .focused($focusedField, equals: .archiveURL)
+                .keyboardType(.URL)
+                .textContentType(.URL)
+                .disableAutocorrection(true)
+                .textInputAutocapitalization(.never)
+        case .image:
+            TextField("Image", text: $draft.linux.customImageText, prompt: Text(verbatim: "docker.io/library/debian:trixie"))
+                .focused($focusedField, equals: .image)
+                .keyboardType(.URL)
+                .disableAutocorrection(true)
+                .textInputAutocapitalization(.never)
+        }
     }
 
     private var createButton: some View {
@@ -318,31 +323,52 @@ struct SetupView: View {
     }
 
     private var softwareView: SetupSoftwareView {
-        SetupSoftwareView(
-            software: $draft.software,
-            ssh: $draft.ssh,
-            shells: draft.distribution?.shells(for: draft.release(in: catalog)) ?? [],
-            developerTools: draft.distribution?.developerTools ?? DeveloperTool.allCases,
-            agents: draft.distribution?.agents ?? CodingAgent.allCases
-        )
+        switch draft.platform {
+        case .linux:
+            SetupSoftwareView(
+                platform: .linux,
+                software: $draft.linux.software,
+                ssh: $draft.linux.ssh,
+                shells: draft.linux.distribution?.shells(for: draft.linux.release(in: catalog)) ?? [],
+                developerTools: draft.linux.distribution?.developerTools ?? DeveloperTool.allCases,
+                agents: draft.linux.distribution?.agents ?? CodingAgent.allCases
+            )
+        case .macOS:
+            SetupSoftwareView(
+                platform: .macOS,
+                software: $draft.macOSSoftware,
+                ssh: nil,
+                shells: MacOSSoftware.shells,
+                developerTools: MacOSSoftware.developerTools,
+                agents: MacOSSoftware.agents
+            )
+        }
     }
 
-    private var softwareSummary: Text {
-        let shell = draft.software.shell!.displayName
-        let count = draft.software.developerTools.count + draft.software.agents.count + (draft.ssh.isEnabled ? 1 : 0)
-        return count == 0 ? Text(shell) : Text("\(shell) + \(count)")
+    private var softwareLabel: some View {
+        let (software, ssh) = switch draft.platform {
+        case .linux: (draft.linux.software, draft.linux.ssh.isEnabled)
+        case .macOS: (draft.macOSSoftware, false)
+        }
+        let shell = software.shell!.displayName
+        let count = software.developerTools.count + software.agents.count + (ssh ? 1 : 0)
+        return LabeledContentCompat("Software") {
+            count == 0 ? Text(shell) : Text("\(shell) + \(count)")
+        }
     }
 
     private var canInstall: Bool {
-        switch draft.source {
+        guard draft.platform == .linux else { return true }
+        let linux = draft.linux
+        return switch linux.source {
         case .distribution:
-            return draft.release(in: catalog) != nil
+            linux.release(in: catalog) != nil
         case .localArchive:
-            return draft.customFileURL != nil
+            linux.customFileURL != nil
         case .archiveURL:
-            return draft.remoteArchiveURL != nil
+            linux.remoteArchiveURL != nil
         case .image:
-            return draft.imageReference != nil
+            linux.imageReference != nil
         }
     }
 
@@ -363,21 +389,44 @@ struct SetupView: View {
         }
     }
 
+    private func applySource(_ source: SetupDraft.Linux.Source) {
+        switch source {
+        case let .distribution(distribution):
+            applyAutoContainerName(distribution.defaultContainerName)
+            if distribution.kernelSource == .none {
+                draft.linux.kernel = .swipterm
+            }
+            syncSelectedRelease()
+        case .localArchive:
+            if let customFileURL = draft.linux.customFileURL {
+                applyAutoContainerName(Self.suggestedContainerName(fromArchive: customFileURL.lastPathComponent))
+            }
+        case .archiveURL:
+            if let url = draft.linux.remoteArchiveURL {
+                applyAutoContainerName(Self.suggestedContainerName(fromArchive: url.lastPathComponent))
+            }
+        case .image:
+            if let imageReference = draft.linux.imageReference {
+                applyAutoContainerName(Self.suggestedContainerName(fromImage: imageReference))
+            }
+        }
+    }
+
     private func syncSelectedRelease() {
-        guard let distribution = draft.distribution else { return }
-        if let selectedReleaseID = draft.selectedReleaseID,
+        guard let distribution = draft.linux.distribution else { return }
+        if let selectedReleaseID = draft.linux.selectedReleaseID,
            catalog.releases(for: distribution).contains(where: { $0.id == selectedReleaseID })
         {
             return
         }
-        draft.selectedReleaseID = catalog.defaultRelease(for: distribution)?.id
+        draft.linux.selectedReleaseID = catalog.defaultRelease(for: distribution)?.id
     }
 
     private func startInstall() {
         focusedField = nil
         do {
             try create(.create(draft.creation(
-                release: draft.release(in: catalog),
+                release: draft.linux.release(in: catalog),
                 defaultSSHPort: SSHServer.defaultPort(network: system.network),
                 defaultUsername: Self.fallbackUsername
             )))
@@ -402,11 +451,11 @@ struct SetupView: View {
                 break
             }
         }
-        return LinuxContainer.sanitizedName(name)
+        return Container.sanitizedName(name, platform: .linux)
     }
 
     private static func suggestedContainerName(fromImage reference: OCIReference) -> String {
-        LinuxContainer.sanitizedName(String(reference.repository.split(separator: "/").last!))
+        Container.sanitizedName(String(reference.repository.split(separator: "/").last!), platform: .linux)
     }
 }
 

@@ -1,5 +1,4 @@
 import Foundation
-import SwiptermKit
 
 nonisolated enum ShellCompletion {
     static let bashScript = #"""
@@ -28,32 +27,45 @@ nonisolated enum ShellCompletion {
     fi
     """# + "\n"
 
-    static let zshScript = #"""
-    #compdef swipterm
+    private static let macOSBashHook =
+        "[ -r /usr/local/share/bash-completion/completions/swipterm ] && . /usr/local/share/bash-completion/completions/swipterm"
 
-    _swipterm() {
-        local -a completions
-        local line val desc
-        for line in "${(@f)$(swipterm __complete --descriptions -- "${(@)words[2,CURRENT]}" 2>/dev/null)}"; do
-            [[ -n "$line" ]] || continue
-            val="${line%%$'\t'*}"
-            desc="${line#*$'\t'}"
-            val="${val//:/\\:}"
-            if [[ "$line" == *$'\t'* && -n "$desc" ]]; then
-                completions+=("${val}:${desc}")
-            else
-                completions+=("$val")
+    static func zshScript(for platform: ContainerPlatform) -> String {
+        let completeArchive = platform == .macOS ? #"""
+            if [[ "$words[2]" == xcode && "$words[3]" == install ]] &&
+               { [[ $CURRENT == 4 && "$PREFIX" != -* ]] || [[ $CURRENT == 5 && "$words[4]" == -- ]] }; then
+                _files -g '*.[xX][iI][pP]'
+                return
             fi
-        done
-        _describe 'swipterm' completions
-    }
+        """# : ""
+        return #"""
+        #compdef swipterm
 
-    if [[ "$funcstack[1]" == "_swipterm" ]]; then
-        _swipterm "$@"
-    else
-        compdef _swipterm swipterm
-    fi
-    """# + "\n"
+        _swipterm() {
+        \#(completeArchive)
+            local -a completions
+            local line val desc
+            for line in "${(@f)$(swipterm __complete --descriptions -- "${(@)words[2,CURRENT]}" 2>/dev/null)}"; do
+                [[ -n "$line" ]] || continue
+                val="${line%%$'\t'*}"
+                desc="${line#*$'\t'}"
+                val="${val//:/\\:}"
+                if [[ "$line" == *$'\t'* && -n "$desc" ]]; then
+                    completions+=("${val}:${desc}")
+                else
+                    completions+=("$val")
+                fi
+            done
+            _describe 'swipterm' completions
+        }
+
+        if [[ "$funcstack[1]" == "_swipterm" ]]; then
+            _swipterm "$@"
+        else
+            compdef _swipterm swipterm
+        fi
+        """# + "\n"
+    }
 
     private static let zshLoginHook = "[[ -o interactive ]] && (( ! $+functions[compdef] )) && autoload -Uz compinit && compinit -C"
 
@@ -86,44 +98,45 @@ nonisolated enum ShellCompletion {
     ]
     """# + "\n"
 
-    static func install(on fileSystem: LinuxFileSystem) async throws {
-        let files: [(directory: String, path: String, contents: String)] = [
-            ("/usr/share/bash-completion/completions", "/usr/share/bash-completion/completions/swipterm", bashScript),
-            ("/etc/profile.d", "/etc/profile.d/zz-swipterm-completion.sh", bashProfileHook),
-            ("/usr/local/share/zsh/site-functions", "/usr/local/share/zsh/site-functions/_swipterm", zshScript),
-            ("/etc/fish/completions", "/etc/fish/completions/swipterm.fish", fishScript),
-            ("/usr/share/nushell/vendor/autoload", "/usr/share/nushell/vendor/autoload/swipterm.nu", nushellScript),
-        ]
+    static func install(on fileSystem: any GuestFileSystem, platform: ContainerPlatform) async throws {
+        let zshFile = (
+            "/usr/local/share/zsh/site-functions",
+            "/usr/local/share/zsh/site-functions/_swipterm",
+            zshScript(for: platform)
+        )
+        let files: [(directory: String, path: String, contents: String)] = switch platform {
+        case .linux:
+            [
+                ("/usr/share/bash-completion/completions", "/usr/share/bash-completion/completions/swipterm", bashScript),
+                ("/etc/profile.d", "/etc/profile.d/zz-swipterm-completion.sh", bashProfileHook),
+                zshFile,
+                ("/etc/fish/completions", "/etc/fish/completions/swipterm.fish", fishScript),
+                ("/usr/share/nushell/vendor/autoload", "/usr/share/nushell/vendor/autoload/swipterm.nu", nushellScript),
+            ]
+        case .macOS:
+            [
+                ("/usr/local/share/bash-completion/completions", "/usr/local/share/bash-completion/completions/swipterm", bashScript),
+                zshFile,
+                ("\(MacOSSoftware.homebrewPrefix)/share/fish/vendor_completions.d", "\(MacOSSoftware.homebrewPrefix)/share/fish/vendor_completions.d/swipterm.fish", fishScript),
+                ("/Library/Application Support/nushell/vendor/autoload", "/Library/Application Support/nushell/vendor/autoload/swipterm.nu", nushellScript),
+            ]
+        }
         for file in files {
             try await fileSystem.createDirectory(file.directory, withIntermediateDirectories: true)
             // ALT's /etc/profile only sources executable files from /etc/profile.d.
             try await fileSystem.writeFile(file.path, contents: Data(file.contents.utf8), permissions: file.directory == "/etc/profile.d" ? 0o755 : 0o644)
         }
-        func fileType(at path: String) async throws -> LinuxFileType? {
-            do {
-                return try await fileSystem.stat(path)
-            } catch let error as LinuxError where error == .ENOENT {
-                return nil
-            }
+        if platform == .macOS {
+            try await fileSystem.appendLineIfMissing(macOSBashHook, to: "/etc/bashrc")
         }
         let zloginPath: String
-        if try await fileType(at: "/etc/zsh") == .directory {
+        if try await fileSystem.fileType(at: "/etc/zsh") == .directory {
             zloginPath = "/etc/zsh/zlogin"
-        } else if try await [fileType(at: "/bin/zsh"), fileType(at: "/usr/bin/zsh")].contains(where: { $0 != nil }) {
+        } else if try await [fileSystem.fileType(at: "/bin/zsh"), fileSystem.fileType(at: "/usr/bin/zsh")].contains(where: { $0 != nil }) {
             zloginPath = "/etc/zlogin"
         } else {
             return
         }
-        let existing: String
-        do {
-            existing = try await String(decoding: fileSystem.contents(of: zloginPath), as: UTF8.self)
-        } catch let error as LinuxError where error == .ENOENT {
-            existing = ""
-        }
-        if !existing.contains(zshLoginHook) {
-            let separator = existing.isEmpty || existing.hasSuffix("\n") ? "" : "\n"
-            let updated = existing + separator + zshLoginHook + "\n"
-            try await fileSystem.writeFile(zloginPath, contents: Data(updated.utf8))
-        }
+        try await fileSystem.appendLineIfMissing(zshLoginHook, to: zloginPath)
     }
 }

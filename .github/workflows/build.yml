@@ -203,7 +203,10 @@ jobs:
         env:
           XCODEBUILD_FLAGS: -clonedSourcePackagesDirPath ${{ runner.temp }}/SourcePackages MARKETING_VERSION=${{ needs.calculate_version.outputs.version }} CURRENT_PROJECT_VERSION=${{ needs.calculate_version.outputs.build_number }} COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH=${{ runner.temp }}/CompilationCache COMPILATION_CACHE_LIMIT_SIZE=2G
       - name: Package dSYMs
-        run: ditto -c -k --keepParent build/Swipterm-Sideload.xcarchive/dSYMs build/Swipterm-iOS.dSYMs.zip
+        run: |-
+          ditto build/Swipterm-Sideload.xcarchive/dSYMs build/dSYMs/Sideload
+          ditto build/Swipterm-Jailbreak.xcarchive/dSYMs build/dSYMs/Jailbreak
+          ditto -c -k --keepParent build/dSYMs build/Swipterm-iOS.dSYMs.zip
       - name: Upload build
         uses: actions/upload-artifact@v4
         with:

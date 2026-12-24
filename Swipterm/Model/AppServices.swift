@@ -10,7 +10,8 @@ final class AppServices {
     let powerUsage: PowerUsageStore
     let portForwarding: PortForwardingStore
     let hostMounts: HostMountStore
-    let system: LinuxSystem
+    let system: ContainerSystem
+    let host: AppHostIntegration
     private(set) var sessionManager: TerminalSessionManager!
     #if DEBUG || SIDELOAD
         let jit: SwiptJIT
@@ -30,7 +31,6 @@ final class AppServices {
             jit = SwiptJIT(store: preferences)
         #endif
         let clipboard = HostClipboard()
-        let host: AppHostIntegration
         #if DEBUG || SIDELOAD
             host = AppHostIntegration(
                 store: containers,
@@ -44,7 +44,6 @@ final class AppServices {
                 catalog: catalog,
                 powerUsage: powerUsage
             )
-            system = LinuxSystem(store: containers, location: location, powerUsage: powerUsage, portForwarding: portForwarding, usb: USBStore(database: database, preferences: preferences), host: host)
         #else
             host = AppHostIntegration(
                 store: containers,
@@ -57,10 +56,26 @@ final class AppServices {
                 catalog: catalog,
                 powerUsage: powerUsage
             )
-            system = LinuxSystem(store: containers, location: location, powerUsage: powerUsage, portForwarding: portForwarding, usb: USBStore(database: database, preferences: preferences), host: host)
         #endif
+        system = ContainerSystem(store: containers, location: location, powerUsage: powerUsage, portForwarding: portForwarding, usb: USBStore(database: database, preferences: preferences), host: host)
         let sessionManager = TerminalSessionManager(services: self)
         self.sessionManager = sessionManager
         host.sessionManager = sessionManager
     }
+
+    #if !SWIPTERM_STORE_SCREENSHOTS || !targetEnvironment(simulator)
+        private lazy var bootstrapping = Task { @MainActor in
+            async let jobs = containers.load()
+            #if DEBUG || SIDELOAD
+                jit.refresh()
+            #endif
+            await fonts.bootstrap()
+            system.bootstrap(jobs: await jobs)
+            await system.waitWhile { system.state == .checking }
+        }
+
+        func bootstrap() async {
+            await bootstrapping.value
+        }
+    #endif
 }

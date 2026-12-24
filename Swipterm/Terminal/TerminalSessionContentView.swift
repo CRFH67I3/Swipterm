@@ -94,7 +94,7 @@ struct TerminalSessionContentView: View {
             return "Enabling JIT…"
         }
         if session.services.system.state == .booting {
-            return "Starting Linux…"
+            return session.services.containers.activeContainer?.metadata.platform == .macOS ? "Starting macOS…" : "Starting Linux…"
         }
         if session.services.system.state == .shuttingDown {
             return "Shutting Down…"

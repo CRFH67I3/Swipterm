@@ -16,7 +16,18 @@ enum SwiptermMain {
 }
 
 struct SwiptermApp: App {
-    @State private var services = AppServices()
+    @State private var services: AppServices
+    #if JAILBREAK
+        private let commandLine: CommandLineServer
+    #endif
+
+    init() {
+        let services = AppServices()
+        _services = State(initialValue: services)
+        #if JAILBREAK
+            commandLine = CommandLineServer(services: services)
+        #endif
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -53,6 +64,7 @@ private struct ContentView: View {
 
     var body: some View {
         WithPerceptionTracking {
+            @Perception.Bindable var location = services.location
             let system = services.system
             let sessionManager = services.sessionManager!
             let containers = services.containers
@@ -84,6 +96,12 @@ private struct ContentView: View {
             .modifier(KeepScreenAwakeModifier(
                 isRequired: system.state == .shuttingDown || containers.creations.contains { $0.state == .running } || !containers.exportProgress.isEmpty
             ))
+            .alert("No Location Access", isPresented: $location.isPresentingDeniedAlert) {
+                Button("Open Settings") {
+                    UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!)
+                }
+                Button("OK", role: .cancel) {}
+            }
             .modifier(OpenURLPromptModifier())
             .modifier(BootFailurePromptModifier())
             .onChangeCompat(of: system.state) { state in
@@ -101,11 +119,7 @@ private struct ContentView: View {
                 system.onWillShutdown = {
                     sessionManager.closeAll()
                 }
-                #if DEBUG || SIDELOAD
-                    services.jit.refresh()
-                #endif
-                await services.fonts.bootstrap()
-                system.bootstrap()
+                await services.bootstrap()
             }
             #endif
             #if (DEBUG || SIDELOAD) && (!SWIPTERM_STORE_SCREENSHOTS || !targetEnvironment(simulator))

@@ -130,7 +130,6 @@ final nonisolated class HostClipboard: LinuxClipboard, @unchecked Sendable {
     }
 
     func write(_ items: [LinuxClipboardItem]) {
-        let pasteboard = UIPasteboard.general
         var representation: [String: Any] = [:]
         for item in items {
             if Self.plainTextMIMEs.contains(item.mime) || item.mime.hasPrefix("text/plain") {
@@ -155,15 +154,23 @@ final nonisolated class HostClipboard: LinuxClipboard, @unchecked Sendable {
         if representation.isEmpty, !items.isEmpty {
             return
         }
+        _ = replaceItems(representation.isEmpty ? [] : [representation])
+    }
+
+    func replaceItems(_ items: [[String: Any]]) -> Int? {
+        let pasteboard = UIPasteboard.general
+        let previousCount = pasteboard.changeCount
         lock.withLock {
             isWritingFromGuest = true
         }
-        pasteboard.items = representation.isEmpty ? [] : [representation]
+        pasteboard.items = items
         let updatedCount = pasteboard.changeCount
         lock.withLock {
             isWritingFromGuest = false
             lastObservedChangeCount = updatedCount
         }
+        guard updatedCount != previousCount, pasteboard.numberOfItems == items.count else { return nil }
+        return updatedCount
     }
 
     func writePlainTextFromDevice(_ text: String) {

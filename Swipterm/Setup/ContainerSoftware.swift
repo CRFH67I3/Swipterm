@@ -63,13 +63,13 @@ nonisolated enum DeveloperTool: String, Codable, CaseIterable, Sendable {
     case python
     case rust
 
-    var displayName: String {
+    func displayName(for platform: ContainerPlatform) -> String {
         switch self {
         case .buildEssentials: String(localized: "Build Essentials")
-        case .docker: String(localized: "Docker")
+        case .docker: platform == .linux ? String(localized: "Docker") : "Docker CLI"
         case .git: String(localized: "Git")
         case .gnupg: String(localized: "GnuPG")
-        case .node: String(localized: "Node.js")
+        case .node: platform == .linux ? String(localized: "Node.js") : "Node.js + npm"
         case .npm: String(localized: "npm")
         case .pnpm: String(localized: "pnpm")
         case .bun: String(localized: "Bun")
@@ -108,13 +108,13 @@ nonisolated struct ContainerSoftware: Codable, Equatable, Sendable {
     var developerTools: Set<DeveloperTool> = []
     var agents: Set<CodingAgent> = []
 
-    mutating func setDeveloperTool(_ tool: DeveloperTool, isEnabled: Bool) {
+    mutating func setDeveloperTool(_ tool: DeveloperTool, isEnabled: Bool, platform: ContainerPlatform = .linux) {
         if isEnabled {
             developerTools.insert(tool)
             switch tool {
             case .npm:
                 developerTools.insert(.node)
-            case .rust:
+            case .rust where platform == .linux:
                 developerTools.insert(.buildEssentials)
             default:
                 break
@@ -139,6 +139,13 @@ nonisolated struct ContainerSoftware: Codable, Equatable, Sendable {
             agents.remove(agent)
         }
     }
+}
+
+nonisolated enum MacOSSoftware {
+    static let homebrewPrefix = "/opt/homebrew"
+    static let shells: [LoginShell] = [.zsh, .bash, .fish, .nushell]
+    static let developerTools = DeveloperTool.allCases.filter { ![.buildEssentials, .npm].contains($0) }
+    static let agents = CodingAgent.allCases
 }
 
 nonisolated extension LinuxDistribution {

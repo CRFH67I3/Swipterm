@@ -69,9 +69,15 @@ final class AppHostIntegration: HostIntegration {
         hostClipboard
     }
 
-    func prepareBoot(of system: LinuxSystem) -> HostBoot {
+    var activeMounts: [HostMount] {
+        hostMounts.activeMounts
+    }
+
+    func commands(for platform: ContainerPlatform, caller: HostCommands.Caller, system: ContainerSystem) -> HostCommands {
         #if DEBUG || SIDELOAD
-            let commands = HostCommands(
+            HostCommands(
+                platform: platform,
+                caller: caller,
                 system: system,
                 store: store,
                 settings: settings,
@@ -84,7 +90,9 @@ final class AppHostIntegration: HostIntegration {
                 catalog: catalog
             )
         #else
-            let commands = HostCommands(
+            HostCommands(
+                platform: platform,
+                caller: caller,
                 system: system,
                 store: store,
                 settings: settings,
@@ -96,33 +104,23 @@ final class AppHostIntegration: HostIntegration {
                 catalog: catalog
             )
         #endif
+    }
+
+    func prepareBoot(of system: ContainerSystem) -> HostBoot {
         let savedMounts = hostMounts.savedMounts
         let bootMounts = HostMountStore.BootState()
         let clipboard = hostClipboard
+        let location = location
         let pasteStaging = pasteStaging
         let hostMounts = hostMounts
         return HostBoot(
             prepare: { runtime in
                 try HostPasteStaging.prepareHostDirectory()
-                var mountedVirtioFS = false
-                do {
-                    try await runtime.mount(HostPasteStaging.hostDirectory, at: HostPasteStaging.guestDirectory, readOnly: true)
-                    mountedVirtioFS = true
-                } catch let error as LinuxError where error == .ENODEV {
-                    try await runtime.fileSystem.createDirectory(
-                        HostPasteStaging.guestDirectory,
-                        permissions: 0o755,
-                        withIntermediateDirectories: true
-                    )
-                }
-                pasteStaging.attach(to: runtime, usesVirtioFS: mountedVirtioFS)
-                do {
-                    try await runtime.registerDevice(at: "/dev/clipboard", handler: ClipboardDevice(clipboard: clipboard))
-                } catch let error as LinuxError where error == .ENODEV {}
-                clipboard.attach(to: runtime)
+                try await runtime.connect(clipboard: clipboard, pasteStaging: pasteStaging, location: location)
                 if !savedMounts.isEmpty {
                     await bootMounts.mount(savedMounts, on: runtime)
                 }
+                let commands = await self.commands(for: runtime.platform, caller: .guest, system: system)
                 try await commands.register(on: runtime)
             },
             attach: { runtime in
@@ -131,10 +129,12 @@ final class AppHostIntegration: HostIntegration {
         )
     }
 
-    func runtimeDidStop(_ runtime: LinuxRuntime) {
+    func runtimeDidStop(_ runtime: any ContainerRuntime) {
         hostMounts.runtimeDidStop()
-        hostClipboard.detach(from: runtime)
-        pasteStaging.detach(from: runtime)
+        if let linux = runtime.linux {
+            hostClipboard.detach(from: linux)
+            pasteStaging.detach(from: linux)
+        }
     }
 
     func activeContainerDidChange() {

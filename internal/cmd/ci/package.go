@@ -15,7 +15,6 @@ import (
 	"io"
 	"io/fs"
 	"log"
-	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -28,10 +27,10 @@ import (
 )
 
 const (
-	archiveProducts   = "build/Swipterm-Sideload.xcarchive/Products"
-	archiveAppPath    = archiveProducts + "/Applications/Swipterm.app"
-	usbHelperPath     = archiveProducts + "/usr/libexec/usb-helper"
+	debugPath         = "build/Debug"
 	packageMaintainer = "nekohasekai <i@sekai.icu>"
+	usbHelper         = "usb-helper"
+	commandLineTool   = "swipterm-cli"
 	arMagic           = "!<arch>\n"
 	arHeaderSize      = 60
 )
@@ -55,82 +54,161 @@ var debTargets = []debTarget{
 	},
 }
 
-func packageArtifacts() {
-	plistBytes, err := os.ReadFile(filepath.Join(archiveAppPath, "Info.plist"))
-	if err != nil {
-		log.Fatal(err)
-	}
-	var info map[string]any
-	if _, err := plist.Unmarshal(plistBytes, &info); err != nil {
-		log.Fatal(err)
-	}
-	shortVersion := info["CFBundleShortVersionString"].(string)
-	buildVersion := info["CFBundleVersion"].(string)
-	debVersion := shortVersion + "~nightly." + buildVersion
+type buildProducts struct {
+	app   string
+	tools []string
+}
 
-	if err := os.MkdirAll("build", 0o755); err != nil {
-		log.Fatal(err)
-	}
-	stagingDir, err := os.MkdirTemp("", "swipterm-package-*")
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer os.RemoveAll(stagingDir)
+var (
+	sideloadProducts  = archivedProducts("build/Swipterm-Sideload.xcarchive", usbHelper)
+	jailbreakProducts = archivedProducts("build/Swipterm-Jailbreak.xcarchive", usbHelper, commandLineTool)
+)
 
-	sideloadApp := filepath.Join(stagingDir, "sideload", "Swipterm.app")
-	if err := copyAppBundle(archiveAppPath, sideloadApp); err != nil {
-		log.Fatal(err)
+func archivedProducts(archivePath string, tools ...string) buildProducts {
+	products := buildProducts{app: filepath.Join(archivePath, "Products/Applications/Swipterm.app")}
+	for _, tool := range tools {
+		products.tools = append(products.tools, filepath.Join(archivePath, "Products/usr/libexec", tool))
 	}
-	if err := codesignAppBundle(sideloadApp, entitlementsPath); err != nil {
-		log.Fatal(err)
-	}
-	if err := writeAppZip(sideloadApp, ipaPath); err != nil {
-		log.Fatal(err)
-	}
+	return products
+}
 
-	jailbreakApp := filepath.Join(stagingDir, "jailbreak", "Swipterm.app")
-	if err := copyAppBundle(archiveAppPath, jailbreakApp); err != nil {
-		log.Fatal(err)
+func packageDebug(format, productsDir string) error {
+	products := buildProducts{
+		app:   filepath.Join(productsDir, "Swipterm.app"),
+		tools: []string{filepath.Join(productsDir, usbHelper), filepath.Join(productsDir, commandLineTool)},
 	}
-	helper, err := os.ReadFile(usbHelperPath)
-	if err != nil {
-		log.Fatal(err)
+	if err := os.MkdirAll(debugPath, 0o755); err != nil {
+		return err
 	}
-	jailbreakHelper := filepath.Join(jailbreakApp, "usb-helper")
-	if err := os.WriteFile(jailbreakHelper, helper, 0o755); err != nil {
-		log.Fatal(err)
+	switch format {
+	case "ipa":
+		stagingDir, err := os.MkdirTemp("", "swipterm-package-*")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(stagingDir)
+		return products.writeIPA(stagingDir, filepath.Join(debugPath, "Swipterm.ipa"))
+	case "app":
+		if err := os.RemoveAll(filepath.Join(debugPath, "Swipterm.app")); err != nil {
+			return err
+		}
+		appDir, _, err := products.stageJailbreakApp(debugPath)
+		if err != nil {
+			return err
+		}
+		return codesignAppBundle(appDir, jailbreakEntitlements)
+	default:
+		return errors.New("unknown debug package format: " + format)
 	}
-	if err := codesign("--force", "--sign", "-", "--timestamp=none", "--entitlements", jailbreakEntitlements, jailbreakHelper); err != nil {
-		log.Fatal(err)
-	}
-	if err := codesignAppBundle(jailbreakApp, jailbreakEntitlements); err != nil {
-		log.Fatal(err)
-	}
+}
 
-	repository := githubRepository()
-	for _, target := range debTargets {
-		if err := writeDeb(jailbreakApp, info, debVersion, repository, target, filepath.Join("build", target.assetName)); err != nil {
+func packageArtifacts(formats []string) {
+	packagers := map[string]func(stagingDir string) error{
+		"ipa":  packageIPA,
+		"tipa": packageTIPA,
+		"deb":  packageDebs,
+	}
+	if len(formats) == 0 {
+		formats = []string{"ipa", "tipa", "deb"}
+	}
+	for _, format := range formats {
+		packager, supported := packagers[format]
+		if !supported {
+			log.Fatal("unknown package format: ", format)
+		}
+		stagingDir, err := os.MkdirTemp("", "swipterm-package-*")
+		if err != nil {
+			log.Fatal(err)
+		}
+		err = packager(stagingDir)
+		os.RemoveAll(stagingDir)
+		if err != nil {
 			log.Fatal(err)
 		}
 	}
+}
 
+func packageIPA(stagingDir string) error {
+	return sideloadProducts.writeIPA(stagingDir, ipaPath)
+}
+
+func (p buildProducts) writeIPA(stagingDir, outputPath string) error {
+	appDir := filepath.Join(stagingDir, "Swipterm.app")
+	if err := copyAppBundle(p.app, appDir); err != nil {
+		return err
+	}
+	if err := codesignAppBundle(appDir, entitlementsPath); err != nil {
+		return err
+	}
+	return writeAppZip(appDir, outputPath)
+}
+
+func packageTIPA(stagingDir string) error {
+	appDir, info, err := sideloadProducts.stageJailbreakApp(stagingDir)
+	if err != nil {
+		return err
+	}
 	// TrollApps compares only CFBundleShortVersionString against version and ignores CFBundleVersion
 	// (TrollApps RepoManager.swift:349-360, Apps.swift:47-50).
-	tipaInfo := maps.Clone(info)
-	tipaInfo["CFBundleShortVersionString"] = shortVersion + "." + buildVersion
-	tipaPlist, err := plist.Marshal(tipaInfo, plist.BinaryFormat)
+	info["CFBundleShortVersionString"] = info["CFBundleShortVersionString"].(string) + "." + info["CFBundleVersion"].(string)
+	plistBytes, err := plist.Marshal(info, plist.BinaryFormat)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
-	if err := os.WriteFile(filepath.Join(jailbreakApp, "Info.plist"), tipaPlist, 0o644); err != nil {
-		log.Fatal(err)
+	if err := os.WriteFile(filepath.Join(appDir, "Info.plist"), plistBytes, 0o644); err != nil {
+		return err
 	}
-	if err := codesign("--force", "--sign", "-", "--timestamp=none", "--entitlements", jailbreakEntitlements, jailbreakApp); err != nil {
-		log.Fatal(err)
+	if err := codesignAppBundle(appDir, jailbreakEntitlements); err != nil {
+		return err
 	}
-	if err := writeAppZip(jailbreakApp, tipaPath); err != nil {
-		log.Fatal(err)
+	return writeAppZip(appDir, tipaPath)
+}
+
+func packageDebs(stagingDir string) error {
+	appDir, info, err := jailbreakProducts.stageJailbreakApp(stagingDir)
+	if err != nil {
+		return err
 	}
+	if err := codesignAppBundle(appDir, jailbreakEntitlements); err != nil {
+		return err
+	}
+
+	version := info["CFBundleShortVersionString"].(string) + "~nightly." + info["CFBundleVersion"].(string)
+	repository := githubRepository()
+	for _, target := range debTargets {
+		if err := writeDeb(appDir, info, version, repository, target, filepath.Join("build", target.assetName)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p buildProducts) stageJailbreakApp(stagingDir string) (appDir string, info map[string]any, err error) {
+	appDir = filepath.Join(stagingDir, "Swipterm.app")
+	if err := copyAppBundle(p.app, appDir); err != nil {
+		return "", nil, err
+	}
+	for _, tool := range p.tools {
+		content, err := os.ReadFile(tool)
+		if err != nil {
+			return "", nil, err
+		}
+		toolPath := filepath.Join(appDir, filepath.Base(tool))
+		if err := os.WriteFile(toolPath, content, 0o755); err != nil {
+			return "", nil, err
+		}
+		if err := codesign("--force", "--sign", "-", "--timestamp=none", "--entitlements", jailbreakEntitlements, toolPath); err != nil {
+			return "", nil, err
+		}
+	}
+	plistBytes, err := os.ReadFile(filepath.Join(appDir, "Info.plist"))
+	if err != nil {
+		return "", nil, err
+	}
+	if _, err := plist.Unmarshal(plistBytes, &info); err != nil {
+		return "", nil, err
+	}
+	return appDir, info, nil
 }
 
 func restampDebs() {
@@ -300,7 +378,7 @@ func writeDeb(appDir string, info map[string]any, debVersion, repository string,
 	appPath := target.installPrefix + "/Applications/Swipterm.app"
 	uicachePath := target.installPrefix + "/usr/bin/uicache"
 	control := fmt.Sprintf(
-		"Package: %s\nName: %s\nVersion: %s\nArchitecture: %s\nMaintainer: %s\nAuthor: %s\nSection: Terminal Support\nPriority: optional\nDepends: firmware (>= %s)\nInstalled-Size: %d\nHomepage: https://github.com/%s\nDescription: %s\n Boots unmodified ARM64 Linux kernels with a custom ARM64 emulator and\n native Ghostty terminal on iOS.\n",
+		"Package: %s\nName: %s\nVersion: %s\nArchitecture: %s\nMaintainer: %s\nAuthor: %s\nSection: Terminal Support\nPriority: optional\nDepends: firmware (>= %s)\nInstalled-Size: %d\nHomepage: https://github.com/%s\nDescription: %s\n Boots unmodified ARM64 Linux kernels and runs macOS programs natively.\n",
 		strings.ToLower(info["CFBundleIdentifier"].(string)),
 		info["CFBundleDisplayName"].(string),
 		debVersion,
@@ -344,11 +422,12 @@ func writeDebDataTarGz(output io.Writer, appDir, installPrefix string, modTime t
 			ancestors = append(ancestors, current+"/")
 		}
 	}
-	appsPrefix := "./Applications"
+	rootPrefix := "."
 	if prefixTrimmed != "" {
-		appsPrefix = "./" + prefixTrimmed + "/Applications"
+		rootPrefix = "./" + prefixTrimmed
 	}
-	ancestors = append(ancestors, appsPrefix+"/")
+	appsPrefix := rootPrefix + "/Applications"
+	ancestors = append(ancestors, appsPrefix+"/", rootPrefix+"/usr/", rootPrefix+"/usr/bin/")
 
 	for _, dirPath := range ancestors {
 		if err := tarWriter.WriteHeader(&tar.Header{
@@ -362,6 +441,19 @@ func writeDebDataTarGz(output io.Writer, appDir, installPrefix string, modTime t
 		}); err != nil {
 			return 0, err
 		}
+	}
+
+	if err := tarWriter.WriteHeader(&tar.Header{
+		Typeflag: tar.TypeSymlink,
+		Name:     rootPrefix + "/usr/bin/swipterm",
+		Linkname: "../../Applications/Swipterm.app/" + commandLineTool,
+		Mode:     0o755,
+		Uname:    "root",
+		Gname:    "wheel",
+		ModTime:  modTime,
+		Format:   tar.FormatGNU,
+	}); err != nil {
+		return 0, err
 	}
 
 	var installedBytes int64

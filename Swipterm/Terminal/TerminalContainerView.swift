@@ -547,21 +547,24 @@ private struct TerminalDetailView: View {
     @ToolbarContentBuilder
     private var verticalActions: some ToolbarContent {
         let system = sessionManager.services.system
+        let hasGuestNetwork = sessionManager.services.containers.activeContainer?.metadata.platform.hasGuestNetwork != false
         ToolbarItemGroup(placement: .topBarTrailing) {
             NewSessionMenu(sessionManager: sessionManager, onAdd: onAdd, onManageShortcuts: onManageShortcuts)
                 .menuOrder(.fixed)
-            Button {
-                panel = .network
-            } label: {
-                Label("Network", systemImage: "network")
+            if hasGuestNetwork {
+                Button {
+                    panel = .network
+                } label: {
+                    Label("Network", systemImage: "network")
+                }
+                .badge(system.network.hasNewPorts ? Text("") : nil)
+                Button {
+                    panel = .usb
+                } label: {
+                    Label("USB", systemImage: "cable.connector")
+                }
+                .badge(system.usb.hasNewDevices ? Text("") : nil)
             }
-            .badge(system.network.hasNewPorts ? Text("") : nil)
-            Button {
-                panel = .usb
-            } label: {
-                Label("USB", systemImage: "cable.connector")
-            }
-            .badge(system.usb.hasNewDevices ? Text("") : nil)
             Menu {
                 Section {
                     findAndSettings
@@ -578,6 +581,7 @@ private struct TerminalDetailView: View {
     private var moreMenu: some View {
         WithPerceptionTracking {
             let system = sessionManager.services.system
+            let hasGuestNetwork = sessionManager.services.containers.activeContainer?.metadata.platform.hasGuestNetwork != false
             let hasNewPorts = system.network.hasNewPorts
             let hasNewDevices = system.usb.hasNewDevices
             Menu {
@@ -591,20 +595,22 @@ private struct TerminalDetailView: View {
                     findAndSettings
                 }
                 Section("Management") {
-                    Button {
-                        panel = .network
-                    } label: {
-                        Label("Network", systemImage: "network")
-                        if hasNewPorts {
-                            Text("New Ports")
+                    if hasGuestNetwork {
+                        Button {
+                            panel = .network
+                        } label: {
+                            Label("Network", systemImage: "network")
+                            if hasNewPorts {
+                                Text("New Ports")
+                            }
                         }
-                    }
-                    Button {
-                        panel = .usb
-                    } label: {
-                        Label("USB", systemImage: "cable.connector")
-                        if hasNewDevices {
-                            Text("New Devices")
+                        Button {
+                            panel = .usb
+                        } label: {
+                            Label("USB", systemImage: "cable.connector")
+                            if hasNewDevices {
+                                Text("New Devices")
+                            }
                         }
                     }
                     Button {

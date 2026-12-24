@@ -197,7 +197,7 @@ final class HostMountStore {
     private(set) var activeMounts: [HostMount] = []
     private(set) var bootFailures: [String: String] = [:]
 
-    @PerceptionIgnored private var runtime: LinuxRuntime?
+    @PerceptionIgnored private var runtime: (any ContainerRuntime)?
     @PerceptionIgnored private var activeLeases: [String: SecurityScopedLease] = [:]
     @PerceptionIgnored private let database: DatabaseQueue
 
@@ -235,7 +235,7 @@ final class HostMountStore {
         fileprivate(set) var refreshed: [HostMount] = []
         private var leases: [String: SecurityScopedLease] = [:]
 
-        func mount(_ items: [HostMount], on runtime: LinuxRuntime) async {
+        func mount(_ items: [HostMount], on runtime: any ContainerRuntime) async {
             for item in items {
                 do {
                     let (resolved, lease, didRefresh) = try HostMountStore.prepareAccess(for: item)
@@ -321,7 +321,7 @@ final class HostMountStore {
         }
     }
 
-    func attach(_ runtime: LinuxRuntime, state: BootState) {
+    func attach(_ runtime: any ContainerRuntime, state: BootState) {
         releaseAllLeases()
         self.runtime = runtime
         activeMounts = state.mounted

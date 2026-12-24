@@ -47,18 +47,8 @@ nonisolated struct ContainerReadiness: Sendable {
     }
 }
 
-nonisolated struct ContainerSetup: Codable, Equatable, Sendable {
-    var password: String?
-    var software: ContainerSoftware
-}
-
-nonisolated struct ContainerMetadata: Codable, Equatable, Sendable {
-    let name: String
+nonisolated struct LinuxContainerConfiguration: Equatable, Sendable {
     var distributionID: String?
-    let installedAt: Date
-    var defaultUser: String
-    var setupCompleted: Bool
-    var setup: ContainerSetup?
     var kernel: ContainerKernel?
 
     var effectiveKernel: ContainerKernel {
@@ -67,6 +57,104 @@ nonisolated struct ContainerMetadata: Codable, Equatable, Sendable {
 
     var distribution: LinuxDistribution? {
         distributionID.flatMap(LinuxDistribution.init(rawValue:))
+    }
+}
+
+nonisolated enum ContainerConfiguration: Equatable, Sendable {
+    case linux(LinuxContainerConfiguration)
+    case macOS
+
+    var platform: ContainerPlatform {
+        switch self {
+        case .linux: .linux
+        case .macOS: .macOS
+        }
+    }
+}
+
+nonisolated struct ContainerSetup: Codable, Equatable, Sendable {
+    let password: String?
+    let software: ContainerSoftware
+}
+
+nonisolated struct ContainerMetadata: Codable, Equatable, Sendable {
+    private enum CodingKeys: String, CodingKey {
+        case name
+        case platform
+        case distributionID
+        case installedAt
+        case defaultUser
+        case setupCompleted
+        case setup
+        case kernel
+    }
+
+    let name: String
+    var configuration: ContainerConfiguration
+    let installedAt: Date
+    var defaultUser: String
+    var setupCompleted: Bool
+    var setup: ContainerSetup?
+
+    init(
+        name: String,
+        configuration: ContainerConfiguration,
+        installedAt: Date,
+        defaultUser: String,
+        setupCompleted: Bool,
+        setup: ContainerSetup?
+    ) {
+        self.name = name
+        self.configuration = configuration
+        self.installedAt = installedAt
+        self.defaultUser = defaultUser
+        self.setupCompleted = setupCompleted
+        self.setup = setup
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        name = try container.decode(String.self, forKey: .name)
+        switch try container.decodeIfPresent(ContainerPlatform.self, forKey: .platform) ?? .linux {
+        case .linux:
+            configuration = try .linux(LinuxContainerConfiguration(
+                distributionID: container.decodeIfPresent(String.self, forKey: .distributionID),
+                kernel: container.decodeIfPresent(ContainerKernel.self, forKey: .kernel)
+            ))
+        case .macOS:
+            configuration = .macOS
+        }
+        installedAt = try container.decode(Date.self, forKey: .installedAt)
+        defaultUser = try container.decode(String.self, forKey: .defaultUser)
+        setupCompleted = try container.decode(Bool.self, forKey: .setupCompleted)
+        setup = try container.decodeIfPresent(ContainerSetup.self, forKey: .setup)
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(name, forKey: .name)
+        switch configuration {
+        case let .linux(linux):
+            try container.encodeIfPresent(linux.distributionID, forKey: .distributionID)
+            try container.encodeIfPresent(linux.kernel, forKey: .kernel)
+        case .macOS:
+            try container.encode(ContainerPlatform.macOS, forKey: .platform)
+        }
+        try container.encode(installedAt, forKey: .installedAt)
+        try container.encode(defaultUser, forKey: .defaultUser)
+        try container.encode(setupCompleted, forKey: .setupCompleted)
+        try container.encodeIfPresent(setup, forKey: .setup)
+    }
+
+    var platform: ContainerPlatform {
+        configuration.platform
+    }
+
+    var linux: LinuxContainerConfiguration? {
+        switch configuration {
+        case let .linux(linux): linux
+        case .macOS: nil
+        }
     }
 
     var completed: ContainerMetadata {
@@ -82,6 +170,7 @@ private nonisolated struct ContainerRecord: Codable, FetchableRecord, Persistabl
 
     var id: String
     var name: String
+    var platform: ContainerPlatform
     var distributionID: String?
     var installedAt: Date
     var defaultUser: String
@@ -89,41 +178,54 @@ private nonisolated struct ContainerRecord: Codable, FetchableRecord, Persistabl
     var setup: ContainerSetup?
     var kernel: ContainerKernel?
 
-    init(_ container: LinuxContainer) {
+    init(_ container: Container) {
+        let metadata = container.metadata
         id = container.id
-        name = container.metadata.name
-        distributionID = container.metadata.distributionID
-        installedAt = container.metadata.installedAt
-        defaultUser = container.metadata.defaultUser
-        setupCompleted = container.metadata.setupCompleted
-        setup = container.metadata.setup
-        kernel = container.metadata.kernel
+        name = metadata.name
+        platform = metadata.platform
+        distributionID = metadata.linux?.distributionID
+        installedAt = metadata.installedAt
+        defaultUser = metadata.defaultUser
+        setupCompleted = metadata.setupCompleted
+        setup = metadata.setup
+        kernel = metadata.linux?.kernel
     }
 
-    var container: LinuxContainer {
-        LinuxContainer(id: id, metadata: ContainerMetadata(
+    var container: Container {
+        let configuration: ContainerConfiguration = switch platform {
+        case .linux:
+            .linux(LinuxContainerConfiguration(distributionID: distributionID, kernel: kernel))
+        case .macOS:
+            .macOS
+        }
+        return Container(id: id, metadata: ContainerMetadata(
             name: name,
-            distributionID: distributionID,
+            configuration: configuration,
             installedAt: installedAt,
             defaultUser: defaultUser,
             setupCompleted: setupCompleted,
-            setup: setup,
-            kernel: kernel
+            setup: setup
         ))
     }
 }
 
-nonisolated struct LinuxContainer: Identifiable, Equatable, Sendable {
+nonisolated struct Container: Identifiable, Equatable, Sendable {
+    static let macOSSystemUsers: Set<String> = ["root", "daemon", "nobody", "_nsurlsessiond"]
+
     let id: String
     var metadata: ContainerMetadata
 
-    static func sanitizedName(_ raw: String) -> String {
+    static func isValidUsername(_ name: String) -> Bool {
+        name.range(of: "[a-z_][a-z0-9_-]{0,31}", options: [.regularExpression, .anchored]) == name.startIndex ..< name.endIndex
+    }
+
+    static func sanitizedName(_ raw: String, platform: ContainerPlatform) -> String {
         let allowed = Set("abcdefghijklmnopqrstuvwxyz0123456789-")
         let cleaned = String(raw.lowercased().map { allowed.contains($0) ? $0 : "-" })
         let collapsed = cleaned
             .split(separator: "-", omittingEmptySubsequences: true)
             .joined(separator: "-")
-        return collapsed.isEmpty ? "linux" : String(collapsed.prefix(63)).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        return collapsed.isEmpty ? platform.defaultContainerName : String(collapsed.prefix(63)).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
     }
 }
 
@@ -135,7 +237,7 @@ final class ContainerStore {
         var users = 0
     }
 
-    private(set) var containers: [LinuxContainer] = []
+    private(set) var containers: [Container] = []
     private(set) var creations: [ContainerCreation] = []
     private(set) var activeContainerID: String? {
         didSet {
@@ -160,7 +262,7 @@ final class ContainerStore {
         self.database = database
     }
 
-    var activeContainer: LinuxContainer? {
+    var activeContainer: Container? {
         containers.first { $0.id == activeContainerID }
     }
 
@@ -199,13 +301,12 @@ final class ContainerStore {
         if !migrated.isEmpty {
             preferences.set(Array(Set(legacyGuestMetadata + migrated)), for: Self.legacyGuestMetadataKey)
         }
-        let containerIDs = stored.map(\.id)
         let jobIDs = jobs.map(\.id)
-        let missing = await Task.detached {
+        let missing = await Task.detached { [stored] in
             for url in legacy.files {
                 try! FileManager.default.removeItem(at: url)
             }
-            return Self.reconcile(containers: containerIDs, jobs: jobIDs)
+            return Self.reconcile(containers: stored, jobs: jobIDs)
         }.value
         if !missing.isEmpty {
             _ = try! await database.write { try ContainerRecord.deleteAll($0, keys: missing) }
@@ -230,11 +331,11 @@ final class ContainerStore {
         creations.removeAll { $0 === creation }
     }
 
-    func register(_ container: LinuxContainer) {
+    func register(_ container: Container) {
         containers.append(container)
     }
 
-    func update(_ container: LinuxContainer) {
+    func update(_ container: Container) {
         try! database.write { try ContainerRecord(container).save($0) }
         containers = containers.map { $0.id == container.id ? container : $0 }
     }
@@ -249,7 +350,7 @@ final class ContainerStore {
 
     func install(_ job: ContainerCreation.Job) {
         try! database.write { db in
-            try ContainerRecord(LinuxContainer(id: job.id, metadata: job.metadata!)).save(db)
+            try ContainerRecord(Container(id: job.id, metadata: job.metadata!)).save(db)
             _ = try ContainerCreation.Job.deleteOne(db, key: job.id)
         }
     }
@@ -279,17 +380,16 @@ final class ContainerStore {
         preferences.value([String].self, for: Self.legacyGuestMetadataKey) ?? []
     }
 
-    func createBlank(name: String, user: String, kernel: ContainerKernel = .swipterm) async throws -> LinuxContainer {
+    func createBlank(name: String, user: String, kernel: ContainerKernel = .swipterm) async throws -> Container {
         let metadata = ContainerMetadata(
             name: name,
-            distributionID: nil,
+            configuration: .linux(LinuxContainerConfiguration(kernel: kernel)),
             installedAt: Date(),
             defaultUser: user,
             setupCompleted: true,
-            setup: nil,
-            kernel: kernel
+            setup: nil
         )
-        let container = LinuxContainer(id: UUID().uuidString, metadata: metadata)
+        let container = Container(id: UUID().uuidString, metadata: metadata)
         let root = Self.rootURL(for: container.id)
         try await Task.detached {
             try await LinuxRootImageBuilder(root: root).finish()
@@ -299,7 +399,7 @@ final class ContainerStore {
         return container
     }
 
-    func delete(_ container: LinuxContainer) throws {
+    func delete(_ container: Container) throws {
         guard occupancy(of: container.id) == nil else {
             throw ContainerError.busy(container.metadata.name)
         }
@@ -309,7 +409,7 @@ final class ContainerStore {
         emptyTrash()
     }
 
-    func export(_ container: LinuxContainer, prepare: () async throws -> Void = {}) async throws -> URL {
+    func export(_ container: Container, prepare: () async throws -> Void = {}) async throws -> URL {
         guard occupancy(of: container.id) == nil else {
             throw ContainerError.busy(container.metadata.name)
         }
@@ -323,22 +423,28 @@ final class ContainerStore {
         let archiveURL = Self.exportDirectoryURL.appendingPathComponent("\(container.metadata.name).tar.gz")
         let id = container.id
         let metadata = try JSONEncoder().encode(container.metadata)
-        try await LinuxRootImage.export(from: Self.rootURL(for: id), to: archiveURL, adding: [Self.archiveMetadataPath: metadata]) { fraction in
+        let progress: @Sendable (Double) -> Void = { fraction in
             Task { @MainActor in
                 if self.exportProgress[id] != nil {
                     self.exportProgress[id] = fraction
                 }
             }
         }
+        switch container.metadata.platform {
+        case .linux:
+            try await LinuxRootImage.export(from: Self.rootURL(for: id), to: archiveURL, adding: [Self.archiveMetadataPath: metadata], progress: progress)
+        case .macOS:
+            try await ContainerPlatform.requireMacOS().exportVolume(at: Self.rootURL(for: id), to: archiveURL, metadata: metadata, progress: progress)
+        }
         return archiveURL
     }
 
-    func readiness(of container: LinuxContainer) async throws -> ContainerReadiness {
+    func readiness(of container: Container, linux: LinuxContainerConfiguration) async throws -> ContainerReadiness {
         guard occupancy(of: container.id) == nil, container.id != activeContainerID else {
             throw ContainerError.busy(container.metadata.name)
         }
         let user = container.metadata.defaultUser
-        let kernel = container.metadata.effectiveKernel
+        let kernel = linux.effectiveKernel
         return try await Task.detached {
             let root = Self.rootURL(for: container.id)
             let accounts = try LinuxRootImage.contents(of: "/etc/passwd", at: root).map { String(decoding: $0, as: UTF8.self) } ?? ""
@@ -352,7 +458,7 @@ final class ContainerStore {
         }.value
     }
 
-    func mount(_ container: LinuxContainer, at path: String, readOnly: Bool) async throws {
+    func mount(_ container: Container, at path: String, readOnly: Bool) async throws {
         try await transition(container) {
             if let attachment = attachments[container.id] {
                 guard attachment.mountPath == nil else {
@@ -376,7 +482,7 @@ final class ContainerStore {
         }
     }
 
-    func unmount(_ container: LinuxContainer) async throws {
+    func unmount(_ container: Container) async throws {
         try await transition(container) {
             guard let attachment = attachments[container.id], let path = attachment.mountPath else {
                 throw ContainerError.notMounted(container.metadata.name)
@@ -391,7 +497,7 @@ final class ContainerStore {
         }
     }
 
-    func container(mountedAt path: String) -> LinuxContainer? {
+    func container(mountedAt path: String) -> Container? {
         containers.first { attachments[$0.id]?.mountPath == path }
     }
 
@@ -464,7 +570,7 @@ final class ContainerStore {
         return disk
     }
 
-    private func transition(_ container: LinuxContainer, _ body: () async throws -> Void) async throws {
+    private func transition(_ container: Container, _ body: () async throws -> Void) async throws {
         guard container.id != activeContainerID else {
             throw ContainerError.active(container.metadata.name)
         }
@@ -477,6 +583,7 @@ final class ContainerStore {
     }
 
     nonisolated static let archiveMetadataPath = "/etc/swipterm-container.json"
+    nonisolated static let macOSArchiveMetadataPath = "private/etc/swipterm-container.json"
     private nonisolated static let activeContainerKey = "activeContainer"
     private nonisolated static let legacyGuestMetadataKey = "legacyGuestMetadata"
     private nonisolated static let installPrefix = ".installing."
@@ -498,16 +605,19 @@ final class ContainerStore {
         containersDirectoryURL.appendingPathComponent(installPrefix + id, isDirectory: true)
     }
 
-    nonisolated static func dataSize(of container: LinuxContainer) -> Int64 {
-        let enumerator = FileManager.default.enumerator(
-            at: rootURL(for: container.id),
-            includingPropertiesForKeys: [.totalFileAllocatedSizeKey]
-        )!
-        var size: Int64 = 0
-        for case let url as URL in enumerator {
-            size += Int64((try? url.resourceValues(forKeys: [.totalFileAllocatedSizeKey]).totalFileAllocatedSize) ?? 0)
+    nonisolated static func dataSize(of container: Container) throws -> Int64 {
+        let root = rootURL(for: container.id)
+        switch container.metadata.platform {
+        case .linux:
+            let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.totalFileAllocatedSizeKey])!
+            var size: Int64 = 0
+            for case let url as URL in enumerator {
+                size += Int64((try? url.resourceValues(forKeys: [.totalFileAllocatedSizeKey]).totalFileAllocatedSize) ?? 0)
+            }
+            return size
+        case .macOS:
+            return try ContainerPlatform.requireMacOS().volumeSize(at: root)
         }
-        return size
     }
 
     nonisolated static func moveToTrash(_ url: URL) {
@@ -547,8 +657,8 @@ final class ContainerStore {
         try! fm.moveItem(at: legacyRootURL, to: rootURL(for: UUID().uuidString))
     }
 
-    private nonisolated static func legacyRecords() -> (containers: [LinuxContainer], jobs: [ContainerCreation.Job], files: [URL]) {
-        var containers: [LinuxContainer] = []
+    private nonisolated static func legacyRecords() -> (containers: [Container], jobs: [ContainerCreation.Job], files: [URL]) {
+        var containers: [Container] = []
         var jobs: [ContainerCreation.Job] = []
         var files: [URL] = []
         for url in items(in: containersDirectoryURL, withPrefix: "") where !url.lastPathComponent.hasPrefix(trashPrefix) {
@@ -569,26 +679,36 @@ final class ContainerStore {
                 guard let data = try? Data(contentsOf: metadataURL),
                       let metadata = try? JSONDecoder().decode(ContainerMetadata.self, from: data)
                 else { continue }
-                containers.append(LinuxContainer(id: url.lastPathComponent, metadata: metadata))
+                containers.append(Container(id: url.lastPathComponent, metadata: metadata))
                 files.append(metadataURL)
             }
         }
         return (containers, jobs, files)
     }
 
-    private nonisolated static func reconcile(containers: [String], jobs: [String]) -> [String] {
+    private nonisolated static func reconcile(containers: [Container], jobs: [String]) -> [String] {
+        let ids = containers.map(\.id)
         for url in items(in: containersDirectoryURL, withPrefix: "") where !url.lastPathComponent.hasPrefix(trashPrefix) {
             let name = url.lastPathComponent
             let id = name.hasPrefix(installPrefix) ? String(name.dropFirst(installPrefix.count)) : name
-            if !jobs.contains(id), name.hasPrefix(installPrefix) || !containers.contains(id) {
+            if !jobs.contains(id), name.hasPrefix(installPrefix) || !ids.contains(id) {
                 moveToTrash(url)
             }
         }
-        let missing = containers.filter { !LinuxRootImage.isInstalled(at: rootURL(for: $0)) }
+        let missing = containers.filter { !isInstalled(at: rootURL(for: $0.id), platform: $0.metadata.platform) }.map(\.id)
         for id in missing {
             moveToTrash(rootURL(for: id))
         }
         return missing
+    }
+
+    nonisolated static func isInstalled(at root: URL, platform: ContainerPlatform) -> Bool {
+        switch platform {
+        case .linux:
+            LinuxRootImage.isInstalled(at: root)
+        case .macOS:
+            FileManager.default.fileExists(atPath: root.path)
+        }
     }
 
     private nonisolated static func items(in directory: URL, withPrefix prefix: String) -> [URL] {

@@ -1,0 +1,93 @@
+import Foundation
+import SwiptermKit
+
+nonisolated protocol ContainerRuntime: HostCommandRegistry, AnyObject {
+    var platform: ContainerPlatform { get }
+    var fileSystem: any GuestFileSystem { get }
+
+    func connect(clipboard: HostClipboard, pasteStaging: HostPasteStaging, location: HostLocation) async throws
+    func mount(_ hostDirectory: URL, at guestPath: String, readOnly: Bool) async throws
+    func unmount(at guestPath: String) async throws
+    func openSession(_ request: GuestSession.Request) async throws -> GuestSession
+    #if JAILBREAK
+        func run(_ command: String?, as user: String, in directory: String?, standardIO: StandardDescriptors) async throws -> Int32
+    #endif
+    func shutdown()
+}
+
+nonisolated extension ContainerRuntime {
+    var linux: LinuxRuntime? {
+        (self as? LinuxContainerRuntime)?.runtime
+    }
+}
+
+nonisolated struct GuestSession: Sendable {
+    struct Request: Sendable {
+        let id: UUID
+        let user: String
+        let size: TerminalSize
+        let workingDirectory: String?
+        let command: String?
+    }
+
+    let terminal: any TerminalEndpoint
+    let process: any GuestProcess
+}
+
+nonisolated protocol GuestProcess: AnyObject, Sendable {
+    var termination: ProcessTermination { get async }
+    func send(_ signal: ProcessSignal) throws
+}
+
+extension LinuxProcess: GuestProcess {}
+
+nonisolated protocol GuestFileSystem: Sendable {
+    func fileType(at path: String) async throws -> GuestFileType?
+    func hostURL(for path: String, writable: Bool, followingLast: Bool) async throws -> URL?
+    func contentsIfPresent(at path: String) async throws -> Data?
+    func writeFile(_ path: String, contents: Data, permissions: UInt32) async throws
+    func createDirectory(_ path: String, permissions: UInt32, withIntermediateDirectories: Bool) async throws
+    func homeDirectory(of user: String) async throws -> String?
+}
+
+nonisolated extension GuestFileSystem {
+    func contents(of path: String) async throws -> Data {
+        guard let contents = try await contentsIfPresent(at: path) else { throw POSIXError(.ENOENT) }
+        return contents
+    }
+
+    func writeFile(_ path: String, contents: Data) async throws {
+        try await writeFile(path, contents: contents, permissions: 0o644)
+    }
+
+    func createDirectory(_ path: String, withIntermediateDirectories: Bool) async throws {
+        try await createDirectory(path, permissions: 0o755, withIntermediateDirectories: withIntermediateDirectories)
+    }
+
+    func appendLineIfMissing(_ line: String, to path: String) async throws {
+        let existing = try await String(decoding: contentsIfPresent(at: path) ?? Data(), as: UTF8.self)
+        guard !existing.contains(line) else { return }
+        let separator = existing.isEmpty || existing.hasSuffix("\n") ? "" : "\n"
+        try await writeFile(path, contents: Data((existing + separator + line + "\n").utf8))
+    }
+}
+
+nonisolated enum GuestFileType: Sendable {
+    case regular, directory, symbolicLink, other
+
+    static func hostFileType(at path: String) throws -> GuestFileType? {
+        var info = Darwin.stat()
+        guard lstat(path, &info) == 0 else {
+            if errno == ENOENT {
+                return nil
+            }
+            throw POSIXError(POSIXErrorCode(rawValue: errno)!)
+        }
+        return switch info.st_mode & S_IFMT {
+        case S_IFREG: .regular
+        case S_IFDIR: .directory
+        case S_IFLNK: .symbolicLink
+        default: .other
+        }
+    }
+}

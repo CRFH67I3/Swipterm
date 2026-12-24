@@ -14,7 +14,7 @@ nonisolated enum ShareItem: Sendable {
 
 nonisolated enum DocumentPickerMode: Sendable {
     case export([URL])
-    case openFiles(allowsMultiple: Bool)
+    case openFiles(allowsMultiple: Bool, contentTypes: [UTType] = [.item])
     case openFolder
 }
 
@@ -91,8 +91,8 @@ enum HostModalPresenter {
         switch mode {
         case let .export(urls):
             picker = UIDocumentPickerViewController(forExporting: urls, asCopy: true)
-        case let .openFiles(allowsMultiple):
-            picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item])
+        case let .openFiles(allowsMultiple, contentTypes):
+            picker = UIDocumentPickerViewController(forOpeningContentTypes: contentTypes)
             picker.allowsMultipleSelection = allowsMultiple
         case .openFolder:
             picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder])
@@ -146,16 +146,18 @@ enum HostModalPresenter {
         return try result.get()
     }
 
-    static func presentPreview(urls: [URL], cleanupDirectory: URL) throws {
+    static func presentPreview(urls: [URL], cleanupDirectory: URL) throws -> AsyncStream<Void> {
         let presenter = try topViewController()
         presenter.view.endEditing(true)
         let controller = QLPreviewController()
-        let coordinator = PreviewCoordinator(urls: urls, cleanupDirectory: cleanupDirectory)
+        let (dismissed, continuation) = AsyncStream<Void>.makeStream()
+        let coordinator = PreviewCoordinator(urls: urls, cleanupDirectory: cleanupDirectory, dismissal: continuation)
         objc_setAssociatedObject(controller, &associatedCoordinatorKey, coordinator, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         controller.dataSource = coordinator
         controller.delegate = coordinator
         controller.presentationController?.delegate = coordinator
         presenter.present(controller, animated: true)
+        return dismissed
     }
 }
 
@@ -256,19 +258,23 @@ private final class PhotoPickerCoordinator: NSObject, PHPickerViewControllerDele
 private final class PreviewCoordinator: NSObject, QLPreviewControllerDataSource, QLPreviewControllerDelegate, UIAdaptivePresentationControllerDelegate {
     private let urls: [URL]
     private var cleanupDirectory: URL?
+    private let dismissal: AsyncStream<Void>.Continuation
 
-    init(urls: [URL], cleanupDirectory: URL) {
+    init(urls: [URL], cleanupDirectory: URL, dismissal: AsyncStream<Void>.Continuation) {
         self.urls = urls
         self.cleanupDirectory = cleanupDirectory
+        self.dismissal = dismissal
     }
 
     private func cleanup() {
+        dismissal.finish()
         guard let directory = cleanupDirectory else { return }
         cleanupDirectory = nil
         try? FileManager.default.removeItem(at: directory)
     }
 
     deinit {
+        dismissal.finish()
         if let directory = cleanupDirectory {
             try? FileManager.default.removeItem(at: directory)
         }
@@ -297,30 +303,15 @@ nonisolated extension HostCommands {
     ]
 
     static let pickOptions: [(short: Character, long: String, description: String)] = [
+        ("d", "directory", "Copy a folder and its contents"),
         ("p", "photo", "Pick photos or videos instead of files"),
-        ("f", "force", "Overwrite existing destination files"),
+        ("f", "force", "Overwrite files and merge existing folders"),
         ("h", "help", "Show help"),
     ]
 
     static let pickUsage = usage("swipterm pick [options] [<dest>]", [
         ("options", pickOptions.map { ("-\($0.short), --\($0.long)", $0.description) }),
     ])
-
-    static func resolveGuestPath(_ raw: String, workingDirectory: String, home: String?) -> String {
-        let expanded: String
-        if let home, raw == "~" {
-            expanded = home
-        } else if let home, raw.hasPrefix("~/") {
-            expanded = home + "/" + raw.dropFirst(2)
-        } else {
-            expanded = raw
-        }
-        return URL(
-            fileURLWithPath: expanded,
-            isDirectory: false,
-            relativeTo: URL(fileURLWithPath: workingDirectory, isDirectory: true)
-        ).standardizedFileURL.path
-    }
 
     private static func makeStagingDirectory(prefix: String) throws -> URL {
         let directory = FileManager.default.temporaryDirectory
@@ -330,42 +321,14 @@ nonisolated extension HostCommands {
         return directory
     }
 
-    func mappedHostURL(forGuestPath guestPath: String, requireWritable: Bool) async -> URL? {
-        let mounts: [HostMount] = await MainActor.run { hostMounts.activeMounts }
-        if !requireWritable, guestPath.hasPrefix(HostPasteStaging.guestDirectory + "/") {
-            let suffix = String(guestPath.dropFirst(HostPasteStaging.guestDirectory.count + 1))
-            return HostPasteStaging.hostDirectory.appendingPathComponent(suffix)
-        }
-        let matching = mounts
-            .filter { !requireWritable || !$0.isReadOnly }
-            .filter { guestPath == $0.guestPath || guestPath.hasPrefix($0.guestPath + "/") }
-            .max { $0.guestPath.count < $1.guestPath.count }
-        guard let mount = matching else { return nil }
-        let root = URL(fileURLWithPath: mount.hostPath, isDirectory: true).standardizedFileURL
-        if guestPath == mount.guestPath {
-            return root
-        }
-        let suffix = String(guestPath.dropFirst(mount.guestPath.count + 1))
-        let candidate = root.appendingPathComponent(suffix).standardizedFileURL
-        let rootPrefix = root.path == "/" ? "/" : root.path + "/"
-        guard candidate.path == root.path || candidate.path.hasPrefix(rootPrefix) else {
-            return nil
-        }
-        return candidate
-    }
-
-    func stageGuestFile(
+    func stageFile(
         _ rawPath: String,
-        invocation: HostCommandInvocation,
+        invocation: Invocation,
         in batchDirectory: URL,
         index: Int
     ) async throws -> URL {
-        let guestPath = Self.resolveGuestPath(
-            rawPath,
-            workingDirectory: invocation.workingDirectory,
-            home: invocation.environment["HOME"]
-        )
-        let fileName = (guestPath as NSString).lastPathComponent
+        let path = invocation.path(rawPath)
+        let fileName = (path as NSString).lastPathComponent
         guard !fileName.isEmpty, fileName != "/" else {
             throw Failure(message: "\(rawPath): Is a directory")
         }
@@ -373,7 +336,8 @@ nonisolated extension HostCommands {
         try FileManager.default.createDirectory(at: slotDirectory, withIntermediateDirectories: true)
         let destination = slotDirectory.appendingPathComponent(fileName)
 
-        if let hostURL = await mappedHostURL(forGuestPath: guestPath, requireWritable: false),
+        let fileSystem = invocation.fileSystem
+        if let hostURL = try? await fileSystem.hostURL(for: path, writable: false, followingLast: true),
            FileManager.default.fileExists(atPath: hostURL.path)
         {
             let values = try hostURL.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey])
@@ -385,13 +349,10 @@ nonisolated extension HostCommands {
             }
             return destination
         }
-
-        guard let fileSystem = await MainActor.run(body: { system.guestFileSystem }) else {
-            throw ContainerError.noMachine
-        }
-        let type: LinuxFileType
+        let type: GuestFileType
         do {
-            type = try await fileSystem.stat(guestPath)
+            guard let fileType = try await fileSystem.fileType(at: path) else { throw POSIXError(.ENOENT) }
+            type = fileType
         } catch {
             throw Failure(message: "\(rawPath): \(error.localizedDescription)")
         }
@@ -403,7 +364,7 @@ nonisolated extension HostCommands {
         }
         let data: Data
         do {
-            data = try await fileSystem.contents(of: guestPath)
+            data = try await fileSystem.contents(of: path)
         } catch {
             throw Failure(message: "\(rawPath): \(error.localizedDescription)")
         }
@@ -411,45 +372,138 @@ nonisolated extension HostCommands {
         return destination
     }
 
+    struct OpenRequest {
+        static let usage = "usage: open [-W] [-a application | -b bundle] [-f | -u url | file ...]\n"
+
+        var targets: [String] = []
+        var webURL: URL?
+        var standardInput = false
+        var wait = false
+
+        init(_ arguments: ArraySlice<String>) throws {
+            enum Application {
+                case safari, preview
+            }
+            var application: Application?
+            var rest = arguments
+            while let argument = rest.popFirst() {
+                if argument == "--" {
+                    targets.append(contentsOf: rest)
+                    break
+                }
+                if argument == "--args" {
+                    guard rest.isEmpty else { throw Failure(message: "passing arguments to iOS apps is not supported") }
+                    break
+                }
+                guard argument.hasPrefix("-"), argument != "-" else {
+                    targets.append(argument)
+                    continue
+                }
+                var options: Substring
+                switch argument {
+                case "--wait-apps": options = "W"
+                case "--url": options = "u"
+                case _ where argument.hasPrefix("--"):
+                    throw Failure(message: "\(argument) is not supported\n" + Self.usage)
+                default:
+                    options = argument.dropFirst()
+                }
+                while let option = options.popFirst() {
+                    switch option {
+                    case "W":
+                        wait = true
+                    case "f":
+                        standardInput = true
+                    case "a", "b", "u":
+                        guard let value = options.isEmpty ? rest.popFirst() : String(options) else {
+                            throw Failure(message: "option requires an argument: -\(option)\n" + Self.usage)
+                        }
+                        options = ""
+                        if option == "u" {
+                            guard let url = URL(string: value), url.scheme != nil else { throw Failure(message: "invalid URL: \(value)") }
+                            targets.append(value)
+                            continue
+                        }
+                        let name = (value as NSString).lastPathComponent.lowercased()
+                        switch (option, name) {
+                        case ("a", "safari"), ("a", "safari.app"), ("b", "com.apple.safari"), ("b", "com.apple.mobilesafari"):
+                            application = .safari
+                        case ("a", "preview"), ("a", "preview.app"), ("b", "com.apple.preview"):
+                            application = .preview
+                        default:
+                            throw Failure(message: "Unable to find application named '\(value)'")
+                        }
+                    default:
+                        throw Failure(message: "-\(option) is not supported\n" + Self.usage)
+                    }
+                }
+            }
+            guard standardInput || !targets.isEmpty else { throw Failure(message: Self.usage) }
+            for target in targets {
+                guard let url = URL(string: target), url.scheme != nil, !url.isFileURL else { continue }
+                guard targets.count == 1, !standardInput else { throw Failure(message: "open one URL at a time") }
+                guard !wait else { throw Failure(message: "cannot wait for an external browser on iOS") }
+                guard application != .preview else { throw Failure(message: "Preview requires a file") }
+                webURL = url
+            }
+            if application == .safari, !["http", "https"].contains(webURL?.scheme?.lowercased()) {
+                throw Failure(message: "Safari requires an HTTP or HTTPS URL")
+            }
+        }
+    }
+
     func handleOpen(
-        _ invocation: HostCommandInvocation,
+        _ invocation: Invocation,
         arguments: ArraySlice<String>,
         commandName: String,
         strictHelp: Bool
     ) async throws -> Int32 {
         var targets: [String] = []
-        var parsingOptions = true
-        for argument in arguments {
-            if parsingOptions, argument == "--" {
-                parsingOptions = false
-                continue
+        var standardInput = false
+        var wait = false
+        var url: URL?
+        if platform == .macOS, commandName == "open" {
+            do {
+                let request = try OpenRequest(arguments)
+                targets = request.targets
+                standardInput = request.standardInput
+                wait = request.wait
+                url = request.webURL
+            } catch let error as Failure {
+                try await invocation.standardError.write(Data("\(commandName): \(error.message)\n".utf8))
+                return error.status
             }
-            if parsingOptions, strictHelp, argument == "-h" || argument == "--help" {
-                try await invocation.standardOutput.write(Data(Self.commandUsage("open", invokedAs: commandName).utf8))
-                return 0
-            }
-            if parsingOptions, argument.hasPrefix("-") {
-                if strictHelp {
-                    try await invocation.standardError.write(
-                        Data("\(commandName): unknown option: \(argument)\n\(Self.commandUsage("open", invokedAs: commandName))".utf8)
-                    )
-                    return 2
+        } else {
+            var parsingOptions = true
+            for argument in arguments {
+                if parsingOptions, argument == "--" {
+                    parsingOptions = false
+                    continue
                 }
-                continue
+                if parsingOptions, strictHelp, argument == "-h" || argument == "--help" {
+                    try await invocation.standardOutput.write(Data(Self.commandUsage("open", invokedAs: commandName).utf8))
+                    return 0
+                }
+                if parsingOptions, argument.hasPrefix("-") {
+                    if strictHelp {
+                        try await invocation.standardError.write(
+                            Data("\(commandName): unknown option: \(argument)\n\(Self.commandUsage("open", invokedAs: commandName))".utf8)
+                        )
+                        return 2
+                    }
+                    continue
+                }
+                targets.append(argument)
             }
-            targets.append(argument)
+            guard !targets.isEmpty else {
+                try await invocation.standardError.write(Data(Self.commandUsage("open", invokedAs: commandName).utf8))
+                return 2
+            }
+            if targets.count == 1, let candidate = URL(string: targets[0]), candidate.scheme != nil, !candidate.isFileURL {
+                url = candidate
+            }
         }
-        guard !targets.isEmpty else {
-            try await invocation.standardError.write(Data(Self.commandUsage("open", invokedAs: commandName).utf8))
-            return 2
-        }
-
-        if targets.count == 1,
-           let url = URL(string: targets[0]),
-           let scheme = url.scheme,
-           !scheme.isEmpty,
-           scheme.lowercased() != "file"
-        {
+        if let url {
             await MainActor.run {
                 system.pendingOpenURL = url
             }
@@ -459,16 +513,27 @@ nonisolated extension HostCommands {
         let batchDirectory = try Self.makeStagingDirectory(prefix: "SwiptermPreview")
         do {
             var stagedURLs: [URL] = []
+            if standardInput {
+                let stdin = batchDirectory.appendingPathComponent("stdin.txt")
+                FileManager.default.createFile(atPath: stdin.path, contents: nil)
+                let writer = try FileHandle(forWritingTo: stdin)
+                defer { try? writer.close() }
+                while let chunk = try await invocation.standardInput.read() {
+                    try writer.write(contentsOf: chunk)
+                }
+                stagedURLs.append(stdin)
+            }
             for (index, target) in targets.enumerated() {
                 let path: String = if let url = URL(string: target), url.isFileURL {
                     url.path
                 } else {
                     target
                 }
-                try await stagedURLs.append(stageGuestFile(path, invocation: invocation, in: batchDirectory, index: index))
+                try await stagedURLs.append(stageFile(path, invocation: invocation, in: batchDirectory, index: index))
             }
-            try await MainActor.run {
-                try HostModalPresenter.presentPreview(urls: stagedURLs, cleanupDirectory: batchDirectory)
+            let dismissed = try await HostModalPresenter.presentPreview(urls: stagedURLs, cleanupDirectory: batchDirectory)
+            if wait {
+                for await _ in dismissed {}
             }
             return 0
         } catch is CancellationError {
@@ -482,7 +547,7 @@ nonisolated extension HostCommands {
         }
     }
 
-    func handleShare(_ invocation: HostCommandInvocation, arguments: ArraySlice<String>) async throws -> Int32 {
+    func handleShare(_ invocation: Invocation, arguments: ArraySlice<String>) async throws -> Int32 {
         let usageText = Self.commandUsage("share")
         var targets: [String] = []
         var parsingOptions = true
@@ -518,17 +583,7 @@ nonisolated extension HostCommands {
                    !scheme.isEmpty,
                    scheme.lowercased() != "file"
                 {
-                    let guestPath = Self.resolveGuestPath(
-                        target,
-                        workingDirectory: invocation.workingDirectory,
-                        home: invocation.environment["HOME"]
-                    )
-                    let existsInGuest: Bool = if let fileSystem = await MainActor.run(body: { system.guestFileSystem }) {
-                        (try? await fileSystem.stat(guestPath)) != nil
-                    } else {
-                        false
-                    }
-                    if !existsInGuest {
+                    guard try await invocation.fileSystem.fileType(at: invocation.path(target)) != nil else {
                         items.append(.url(url))
                         continue
                     }
@@ -538,7 +593,7 @@ nonisolated extension HostCommands {
                 } else {
                     target
                 }
-                let fileURL = try await stageGuestFile(path, invocation: invocation, in: batchDirectory, index: index)
+                let fileURL = try await stageFile(path, invocation: invocation, in: batchDirectory, index: index)
                 items.append(.file(fileURL))
             }
             try await HostModalPresenter.share(items)
@@ -552,7 +607,7 @@ nonisolated extension HostCommands {
         }
     }
 
-    func handleSave(_ invocation: HostCommandInvocation, arguments: ArraySlice<String>) async throws -> Int32 {
+    func handleSave(_ invocation: Invocation, arguments: ArraySlice<String>) async throws -> Int32 {
         let usageText = Self.commandUsage("save")
         var targets: [String] = []
         var parsingOptions = true
@@ -588,7 +643,7 @@ nonisolated extension HostCommands {
                 } else {
                     target
                 }
-                try await stagedURLs.append(stageGuestFile(path, invocation: invocation, in: batchDirectory, index: index))
+                try await stagedURLs.append(stageFile(path, invocation: invocation, in: batchDirectory, index: index))
             }
             guard try await HostModalPresenter.presentDocumentPicker(.export(stagedURLs)) != nil else {
                 return 1
@@ -603,7 +658,8 @@ nonisolated extension HostCommands {
         }
     }
 
-    func handlePick(_ invocation: HostCommandInvocation, arguments: ArraySlice<String>) async throws -> Int32 {
+    func handlePick(_ invocation: Invocation, arguments: ArraySlice<String>) async throws -> Int32 {
+        var directory = false
         var photo = false
         var force = false
         var help = false
@@ -618,6 +674,8 @@ nonisolated extension HostCommands {
                 }
                 if parsingOptions, argument.hasPrefix("--") {
                     switch argument {
+                    case "--directory":
+                        directory = true
                     case "--photo", "--photos":
                         photo = true
                     case "--force":
@@ -632,6 +690,8 @@ nonisolated extension HostCommands {
                 if parsingOptions, argument.hasPrefix("-"), argument.count > 1 {
                     for flag in argument.dropFirst() {
                         switch flag {
+                        case "d":
+                            directory = true
                         case "p":
                             photo = true
                         case "f":
@@ -651,25 +711,25 @@ nonisolated extension HostCommands {
                 try await invocation.standardOutput.write(Data(Self.pickUsage.utf8))
                 return 0
             }
+            guard !directory || !photo else {
+                throw Failure(message: "--directory and --photo cannot be combined\n\(Self.pickUsage)", status: 2)
+            }
             guard positional.count <= 1 else {
                 throw Failure(message: Self.pickUsage, status: 2)
             }
 
-            guard let fileSystem = await MainActor.run(body: { system.guestFileSystem }) else {
-                throw ContainerError.noMachine
-            }
-
+            let fileSystem = invocation.fileSystem
             let rawDest = positional.first
-            let destPath = rawDest.map {
-                Self.resolveGuestPath($0, workingDirectory: invocation.workingDirectory, home: invocation.environment["HOME"])
-            } ?? invocation.workingDirectory
+            let destPath = rawDest.map(invocation.path) ?? invocation.workingDirectory
 
             let targetIsDirectory: Bool
-            do {
-                let stat = try await fileSystem.stat(destPath)
+            if let stat = try await fileSystem.fileType(at: destPath) {
                 if stat == .directory {
                     targetIsDirectory = true
                 } else if stat == .regular || stat == .symbolicLink {
+                    guard !directory else {
+                        throw Failure(message: "\(rawDest ?? destPath): Not a directory")
+                    }
                     guard force else {
                         throw Failure(message: "\(rawDest ?? destPath): File exists (use -f to overwrite)")
                     }
@@ -677,13 +737,13 @@ nonisolated extension HostCommands {
                 } else {
                     throw Failure(message: "\(rawDest ?? destPath): Invalid destination")
                 }
-            } catch let error as LinuxError where error == .ENOENT {
+            } else {
                 if rawDest?.hasSuffix("/") == true {
                     throw Failure(message: "\(rawDest!): No such directory")
                 }
                 let parent = (destPath as NSString).deletingLastPathComponent
                 let parentPath = parent.isEmpty ? "/" : parent
-                guard (try? await fileSystem.stat(parentPath)) == .directory else {
+                guard try await fileSystem.fileType(at: parentPath) == .directory else {
                     throw Failure(message: "\(parentPath): No such directory")
                 }
                 targetIsDirectory = false
@@ -702,11 +762,13 @@ nonisolated extension HostCommands {
                     force: force
                 )
             } else {
-                guard let urls = try await HostModalPresenter.presentDocumentPicker(.openFiles(allowsMultiple: targetIsDirectory)), !urls.isEmpty else {
+                let mode: DocumentPickerMode = directory ? .openFolder : .openFiles(allowsMultiple: targetIsDirectory)
+                guard let urls = try await HostModalPresenter.presentDocumentPicker(mode), !urls.isEmpty else {
                     return 1
                 }
                 writtenPaths = try await importPickedURLs(
                     urls,
+                    directory: directory,
                     fileSystem: fileSystem,
                     destPath: destPath,
                     targetIsDirectory: targetIsDirectory,
@@ -720,7 +782,7 @@ nonisolated extension HostCommands {
             let output = writtenPaths.joined(separator: "\n") + "\n"
             try await invocation.standardOutput.write(Data(output.utf8))
             return 0
-        } catch let error as LinuxError where error == .EPIPE {
+        } catch let error as POSIXError where error.code == .EPIPE {
             return 0
         } catch is CancellationError {
             return 1
@@ -736,7 +798,8 @@ nonisolated extension HostCommands {
 
     private func importPickedURLs(
         _ urls: [URL],
-        fileSystem: LinuxFileSystem,
+        directory: Bool,
+        fileSystem: any GuestFileSystem,
         destPath: String,
         targetIsDirectory: Bool,
         force: Bool
@@ -753,7 +816,17 @@ nonisolated extension HostCommands {
                 reserved: &reserved,
                 fileSystem: fileSystem
             )
-            try await writeSourceURL(url, securityScoped: true, convertImageIfNeeded: false, toGuestPath: guestTarget, fileSystem: fileSystem)
+            let access = url.startAccessingSecurityScopedResource()
+            defer {
+                if access {
+                    url.stopAccessingSecurityScopedResource()
+                }
+            }
+            if directory {
+                try await copyDirectory(url, toGuestPath: guestTarget, fileSystem: fileSystem, force: force)
+            } else {
+                try await writeSourceURL(url, convertImageIfNeeded: false, toGuestPath: guestTarget, fileSystem: fileSystem)
+            }
             written.append(guestTarget)
         }
         return written
@@ -761,7 +834,7 @@ nonisolated extension HostCommands {
 
     private func importPickedProviders(
         _ providers: [PickedPhotoProvider],
-        fileSystem: LinuxFileSystem,
+        fileSystem: any GuestFileSystem,
         destPath: String,
         targetIsDirectory: Bool,
         force: Bool
@@ -798,7 +871,6 @@ nonisolated extension HostCommands {
             )
             try await writeSourceURL(
                 tempFile.url,
-                securityScoped: false,
                 convertImageIfNeeded: isNonNativeImage,
                 toGuestPath: guestTarget,
                 fileSystem: fileSystem
@@ -814,7 +886,7 @@ nonisolated extension HostCommands {
         targetIsDirectory: Bool,
         force: Bool,
         reserved: inout Set<String>,
-        fileSystem: LinuxFileSystem
+        fileSystem: any GuestFileSystem
     ) async throws -> String {
         guard targetIsDirectory else {
             return destPath
@@ -830,7 +902,7 @@ nonisolated extension HostCommands {
                 let exists: Bool = if reserved.contains(candidate) {
                     true
                 } else {
-                    (try? await fileSystem.stat(candidate)) != nil
+                    try await fileSystem.fileType(at: candidate) != nil
                 }
                 guard exists else { break }
                 let nextName = ext.isEmpty ? "\(stem)-\(counter)" : "\(stem)-\(counter).\(ext)"
@@ -842,50 +914,84 @@ nonisolated extension HostCommands {
         return candidate
     }
 
-    private func writeSourceURL(
+    private func copyDirectory(
         _ sourceURL: URL,
-        securityScoped: Bool,
-        convertImageIfNeeded: Bool,
         toGuestPath guestPath: String,
-        fileSystem: LinuxFileSystem
+        fileSystem: any GuestFileSystem,
+        force: Bool
     ) async throws {
-        let access = securityScoped ? sourceURL.startAccessingSecurityScopedResource() : false
-        defer {
-            if access {
-                sourceURL.stopAccessingSecurityScopedResource()
+        try Task.checkCancellation()
+        guard try GuestFileType.hostFileType(at: sourceURL.path) == .directory else {
+            throw Failure(message: "\(sourceURL.lastPathComponent): Not a directory")
+        }
+        let hostDest = try await fileSystem.hostURL(for: guestPath, writable: true, followingLast: false)
+        if let hostDest, hostDest.resolvingSymlinksInPath().pathComponents.starts(with: sourceURL.resolvingSymlinksInPath().pathComponents) {
+            throw Failure(message: "\(guestPath): Cannot copy a directory into itself")
+        }
+        if let existing = try await fileSystem.fileType(at: guestPath) {
+            guard existing == .directory else {
+                throw Failure(message: "\(guestPath): Not a directory")
+            }
+            guard force else {
+                throw Failure(message: "\(guestPath): File exists (use -f to merge)")
+            }
+        } else if let hostDest {
+            try FileManager.default.createDirectory(at: hostDest, withIntermediateDirectories: false)
+        } else {
+            try await fileSystem.createDirectory(guestPath, withIntermediateDirectories: false)
+        }
+
+        let children = try FileManager.default.contentsOfDirectory(at: sourceURL, includingPropertiesForKeys: [.isDirectoryKey])
+        for child in children {
+            let path = guestPath + "/" + child.lastPathComponent
+            if try child.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true {
+                try await copyDirectory(child, toGuestPath: path, fileSystem: fileSystem, force: force)
+            } else {
+                try await writeSourceURL(child, convertImageIfNeeded: false, toGuestPath: path, fileSystem: fileSystem)
             }
         }
+    }
 
-        let values = try sourceURL.resourceValues(forKeys: [.isDirectoryKey])
-        if values.isDirectory == true {
-            throw Failure(message: "\(sourceURL.lastPathComponent): Is a directory")
+    private func writeSourceURL(
+        _ sourceURL: URL,
+        convertImageIfNeeded: Bool,
+        toGuestPath guestPath: String,
+        fileSystem: any GuestFileSystem
+    ) async throws {
+        try Task.checkCancellation()
+        guard try GuestFileType.hostFileType(at: sourceURL.path) == .regular else {
+            throw Failure(message: "\(sourceURL.lastPathComponent): Not a regular file")
         }
-
+        let hostDest = try await fileSystem.hostURL(for: guestPath, writable: true, followingLast: false)
         if convertImageIfNeeded {
             guard let image = try UIImage(data: Data(contentsOf: sourceURL)) else {
                 throw CocoaError(.fileReadCorruptFile, userInfo: [NSURLErrorKey: sourceURL])
             }
             let png = HostPasteStaging.normalizedPNGData(for: image)
-            if let hostDest = await mappedHostURL(forGuestPath: guestPath, requireWritable: true) {
+            if let hostDest {
                 try png.write(to: hostDest, options: .atomic)
             } else {
-                try await fileSystem.writeFile(guestPath, contents: png, permissions: 0o644)
+                try await fileSystem.writeFile(guestPath, contents: png)
             }
             return
         }
 
-        if let hostDest = await mappedHostURL(forGuestPath: guestPath, requireWritable: true) {
-            if FileManager.default.fileExists(atPath: hostDest.path) {
-                try FileManager.default.removeItem(at: hostDest)
+        if let hostDest {
+            let temporary = hostDest.deletingLastPathComponent().appendingPathComponent(".swipterm-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: temporary) }
+            if clonefile(sourceURL.path, temporary.path, 0) != 0 {
+                try FileManager.default.copyItem(at: sourceURL, to: temporary)
             }
-            if clonefile(sourceURL.path, hostDest.path, 0) != 0 {
-                try FileManager.default.copyItem(at: sourceURL, to: hostDest)
+            try Task.checkCancellation()
+            guard rename(temporary.path, hostDest.path) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno)!)
             }
             return
         }
 
-        let data = try Data(contentsOf: sourceURL)
-        try await fileSystem.writeFile(guestPath, contents: data, permissions: 0o644)
+        let data = try Data(contentsOf: sourceURL, options: .alwaysMapped)
+        let permissions = try FileManager.default.attributesOfItem(atPath: sourceURL.path)[.posixPermissions] as! Int
+        try await fileSystem.writeFile(guestPath, contents: data, permissions: permissions & 0o111 == 0 ? 0o644 : 0o755)
     }
 
     private static func pickableType(of provider: NSItemProvider) -> UTType? {
@@ -935,12 +1041,21 @@ nonisolated extension HostCommands {
         guard current.hasPrefix("-") else { return [] }
         let includeShort = !current.hasPrefix("--")
         var candidates: [(value: String, description: String)] = []
-        for option in pickOptions {
-            let long = "--\(option.long)"
-            let used = prior.contains(long) || prior.contains { token in
-                token.hasPrefix("-") && !token.hasPrefix("--") && token.dropFirst().contains(option.short)
+        var used = Set<Character>()
+        for token in prior where token.hasPrefix("-") {
+            if token.hasPrefix("--") {
+                if let option = pickOptions.first(where: { token == "--\($0.long)" || ($0.short == "p" && token == "--photos") }) {
+                    used.insert(option.short)
+                }
+            } else {
+                used.formUnion(token.dropFirst())
             }
-            guard !used else { continue }
+        }
+        if used.contains("p") || used.contains("d") {
+            used.formUnion("pd")
+        }
+        for option in pickOptions where !used.contains(option.short) {
+            let long = "--\(option.long)"
             if includeShort {
                 candidates.append(("-\(option.short)", option.description))
             }

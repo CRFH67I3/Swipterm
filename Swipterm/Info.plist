@@ -17,9 +17,9 @@
 		<string>_adb-tls-connect._tcp</string>
 	</array>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Linux programs in Swipterm can access your location, including in the background.</string>
+	<string>Swipterm uses your approximate location to keep running in the background. Linux programs in Swipterm can also access your location.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Linux programs in Swipterm can access your location, including in the background.</string>
+	<string>Swipterm uses your approximate location to keep running in the background. Linux programs in Swipterm can also access your location.</string>
 	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
 	<dict>
 		<key>PreciseLocation</key>

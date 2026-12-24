@@ -1,0 +1,166 @@
+#if JAILBREAK
+    import Darwin
+    import Foundation
+
+    nonisolated struct CommandLineRequest: Codable {
+        let arguments: [String]
+        let environment: [String: String]
+        let workingDirectory: String
+    }
+
+    nonisolated enum CommandLineConnection {
+        static let bundleIdentifier: String = {
+            let executable = URL(fileURLWithPath: Bundle.main.executablePath!).resolvingSymlinksInPath()
+            return Bundle(url: executable.deletingLastPathComponent())!.bundleIdentifier!
+        }()
+
+        private static let path = "/var/mobile/Library/Caches/\(bundleIdentifier).sock"
+
+        static func listen() throws -> Int32 {
+            unlink(path)
+            return try open { descriptor, address, length in
+                bind(descriptor, address, length) == 0 && Darwin.listen(descriptor, 16) == 0
+            }
+        }
+
+        static func connect() throws -> Int32 {
+            try open { descriptor, address, length in
+                Darwin.connect(descriptor, address, length) == 0
+            }
+        }
+
+        private static func open(_ body: (Int32, UnsafePointer<sockaddr>, socklen_t) -> Bool) throws -> Int32 {
+            let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
+            guard descriptor >= 0 else { throw lastError }
+            configure(descriptor)
+            var address = sockaddr_un()
+            address.sun_family = sa_family_t(AF_UNIX)
+            withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: path.utf8) }
+            let succeeded = withUnsafePointer(to: &address) { pointer in
+                pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    body(descriptor, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+                }
+            }
+            guard succeeded else {
+                let error = lastError
+                close(descriptor)
+                throw error
+            }
+            return descriptor
+        }
+
+        static func configure(_ descriptor: Int32) {
+            _ = fcntl(descriptor, F_SETFD, FD_CLOEXEC)
+            var enabled: Int32 = 1
+            setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout<Int32>.size))
+        }
+
+        static func peerProcess(of descriptor: Int32) throws -> pid_t {
+            var process: pid_t = 0
+            var length = socklen_t(MemoryLayout<pid_t>.size)
+            guard getsockopt(descriptor, SOL_LOCAL, LOCAL_PEERPID, &process, &length) == 0 else { throw lastError }
+            return process
+        }
+
+        static func send(_ request: CommandLineRequest, over descriptor: Int32) throws {
+            let body = try JSONEncoder().encode(request)
+            var length = UInt32(body.count)
+            let sent = withStandardDescriptorsMessage(length: &length) { control, message in
+                control.storeBytes(of: cmsghdr(cmsg_len: socklen_t(controlLength), cmsg_level: SOL_SOCKET, cmsg_type: SCM_RIGHTS), as: cmsghdr.self)
+                control.storeBytes(
+                    of: StandardDescriptors(input: STDIN_FILENO, output: STDOUT_FILENO, error: STDERR_FILENO),
+                    toByteOffset: MemoryLayout<cmsghdr>.size,
+                    as: StandardDescriptors.self
+                )
+                return sendmsg(descriptor, message, 0)
+            }
+            guard sent == MemoryLayout<UInt32>.size else { throw lastError }
+            try body.withUnsafeBytes { try writeAll($0, to: descriptor) }
+        }
+
+        static func receive(from descriptor: Int32) throws -> (CommandLineRequest, StandardDescriptors) {
+            var length: UInt32 = 0
+            var descriptors: StandardDescriptors?
+            let received = withStandardDescriptorsMessage(length: &length) { control, message in
+                let received = recvmsg(descriptor, message, MSG_WAITALL)
+                if received == MemoryLayout<UInt32>.size, message.pointee.msg_controllen == controlLength {
+                    descriptors = control.load(fromByteOffset: MemoryLayout<cmsghdr>.size, as: StandardDescriptors.self)
+                }
+                return received
+            }
+            guard received >= 0 else { throw lastError }
+            guard let descriptors else { throw POSIXError(.EPROTO) }
+            do {
+                var body = Data(count: Int(length))
+                try body.withUnsafeMutableBytes { try readAll($0, from: descriptor) }
+                return try (JSONDecoder().decode(CommandLineRequest.self, from: body), descriptors)
+            } catch {
+                close(descriptors.input)
+                close(descriptors.output)
+                close(descriptors.error)
+                throw error
+            }
+        }
+
+        static func send(status: Int32, over descriptor: Int32) throws {
+            try withUnsafeBytes(of: status) { try writeAll($0, to: descriptor) }
+        }
+
+        static func receiveStatus(from descriptor: Int32) throws -> Int32 {
+            var status: Int32 = 0
+            try withUnsafeMutableBytes(of: &status) { try readAll($0, from: descriptor) }
+            return status
+        }
+
+        private static let controlLength = MemoryLayout<cmsghdr>.size + MemoryLayout<StandardDescriptors>.size
+
+        private static func withStandardDescriptorsMessage(
+            length: inout UInt32,
+            _ body: (UnsafeMutableRawPointer, UnsafeMutablePointer<msghdr>) -> Int
+        ) -> Int {
+            withUnsafeMutableBytes(of: &length) { bytes in
+                var vector = iovec(iov_base: bytes.baseAddress, iov_len: bytes.count)
+                return withUnsafeTemporaryAllocation(byteCount: controlLength, alignment: MemoryLayout<cmsghdr>.alignment) { control in
+                    withUnsafeMutablePointer(to: &vector) { vector in
+                        var message = msghdr()
+                        message.msg_iov = vector
+                        message.msg_iovlen = 1
+                        message.msg_control = control.baseAddress
+                        message.msg_controllen = socklen_t(controlLength)
+                        return body(control.baseAddress!, &message)
+                    }
+                }
+            }
+        }
+
+        private static func writeAll(_ bytes: UnsafeRawBufferPointer, to descriptor: Int32) throws {
+            var rest = bytes[...]
+            while !rest.isEmpty {
+                let count = write(descriptor, UnsafeRawBufferPointer(rebasing: rest).baseAddress, rest.count)
+                if count >= 0 {
+                    rest = rest.dropFirst(count)
+                } else if errno != EINTR {
+                    throw lastError
+                }
+            }
+        }
+
+        private static func readAll(_ bytes: UnsafeMutableRawBufferPointer, from descriptor: Int32) throws {
+            var rest = bytes[...]
+            while !rest.isEmpty {
+                let count = read(descriptor, UnsafeMutableRawBufferPointer(rebasing: rest).baseAddress, rest.count)
+                if count > 0 {
+                    rest = rest.dropFirst(count)
+                } else if count == 0 {
+                    throw POSIXError(.ECONNRESET)
+                } else if errno != EINTR {
+                    throw lastError
+                }
+            }
+        }
+
+        private static var lastError: POSIXError {
+            POSIXError(POSIXErrorCode(rawValue: errno)!)
+        }
+    }
+#endif

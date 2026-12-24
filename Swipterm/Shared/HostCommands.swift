@@ -3,7 +3,9 @@ import Foundation
 import SwiptermKit
 
 nonisolated struct HostCommands: Sendable {
-    let system: LinuxSystem
+    let platform: ContainerPlatform
+    let caller: Caller
+    let system: ContainerSystem
     let store: ContainerStore
     let settings: AppSettings
     let fonts: ImportedFontStore
@@ -30,11 +32,13 @@ nonisolated struct HostCommands: Sendable {
         ("--help", "Show help"),
     ]
 
-    private static let caffeinateModes: [(value: String, description: String)] = [
-        ("on", "Enable background execution"),
-        ("off", "Disable background execution"),
-        ("status", "Show current status"),
-    ]
+    #if !DEBUG && !SIDELOAD
+        private static let caffeinateModes: [(value: String, description: String)] = [
+            ("on", "Enable background execution"),
+            ("off", "Disable background execution"),
+            ("status", "Show current status"),
+        ]
+    #endif
 
     private static let completionShells: [(value: String, description: String)] = [
         ("bash", "Bash completion script"),
@@ -43,41 +47,70 @@ nonisolated struct HostCommands: Sendable {
         ("nushell", "Nushell completion script"),
     ]
 
-    private static let mountCommandEntry: (name: String, arguments: String, description: String) = (
-        "mount",
-        mountCommandArguments,
-        "Mount or list host directories"
-    )
+    struct Command: Sendable {
+        let name: String
+        let arguments: String
+        let description: String
+        var platform: ContainerPlatform?
+        var caller: Caller?
+        var help: String?
+        var alias: String?
 
-    private static var commands: [(name: String, arguments: String, description: String)] {
-        var list: [(name: String, arguments: String, description: String)] = [
-            ("open", "<url|file...>", "Open a URL or preview files on the host"),
-            ("share", "<file|url...>", "Share files or URLs on the host"),
-            ("save", "<file...>", "Save files to the host"),
-            ("pick", "[options] [<dest>]", "Import files or photos from the host"),
-        ]
-        list.append(("location", "[options]", "Read device location"))
-        list.append(("caffeinate", "[\(caffeinateModes.map(\.value).joined(separator: "|"))]", "Manage background execution"))
+        func matches(_ name: String) -> Bool {
+            self.name == name || alias == name
+        }
+
+        func isAvailable(on platform: ContainerPlatform, to caller: Caller) -> Bool {
+            (self.platform == nil || self.platform == platform) && (self.caller == nil || self.caller == caller)
+        }
+
+        var syntax: String {
+            arguments.isEmpty ? name : "\(name) \(arguments)"
+        }
+    }
+
+    private static let allCommands: [Command] = {
+        var list: [Command] = []
+        #if JAILBREAK
+            list.append(Command(name: "exec", arguments: "[options] [<command> [arg...]]", description: "Run a command or shell in the active container", caller: .host, help: execUsage))
+        #endif
+        list.append(contentsOf: [
+            Command(name: "open", arguments: "<url|file...>", description: "Open a URL or preview files on the host"),
+            Command(name: "share", arguments: "<file|url...>", description: "Share files or URLs on the host"),
+            Command(name: "save", arguments: "<file...>", description: "Save files to the host"),
+            Command(name: "pick", arguments: "[options] [<dest>]", description: "Import files, folders or photos from the host", help: pickUsage),
+            Command(name: "location", arguments: "[options]", description: "Read device location", help: locationUsage),
+        ])
+        #if !DEBUG && !SIDELOAD
+            list.append(Command(name: "caffeinate", arguments: "[\(caffeinateModes.map(\.value).joined(separator: "|"))]", description: "Manage background execution"))
+        #endif
+        #if JAILBREAK
+            list.append(Command(name: "xcode", arguments: xcodeArguments, description: xcodeDescription, platform: .macOS, help: xcodeUsage))
+        #endif
         #if DEBUG || SIDELOAD
-            list.append(("jit", "[status|on|off|token <token>]", "Manage JIT compilation"))
+            list.append(Command(name: "jit", arguments: "[status|on|off|token <token>]", description: "Manage JIT compilation", platform: .linux, help: jitUsage))
             if HostExecution.isAvailable {
-                list.append(("host", "[options] [<command> [arg...]]", "Run a command or shell on the host"))
+                list.append(Command(name: "host", arguments: "[options] [<command> [arg...]]", description: "Run a command or shell on the host", caller: .guest, help: hostUsage))
             }
         #endif
         list.append(contentsOf: [
-            mountCommandEntry,
-            ("umount", "<dir>", "Unmount a host directory"),
-            ("port", "[<command>]", "Manage container port forwarding"),
-            ("usb", "[<command>]", "Manage USB devices"),
-            ("container", "<command>", "Manage containers"),
-            ("power", "[options|reset]", "Show or reset power usage statistics"),
-            ("font", "[<command>]", "Manage terminal fonts"),
-            ("tab", "[<command>]", "Manage terminal tabs"),
-            ("reclaim", "", "Reclaim guest memory caches"),
-            ("restart", "", "Restart the active container"),
-            ("completion", "<\(completionShells.map(\.value).joined(separator: "|"))>", "Generate shell completion script"),
+            Command(name: "mount", arguments: mountCommandArguments, description: "Mount or list host directories", help: mountUsage),
+            Command(name: "umount", arguments: "<dir>", description: "Unmount a host directory", help: umountUsage, alias: "unmount"),
+            Command(name: "port", arguments: "[<command>]", description: "Manage container port forwarding", platform: .linux, help: portUsage),
+            Command(name: "usb", arguments: "[<command>]", description: "Manage USB devices", platform: .linux, help: usbUsage),
+            Command(name: "container", arguments: "<command>", description: "Manage containers"),
+            Command(name: "power", arguments: "[options|reset]", description: "Show or reset power usage statistics", help: powerUsageText),
+            Command(name: "font", arguments: "[<command>]", description: "Manage terminal fonts", help: fontUsage),
+            Command(name: "tab", arguments: "[<command>]", description: "Manage terminal tabs", help: tabUsage),
+            Command(name: "reclaim", arguments: "", description: "Reclaim guest memory caches", platform: .linux),
+            Command(name: "restart", arguments: "", description: "Restart the active container"),
+            Command(name: "completion", arguments: "<\(completionShells.map(\.value).joined(separator: "|"))>", description: "Generate shell completion script"),
         ])
         return list
+    }()
+
+    private static func commands(for platform: ContainerPlatform, caller: Caller) -> [Command] {
+        allCommands.filter { $0.isAvailable(on: platform, to: caller) }
     }
 
     private static let accuracyLevels: [(value: String, description: String)] = [
@@ -97,11 +130,12 @@ nonisolated struct HostCommands: Sendable {
         ("h", "help", nil, "Show help"),
     ]
 
-    private static let swiptermUsage = usage("swipterm <command> [options]", [
-        ("commands", (commands + [("help", "[command]", "Show help for a command")]).map {
-            ($0.arguments.isEmpty ? $0.name : "\($0.name) \($0.arguments)", $0.description)
-        }),
-    ])
+    private var swiptermUsage: String {
+        let rows = Self.commands(for: platform, caller: caller).map { ($0.syntax, $0.description) }
+        return Self.usage("swipterm <command> [options]", [
+            ("commands", rows + [("help [command]", "Show help for a command")]),
+        ])
+    }
 
     private static let locationUsage = usage("swipterm location [options]", [
         ("options", locationOptions.map { option in
@@ -110,7 +144,9 @@ nonisolated struct HostCommands: Sendable {
         ("levels", accuracyLevels.map { ($0.value, $0.description) }),
     ])
 
-    private static let caffeinateUsage = commandUsage("caffeinate")
+    #if !DEBUG && !SIDELOAD
+        private static let caffeinateUsage = commandUsage("caffeinate")
+    #endif
     private static let completionUsage = commandUsage("completion")
 
     static func usage(_ synopsis: String, _ sections: [(title: String, rows: [(syntax: String, description: String)])]) -> String {
@@ -126,7 +162,7 @@ nonisolated struct HostCommands: Sendable {
     }
 
     static func commandUsage(_ name: String, invokedAs commandName: String? = nil) -> String {
-        let command = commands.first { $0.name == name }!
+        let command = allCommands.first { $0.name == name }!
         let prefix = commandName ?? "swipterm \(name)"
         return command.arguments.isEmpty ? "usage: \(prefix)\n" : "usage: \(prefix) \(command.arguments)\n"
     }
@@ -153,58 +189,45 @@ nonisolated struct HostCommands: Sendable {
         let timestamp: String
     }
 
-    func register(on runtime: LinuxRuntime) async throws {
+    func register(on runtime: any ContainerRuntime) async throws {
+        let fileSystem = runtime.fileSystem
         try await runtime.registerCommand(named: "swipterm") { invocation in
-            try await handleSwipterm(invocation)
+            try await run(Invocation(invocation, fileSystem: fileSystem))
         }
         for name in ["open", "xdg-open"] {
             try await runtime.registerCommand(named: name) { invocation in
-                try await handleOpen(invocation, arguments: invocation.arguments[...], commandName: name, strictHelp: false)
+                try await handleOpen(Invocation(invocation, fileSystem: fileSystem), arguments: invocation.arguments[...], commandName: name, strictHelp: false)
             }
         }
         try await HostFetchCommand.register(on: runtime, store: store)
-        try await ShellCompletion.install(on: runtime.fileSystem)
+        try await ShellCompletion.install(on: runtime.fileSystem, platform: platform)
     }
 
-    private func handleSwipterm(_ invocation: HostCommandInvocation) async throws -> Int32 {
+    func run(_ invocation: Invocation) async throws -> Int32 {
         guard let subcommand = invocation.arguments.first else {
-            try await invocation.standardError.write(Data(Self.swiptermUsage.utf8))
+            try await invocation.standardError.write(Data(swiptermUsage.utf8))
             return 2
         }
         let rest = invocation.arguments.dropFirst()
-        switch subcommand {
-        case "-h", "--help":
-            try await invocation.standardOutput.write(Data(Self.swiptermUsage.utf8))
+        let topic = subcommand == "help" ? rest.first : subcommand
+        guard let topic, subcommand != "-h", subcommand != "--help" else {
+            try await invocation.standardOutput.write(Data(swiptermUsage.utf8))
             return 0
-        case "help":
-            guard let topic = rest.first else {
-                try await invocation.standardOutput.write(Data(Self.swiptermUsage.utf8))
-                return 0
-            }
-            let helpText: String? = switch topic {
-            case "open": Self.commandUsage("open")
-            case "share": Self.commandUsage("share")
-            case "save": Self.commandUsage("save")
-            case "pick": Self.pickUsage
-            case "mount": Self.mountUsage
-            case "umount", "unmount": Self.umountUsage
-            case "port": Self.portUsage
-            case "usb": Self.usbUsage
-            case "container": Self.containerUsage
-            case "power": Self.powerUsageText
-            case "font": Self.fontUsage
-            case "tab": Self.tabUsage
-            case "reclaim": Self.commandUsage("reclaim")
-            case "restart": Self.commandUsage("restart")
-            case "completion": Self.completionUsage
-            default: Self.conditionalHelpText(for: topic)
-            }
-            guard let helpText else {
-                try await invocation.standardError.write(Data("swipterm: unknown command: \(topic)\n".utf8))
-                return 2
-            }
-            try await invocation.standardOutput.write(Data(helpText.utf8))
+        }
+        if subcommand == "__complete" {
+            return try await handleCompleteQuery(invocation, arguments: rest)
+        }
+        let command = Self.commands(for: platform, caller: caller).first { $0.matches(topic) }
+        if subcommand == "help", let command {
+            let help = command.name == "container" ? containerUsage : command.help ?? Self.commandUsage(command.name)
+            try await invocation.standardOutput.write(Data(help.utf8))
             return 0
+        }
+        switch command?.name {
+        #if JAILBREAK
+            case "exec":
+                return try await handleExec(invocation, arguments: rest)
+        #endif
         case "open":
             return try await handleOpen(invocation, arguments: rest, commandName: "swipterm open", strictHelp: true)
         case "share":
@@ -215,17 +238,23 @@ nonisolated struct HostCommands: Sendable {
             return try await handlePick(invocation, arguments: rest)
         case "location":
             return try await handleLocation(invocation, arguments: rest)
-        case "caffeinate":
-            return try await handleCaffeinate(invocation, arguments: rest)
+        #if !DEBUG && !SIDELOAD
+            case "caffeinate":
+                return try await handleCaffeinate(invocation, arguments: rest)
+        #endif
         #if DEBUG || SIDELOAD
             case "jit":
                 return try await handleJIT(invocation, arguments: rest)
-            case "host" where HostExecution.isAvailable:
+            case "host":
                 return try await handleHost(invocation, arguments: rest)
+        #endif
+        #if JAILBREAK
+            case "xcode":
+                return try await handleXcode(invocation, arguments: rest)
         #endif
         case "mount":
             return try await handleMount(invocation, arguments: rest)
-        case "umount", "unmount":
+        case "umount":
             return try await handleUnmount(invocation, arguments: rest)
         case "port":
             return try await handlePort(invocation, arguments: rest)
@@ -244,85 +273,67 @@ nonisolated struct HostCommands: Sendable {
         case "restart":
             return try await handleRestart(invocation, arguments: rest)
         case "completion":
-            return try await Self.handleCompletion(invocation, arguments: rest)
-        case "__complete":
-            return try await handleCompleteQuery(invocation, arguments: rest)
+            return try await handleCompletion(invocation, arguments: rest)
         default:
-            try await invocation.standardError.write(Data("swipterm: unknown command: \(subcommand)\n".utf8))
+            try await invocation.standardError.write(Data("swipterm: unknown command: \(topic)\n".utf8))
             return 2
         }
     }
 
-    private static func conditionalHelpText(for topic: String) -> String? {
-        if topic == "location" {
-            return locationUsage
-        }
-        if topic == "caffeinate" {
-            return caffeinateUsage
-        }
-        #if DEBUG || SIDELOAD
-            if topic == "jit" {
-                return jitUsage
+    #if !DEBUG && !SIDELOAD
+        private func handleCaffeinate(
+            _ invocation: Invocation,
+            arguments: ArraySlice<String>
+        ) async throws -> Int32 {
+            if arguments.count > 1 {
+                try await invocation.standardError.write(Data(Self.caffeinateUsage.utf8))
+                return 2
             }
-            if topic == "host", HostExecution.isAvailable {
-                return hostUsage
-            }
-        #endif
-        return nil
-    }
-
-    private func handleCaffeinate(
-        _ invocation: HostCommandInvocation,
-        arguments: ArraySlice<String>
-    ) async throws -> Int32 {
-        if arguments.count > 1 {
-            try await invocation.standardError.write(Data(Self.caffeinateUsage.utf8))
-            return 2
-        }
-        switch arguments.first {
-        case nil, "on":
-            do {
-                try await location.enableCaffeinateFromCommand()
+            switch arguments.first {
+            case nil, "on":
+                do {
+                    try await location.enableCaffeinateFromCommand()
+                    return 0
+                } catch is CancellationError {
+                    return 1
+                } catch {
+                    try await invocation.standardError.write(Data("swipterm caffeinate: \(error.localizedDescription)\n".utf8))
+                    return 1
+                }
+            case "off":
+                await location.setCaffeinateEnabled(false)
                 return 0
-            } catch is CancellationError {
-                return 1
-            } catch {
-                try await invocation.standardError.write(Data("swipterm caffeinate: \(error.localizedDescription)\n".utf8))
-                return 1
+            case "status":
+                let enabled = await MainActor.run { settings.isCaffeinateEnabled && location.isKeepingBackgroundAlive }
+                try await invocation.standardOutput.write(Data((enabled ? "enabled\n" : "disabled\n").utf8))
+                return 0
+            case "-h", "--help":
+                try await invocation.standardOutput.write(Data(Self.caffeinateUsage.utf8))
+                return 0
+            default:
+                try await invocation.standardError.write(Data(Self.caffeinateUsage.utf8))
+                return 2
             }
-        case "off":
-            await location.setCaffeinateEnabled(false)
-            return 0
-        case "status":
-            let enabled = await MainActor.run { settings.isCaffeinateEnabled }
-            try await invocation.standardOutput.write(Data((enabled ? "enabled\n" : "disabled\n").utf8))
-            return 0
-        case "-h", "--help":
-            try await invocation.standardOutput.write(Data(Self.caffeinateUsage.utf8))
-            return 0
-        default:
-            try await invocation.standardError.write(Data(Self.caffeinateUsage.utf8))
-            return 2
         }
-    }
+    #endif
 
-    private static func handleCompletion(
-        _ invocation: HostCommandInvocation,
+    private func handleCompletion(
+        _ invocation: Invocation,
         arguments: ArraySlice<String>
     ) async throws -> Int32 {
         guard arguments.count == 1, let target = arguments.first else {
-            try await invocation.standardError.write(Data(completionUsage.utf8))
+            try await invocation.standardError.write(Data(Self.completionUsage.utf8))
             return 2
         }
         switch target {
         case "-h", "--help":
-            try await invocation.standardOutput.write(Data(completionUsage.utf8))
+            try await invocation.standardOutput.write(Data(Self.completionUsage.utf8))
             return 0
         case "bash":
             try await invocation.standardOutput.write(Data(ShellCompletion.bashScript.utf8))
             return 0
         case "zsh":
-            try await invocation.standardOutput.write(Data(ShellCompletion.zshScript.utf8))
+            try await invocation.standardOutput.write(Data(ShellCompletion.zshScript(for: platform).utf8))
             return 0
         case "fish":
             try await invocation.standardOutput.write(Data(ShellCompletion.fishScript.utf8))
@@ -331,13 +342,13 @@ nonisolated struct HostCommands: Sendable {
             try await invocation.standardOutput.write(Data(ShellCompletion.nushellScript.utf8))
             return 0
         default:
-            try await invocation.standardError.write(Data("swipterm completion: unsupported shell: \(target)\n\(completionUsage)".utf8))
+            try await invocation.standardError.write(Data("swipterm completion: unsupported shell: \(target)\n\(Self.completionUsage)".utf8))
             return 2
         }
     }
 
     private func handleCompleteQuery(
-        _ invocation: HostCommandInvocation,
+        _ invocation: Invocation,
         arguments: ArraySlice<String>
     ) async throws -> Int32 {
         var descriptions = false
@@ -357,9 +368,16 @@ nonisolated struct HostCommands: Sendable {
             await fonts.bootstrap()
         }
         let needsSystemFonts = words.count >= 2 && words[0] == "font" && words[1] == "use"
+        #if JAILBREAK
+            let needsXcodeAccounts = words.count >= 4 && words[0] == "xcode" && words[1] == "account"
+                && (words[2] == "login" || words[2] == "logout")
+            let xcodeAccounts = needsXcodeAccounts ? await xcodeAccountCompletionNames() : []
+        #else
+            let xcodeAccounts: [String] = []
+        #endif
         let state = await MainActor.run {
-            let otherContainers = store.containers.filter { $0.id != store.activeContainerID }.map(\.metadata.name)
-            let allContainers = store.containers.map { ($0.metadata.name, $0.id) }
+            let otherContainers = store.containers.filter { $0.id != store.activeContainerID }.map { ($0.metadata.name, $0.metadata.platform) }
+            let allContainers = store.containers.map { ($0.metadata.name, $0.id, $0.metadata.platform) }
             let activeMounts = hostMounts.entries.map { ($0.mount.guestPath, $0.mount.displayHost) }
             var unforwardedPorts: [(String, String)] = []
             var forwardedPorts: [(String, String)] = []
@@ -384,10 +402,11 @@ nonisolated struct HostCommands: Sendable {
                 importedFonts: importedFonts,
                 allMonospaceFonts: allMonospace,
                 tabs: tabs,
-                usb: usbCompletionState()
+                usb: usbCompletionState(),
+                xcodeAccounts: xcodeAccounts
             )
         }
-        let items = Self.completionCandidates(for: words, state: state)
+        let items = Self.completionCandidates(for: words, state: state, platform: platform, caller: caller)
         guard !items.isEmpty else {
             return 0
         }
@@ -405,8 +424,11 @@ nonisolated struct HostCommands: Sendable {
 
     private static func completionCandidates(
         for words: [String],
-        state: CompletionState
+        state: CompletionState,
+        platform: ContainerPlatform,
+        caller: Caller
     ) -> [(value: String, description: String)] {
+        let commands = commands(for: platform, caller: caller)
         let subcommands = commands.map { (value: $0.name, description: $0.description) }
         let first = words[0]
         if words.count == 1 {
@@ -422,18 +444,23 @@ nonisolated struct HostCommands: Sendable {
         if prior.contains("--") {
             return []
         }
-
-        switch first {
-        case "help":
+        if first == "help" {
             guard words.count == 2, !current.hasPrefix("-") else { return [] }
             return subcommands.filter { $0.value.hasPrefix(current) }
+        }
 
+        switch commands.first(where: { $0.matches(first) })?.name {
         case "completion":
             if current.hasPrefix("-") {
                 return helpFlags.filter { $0.value.hasPrefix(current) }
             }
             guard words.count == 2 else { return [] }
             return completionShells.filter { $0.value.hasPrefix(current) }
+
+        #if JAILBREAK
+            case "exec":
+                return execCompletionCandidates(for: Array(words.dropFirst()))
+        #endif
 
         case "open", "share", "save", "reclaim", "restart":
             guard current.hasPrefix("-") else { return [] }
@@ -445,6 +472,8 @@ nonisolated struct HostCommands: Sendable {
         case "container":
             return containerCompletionCandidates(
                 for: Array(words.dropFirst()),
+                platform: platform,
+                caller: caller,
                 otherContainers: state.otherContainers,
                 allContainers: state.allContainers
             )
@@ -452,7 +481,7 @@ nonisolated struct HostCommands: Sendable {
         case "mount":
             return mountCompletionCandidates(for: Array(words.dropFirst()))
 
-        case "umount", "unmount":
+        case "umount":
             return unmountCompletionCandidates(for: Array(words.dropFirst()), mounts: state.mounts)
 
         case "port":
@@ -486,16 +515,23 @@ nonisolated struct HostCommands: Sendable {
                 guard words.count == 2 else { return [] }
                 return jitModes.filter { $0.value.hasPrefix(current) }
 
-            case "host" where HostExecution.isAvailable:
+            case "host":
                 return hostCompletionCandidates(for: Array(words.dropFirst()))
         #endif
 
-        case "caffeinate":
-            if current.hasPrefix("-") {
-                return helpFlags.filter { $0.value.hasPrefix(current) }
-            }
-            guard words.count == 2 else { return [] }
-            return caffeinateModes.filter { $0.value.hasPrefix(current) }
+        #if JAILBREAK
+            case "xcode":
+                return xcodeCompletionCandidates(for: Array(words.dropFirst()), accounts: state.xcodeAccounts)
+        #endif
+
+        #if !DEBUG && !SIDELOAD
+            case "caffeinate":
+                if current.hasPrefix("-") {
+                    return helpFlags.filter { $0.value.hasPrefix(current) }
+                }
+                guard words.count == 2 else { return [] }
+                return caffeinateModes.filter { $0.value.hasPrefix(current) }
+        #endif
 
         case "location":
             if let previous, previous == "--accuracy" || isShortAccuracyOption(previous) {
@@ -542,7 +578,7 @@ nonisolated struct HostCommands: Sendable {
     }
 
     private func handleLocation(
-        _ invocation: HostCommandInvocation,
+        _ invocation: Invocation,
         arguments: ArraySlice<String>
     ) async throws -> Int32 {
         let options: LocationOptions
@@ -566,7 +602,7 @@ nonisolated struct HostCommands: Sendable {
                 try await Self.writeLocation(location, accuracyAuthorization: accuracyAuth, json: options.json, to: invocation.standardOutput)
             }
             return 0
-        } catch let error as LinuxError where error == .EPIPE {
+        } catch let error as POSIXError where error.code == .EPIPE {
             return 0
         } catch is CancellationError {
             return 1
@@ -691,7 +727,7 @@ nonisolated struct HostCommands: Sendable {
     }
 
     private func streamLocations(
-        _ invocation: HostCommandInvocation,
+        _ invocation: Invocation,
         options: LocationOptions
     ) async throws {
         let stream = AsyncThrowingStream<(CLLocation, CLAccuracyAuthorization), any Error> { continuation in
@@ -727,7 +763,7 @@ nonisolated struct HostCommands: Sendable {
         _ location: CLLocation,
         accuracyAuthorization: CLAccuracyAuthorization,
         json: Bool,
-        to output: LinuxPipeWriter
+        to output: PipeWriter
     ) async throws {
         let line: Data
         if json {

@@ -22,7 +22,7 @@ nonisolated extension HostCommands {
 
     static let umountUsage = "usage: swipterm umount <dir>\n"
 
-    func handleMount(_ invocation: HostCommandInvocation, arguments: ArraySlice<String>) async throws -> Int32 {
+    func handleMount(_ invocation: Invocation, arguments: ArraySlice<String>) async throws -> Int32 {
         var pick = false
         var readOnly = false
         var persist = false
@@ -104,7 +104,7 @@ nonisolated extension HostCommands {
                 }
                 let explicitGuestPath: String?
                 if let rawGuest = positional.first {
-                    guard let normalized = HostMount.normalizedGuestPath(rawGuest, relativeTo: invocation.workingDirectory) else {
+                    guard let normalized = HostMount.normalizedGuestPath(rawGuest, relativeTo: invocation.guestWorkingDirectory) else {
                         throw HostMountError.invalidGuestPath(rawGuest)
                     }
                     explicitGuestPath = normalized
@@ -144,12 +144,12 @@ nonisolated extension HostCommands {
                 return 2
             }
 
-            guard let hostPath = HostMount.normalizedHostPath(positional[0]) else {
+            guard let hostPath = HostMount.normalizedHostPath(caller == .host ? invocation.path(positional[0]) : positional[0]) else {
                 throw HostMountError.invalidHostPath(positional[0])
             }
             let guestPath: String
             if positional.count == 2 {
-                guard let normalized = HostMount.normalizedGuestPath(positional[1], relativeTo: invocation.workingDirectory) else {
+                guard let normalized = HostMount.normalizedGuestPath(positional[1], relativeTo: invocation.guestWorkingDirectory) else {
                     throw HostMountError.invalidGuestPath(positional[1])
                 }
                 guestPath = normalized
@@ -163,7 +163,7 @@ nonisolated extension HostCommands {
                 Data("Mounted \(item.hostPath) \(item.isReadOnly ? "read-only" : "read-write") at \(item.guestPath)\n".utf8)
             )
             return 0
-        } catch let error as LinuxError where error == .EPIPE {
+        } catch let error as POSIXError where error.code == .EPIPE {
             return 0
         } catch is CancellationError {
             return 1
@@ -176,7 +176,7 @@ nonisolated extension HostCommands {
         }
     }
 
-    func handleUnmount(_ invocation: HostCommandInvocation, arguments: ArraySlice<String>) async throws -> Int32 {
+    func handleUnmount(_ invocation: Invocation, arguments: ArraySlice<String>) async throws -> Int32 {
         var positional: [String] = []
         var parsingOptions = true
 
@@ -207,12 +207,12 @@ nonisolated extension HostCommands {
                 }
                 return try hostMounts.resolveUnmountTarget(
                     positional[0],
-                    workingDirectory: invocation.workingDirectory
+                    workingDirectory: invocation.guestWorkingDirectory
                 )
             }
             try await hostMounts.unmount(guestPath: guestPath, removeSaved: true)
             return 0
-        } catch let error as LinuxError where error == .EPIPE {
+        } catch let error as POSIXError where error.code == .EPIPE {
             return 0
         } catch is CancellationError {
             return 1

@@ -47,6 +47,7 @@ enum AppDatabase {
                 t.add(column: "isEnabled", .boolean).notNull().defaults(to: true)
             }
         }
+        migrator.registerMigration("0.1.6", migrate: addContainerPlatform)
         return migrator
     }()
 
@@ -126,6 +127,12 @@ enum AppDatabase {
                 sql: "UPDATE container_jobs SET source = ? WHERE id = ?",
                 arguments: [String(decoding: JSONSerialization.data(withJSONObject: migrated), as: UTF8.self), row["id"] as String]
             )
+        }
+    }
+
+    private nonisolated static func addContainerPlatform(_ db: Database) throws {
+        try db.alter(table: "containers") { t in
+            t.add(column: "platform", .text).notNull().defaults(to: ContainerPlatform.linux.rawValue)
         }
     }
 

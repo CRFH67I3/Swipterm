@@ -4,14 +4,16 @@
 
 <h1 align="center">Swipterm</h1>
 
-<p align="center">A Linux environment and Ghostty-based terminal for iOS.</p>
+<p align="center">A container environment and Ghostty-based terminal for iOS.</p>
 
 ## Features
 
-- **Any distribution, any Linux kernel**: Boots unmodified ARM64 Linux kernels from built-in distros or your own rootfs.
+- **Any distribution, any Linux kernel**: Boots unmodified ARM64 Linux kernels from built-in distros, container images or your own rootfs.
+- **macOS containers**: Runs macOS programs natively on jailbroken devices, including Homebrew and Xcode.
 - **Fast out of the box**: Powered by a custom ARM64 emulator in [SwiptermKit](https://github.com/swipt-automation/SwiptermKit) that stays fast even without JIT.
 - **Optional automatic JIT**: Automatically enables native ARM64 JIT via Swipt on sideloaded builds.
 - **Native Ghostty terminal**: Built on `libghostty` with native iOS host integration.
+- **Host access**: Mounts host directories and attaches USB devices over USB/IP.
 
 ## Installation
 
@@ -75,19 +77,15 @@ APT repository:
 https://apt.swipt.io/nightly/
 ```
 
-## Run in the background
-
-To run in the background using low-precision location (which does not actually activate your GPS or drain your battery), run `swipterm caffeinate` in the terminal. This turns on background execution and shows a toggle in Settings.
-
 ## Benchmarks
 
-| Benchmark                                     | Swipterm (with JIT) | Swipterm | iSH-arm64           | iSH                  |
-|-----------------------------------------------|---------------------|----------|---------------------|----------------------|
-| Lua 5.4.9 (`make -j6`)                        | **10.39s**          | 26.60s   | 39.86s              | 88.21s               |
-| Git 2.52.0 (`tar -xf` + `git add`)            | **3.44s**           | 6.06s    | 19.52s              | 48.38s               |
-| sing-box 1.14.4 (`go build -p 6`, cold cache) | **138.03s**         | 291.38s  | Crashed (`SIGSEGV`) | Crashed (`SIGSEGV`)  |
-| Ninja 1.12.1 (CMake Release, `-j6`)           | **32.71s**          | 82.40s   | 126.15s             | Crashed (`SIGILL`)   |
-| ripgrep 14.1.1 (`cargo build --release -j6`)  | **416.14s**         | 773.68s  | Crashed (`ENOMEM`)  | Crashed (Cargo hang) |
+iPhone 15 Pro, with GCC on Linux and Clang on macOS.
+
+| Benchmark                           | Swipterm (macOS) | Swipterm (with JIT) | Swipterm | iSH-arm64      | iSH     |
+|-------------------------------------|------------------|---------------------|----------|----------------|---------|
+| Lua 5.4.9 (`make -j6`)              | **2.36s**        | 11.71s              | 31.89s   | 39.95s         | 110.44s |
+| Git 2.52.0 (`tar -xf` + `git add`)  | 6.01s            | **2.23s**           | 7.58s    | 20.95s         | 55.29s  |
+| Ninja 1.12.1 (CMake Release, `-j6`) | **5.85s**        | 32.99s              | 111.06s  | Failed (CMake) | —       |
 
 ## License
 

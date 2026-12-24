@@ -11,7 +11,7 @@ enum ContainerRoute: Hashable {
 struct ContainerListSection<Row: View, CreationRow: View>: View {
     let onCreate: () -> Void
     let onImport: () -> Void
-    @ViewBuilder let row: (LinuxContainer) -> Row
+    @ViewBuilder let row: (Container) -> Row
     @ViewBuilder let creationRow: (ContainerCreation) -> CreationRow
 
     @Environment(ContainerStore.self) private var store
@@ -43,7 +43,7 @@ struct ContainerListSection<Row: View, CreationRow: View>: View {
 }
 
 struct ContainerLabel: View {
-    let container: LinuxContainer
+    let container: Container
 
     @Environment(ContainerStore.self) private var store
 
@@ -157,7 +157,7 @@ struct ContainerImporterModifier: ViewModifier {
     @Binding var isPresented: Bool
     let onCreated: (ContainerCreation) -> Void
 
-    @Environment(LinuxSystem.self) private var system
+    @Environment(ContainerSystem.self) private var system
     @State private var failure: String?
 
     func body(content: Content) -> some View {
