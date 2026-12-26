@@ -59,7 +59,7 @@
         var shortcut: TerminalShortcut? {
             guard let formula else { return nil }
             let brew = "\(MacOSSoftware.homebrewPrefix)/bin/brew"
-            let command = "/usr/bin/env HOMEBREW_NO_ASK=1 HOMEBREW_NO_AUTO_UPDATE=1 \(brew) install \(formula)"
+            let command = "/usr/bin/env HOMEBREW_NO_ASK=1 \(brew) install \(formula)"
             return TerminalShortcut(name: "Homebrew", command: command)
         }
     }

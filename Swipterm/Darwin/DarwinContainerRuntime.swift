@@ -171,28 +171,30 @@
         }
 
         func homebrewEnvironment(of account: DarwinAccount) async throws -> [String: String] {
-            // Homebrew updates itself with git, which comes with Xcode.
-            try await environment(of: account).merging([
-                "SHELL": "/bin/bash", "HOMEBREW_NO_ASK": "1", "HOMEBREW_NO_AUTO_UPDATE": "1",
-            ]) { $1 }
+            try await environment(of: account).merging(["SHELL": "/bin/bash", "HOMEBREW_NO_ASK": "1"]) { $1 }
         }
 
-        /// Homebrew builds from source on versions of macOS older than HOMEBREW_MACOS_OLDEST_SUPPORTED. The bottles for that
-        /// version are installed when HOMEBREW_FAKE_MACOS names it.
         func updateHomebrewEnvironment() async throws {
             let path = "/etc/homebrew/brew.env"
             let existing = try await String(decoding: fileSystem.contentsIfPresent(at: path) ?? Data(), as: UTF8.self)
             var lines = existing.split(separator: "\n", omittingEmptySubsequences: false).filter { !$0.hasPrefix("HOMEBREW_FAKE_MACOS=") }
-            if let version = try await homebrewSystemVersion() {
-                let end = lines.last == "" ? lines.endIndex - 1 : lines.endIndex
-                lines.replaceSubrange(end..., with: ["HOMEBREW_FAKE_MACOS=\(version)", ""])
+            if lines.last == "" { lines.removeLast() }
+            // Auto-update turns the release archive into a Git checkout before the first install.
+            for key in ["HOMEBREW_NO_AUTO_UPDATE", "HOMEBREW_FORCE_API_AUTO_UPDATE"] {
+                if lines.contains(where: { $0.hasPrefix("\(key)=") }) { continue }
+                lines.append("\(key)=1")
             }
-            let contents = lines.joined(separator: "\n")
+            if let version = try await homebrewSystemVersion() {
+                lines.append("HOMEBREW_FAKE_MACOS=\(version)")
+            }
+            let contents = lines.joined(separator: "\n") + "\n"
             guard contents != existing else { return }
             try await fileSystem.createDirectory("/etc/homebrew", withIntermediateDirectories: true)
             try await fileSystem.writeFile(path, contents: Data(contents.utf8))
         }
 
+        /// Homebrew builds from source on versions of macOS older than HOMEBREW_MACOS_OLDEST_SUPPORTED. The bottles for that
+        /// version are installed when HOMEBREW_FAKE_MACOS names it.
         private func homebrewSystemVersion() async throws -> String? {
             guard let script = try await fileSystem.contentsIfPresent(at: "\(MacOSSoftware.homebrewPrefix)/Library/Homebrew/brew.sh") else {
                 return nil

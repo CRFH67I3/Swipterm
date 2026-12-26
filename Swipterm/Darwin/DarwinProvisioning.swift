@@ -17,6 +17,7 @@
                 if try await container.fileSystem.fileType(at: "\(MacOSSoftware.homebrewPrefix)/bin/brew") == nil {
                     try await installHomebrew(in: container, as: user, for: creation, console: console)
                 }
+                try await container.updateHomebrewEnvironment()
                 let packages = setup.software.homebrewPackages
                 if !packages.isEmpty {
                     console.appendStep(String(localized: "Installing Packages"))
@@ -74,7 +75,6 @@
                 )
             }
             _ = try await runtime.run("/bin/mv", arguments: [staging, prefix], as: "root")
-            try await container.updateHomebrewEnvironment()
         }
 
         private func install(
