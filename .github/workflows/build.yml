@@ -2,20 +2,14 @@ name: Build
 
 on:
   workflow_dispatch:
-    inputs:
-      release:
-        description: Release the current nightly as a stable version
-        type: boolean
-        default: false
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.release && 'release' || 'build' }}
-  cancel-in-progress: ${{ !inputs.release }}
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   calculate_version:
     name: Calculate version
-    if: ${{ !inputs.release }}
     runs-on: ubuntu-latest
     outputs:
       app_changed: ${{ steps.outputs.outputs.app_changed }}
@@ -320,45 +314,5 @@ jobs:
           for cache in $CACHES; do
             retry delete "repos/$GITHUB_REPOSITORY/actions/caches/$cache"
           done
-        env:
-          GH_TOKEN: ${{ github.token }}
-  release:
-    name: Release
-    if: inputs.release && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
-        with:
-          fetch-depth: 0
-      - name: Setup Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Release
-        run: |-
-          source .github/github.sh
-          retry gh release download nightly -D build --clobber \
-            -p Swipterm.ipa -p Swipterm.tipa -p Swipterm-iphoneos-arm64.deb -p Swipterm-iphoneos-arm64e.deb \
-            -p Swipterm-iOS.dSYMs.zip -p metadata.json -p icon.png
-          go run ./internal/cmd/ci verify_nightly
-          TAG=v$(jq -r .version build/metadata.json)
-          if retry gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --silent 2> /dev/null || [ -n "$(retry drafts "$TAG")" ]; then
-            echo "$TAG already exists" >&2
-            exit 1
-          fi
-          if PREVIOUS=$(retry gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name); then
-            NOTES=$(git log --format='* %s' "$PREVIOUS..nightly")
-          else
-            NOTES=$(git log --format='* %s' nightly)
-          fi
-          git checkout --detach 'nightly^{commit}'
-          go run ./internal/cmd/ci restamp_debs
-          go run ./internal/cmd/ci metadata
-          retry create_draft "$TAG" --target "$(git rev-parse 'nightly^{commit}')" --notes "$NOTES" \
-            build/Swipterm.ipa build/Swipterm.tipa build/Swipterm-iphoneos-arm64.deb build/Swipterm-iphoneos-arm64e.deb build/Swipterm-iOS.dSYMs.zip build/metadata.json build/icon.png
         env:
           GH_TOKEN: ${{ github.token }}
