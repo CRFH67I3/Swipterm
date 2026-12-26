@@ -79,15 +79,18 @@
         let token: String
     }
 
-    nonisolated struct TrustedPhoneNumber: Sendable {
+    nonisolated struct TrustedPhoneNumber: Sendable, Decodable {
+        private enum CodingKeys: String, CodingKey {
+            case id
+            case displayNumber = "numberWithDialCode"
+        }
+
         let id: Int
         let displayNumber: String
     }
 
-    nonisolated struct XcodeAccountAuthPrompt: Sendable {
-        let inform: @Sendable (String) async throws -> Void
-        let readVerificationCode: @Sendable (_ allowSMS: Bool) async throws -> String
-        let choosePhoneNumber: @Sendable ([TrustedPhoneNumber]) async throws -> TrustedPhoneNumber
+    nonisolated protocol XcodeAccountAuthPrompt: AppleDeveloperPrompt {
+        func inform(_ message: String) async throws
     }
 
     nonisolated enum XcodeAccountAuth {
@@ -110,13 +113,9 @@
             "x-apple-id-session-id": "X-Apple-ID-Session-Id",
         ]
 
-        static func signIn(
-            username: String,
-            password: String,
-            anisette: any AnisetteProvider,
-            prompt: XcodeAccountAuthPrompt
-        ) async throws -> XcodeAccountCredentials {
+        static func signIn(anisette: any AnisetteProvider, prompt: any XcodeAccountAuthPrompt) async throws -> XcodeAccountCredentials {
             let api = try AppleIDAuthSupportAPI.load()
+            let (username, password) = try await prompt.credentials()
             let clock = ServerClock()
             await clock.probe(url: defaultAuthURL)
 
@@ -649,7 +648,7 @@
             authMethod: String?,
             anisette: any AnisetteProvider,
             clock: ServerClock,
-            prompt: XcodeAccountAuthPrompt
+            prompt: any XcodeAccountAuthPrompt
         ) async throws -> TwoFactorOutcome {
             let configuration = URLSessionConfiguration.ephemeral
             configuration.timeoutIntervalForRequest = 60
@@ -660,52 +659,14 @@
             var continuationHeaders: [String: String] = [:]
             var sessionHeaders: [String: String] = [:]
 
-            if authMethod == "secondaryAuth" {
-                return try await completeSMSTwoFactor(
-                    material: initialMaterial,
-                    anisette: anisette,
-                    clock: clock,
-                    session: session,
-                    continuationHeaders: &continuationHeaders,
-                    sessionHeaders: &sessionHeaders,
-                    prompt: prompt
-                )
-            }
-
-            let (_, triggerResponse) = try await performGSAHTTPRequest(
-                url: trustedDeviceURL,
-                method: "GET",
-                accept: "application/x-buddyml",
-                contentType: nil,
-                body: nil,
-                extraHeaders: [:],
-                material: initialMaterial,
-                anisette: anisette,
-                clock: clock,
-                session: session,
-                continuationHeaders: &continuationHeaders,
-                sessionHeaders: &sessionHeaders
-            )
-            if triggerResponse.statusCode >= 400 {
-                return try await completeSMSTwoFactor(
-                    material: initialMaterial,
-                    anisette: anisette,
-                    clock: clock,
-                    session: session,
-                    continuationHeaders: &continuationHeaders,
-                    sessionHeaders: &sessionHeaders,
-                    prompt: prompt
-                )
-            }
-
-            try await prompt.inform("A verification code has been sent to your trusted devices.")
             let validateCodeURL = initialMaterial.authURL.appendingPathComponent("validate")
-
+            var action: VerificationAction = authMethod == "secondaryAuth" ? .sms : .resend
+            var sentToDevices = false
             while true {
                 try Task.checkCancellation()
-                let raw = try await prompt.readVerificationCode(true)
-                let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                if trimmed.caseInsensitiveCompare("sms") == .orderedSame {
+                let code: String
+                switch action {
+                case .sms:
                     return try await completeSMSTwoFactor(
                         material: initialMaterial,
                         anisette: anisette,
@@ -715,12 +676,36 @@
                         sessionHeaders: &sessionHeaders,
                         prompt: prompt
                     )
-                }
-
-                let code = trimmed.filter(\.isNumber)
-                guard !code.isEmpty else {
-                    try await prompt.inform("Enter the 6-digit verification code, or type \"sms\" for a text message.")
+                case .resend:
+                    let (_, triggerResponse) = try await performGSAHTTPRequest(
+                        url: trustedDeviceURL,
+                        method: "GET",
+                        accept: "application/x-buddyml",
+                        contentType: nil,
+                        body: nil,
+                        extraHeaders: [:],
+                        material: initialMaterial,
+                        anisette: anisette,
+                        clock: clock,
+                        session: session,
+                        continuationHeaders: &continuationHeaders,
+                        sessionHeaders: &sessionHeaders
+                    )
+                    if triggerResponse.statusCode >= 400 {
+                        if sentToDevices {
+                            throw HostCommands.Failure(
+                                message: formatHTTPError(stage: "Trusted device verification failed", response: triggerResponse)
+                            )
+                        }
+                        action = .sms
+                    } else {
+                        sentToDevices = true
+                        try await prompt.inform("A verification code has been sent to your trusted devices.")
+                        action = try await prompt.verificationCode(allowSMS: true, incorrect: false)
+                    }
                     continue
+                case let .code(value):
+                    code = value
                 }
 
                 let (data, response) = try await performGSAHTTPRequest(
@@ -744,7 +729,7 @@
                         ?? plist
                     if let errorCode = gsaInteger(status["ec"]), errorCode != 0 {
                         if errorCode == invalidSecurityCodeError {
-                            try await prompt.inform("Invalid verification code. Please try again.")
+                            action = try await prompt.verificationCode(allowSMS: true, incorrect: true)
                             continue
                         }
                         let message = (status["em"] as? String).flatMap { $0.isEmpty ? nil : $0 }
@@ -765,7 +750,7 @@
 
                 guard (200 ..< 300).contains(response.statusCode) else {
                     if response.statusCode == 400 || response.statusCode == 401 {
-                        try await prompt.inform("Invalid verification code. Please try again.")
+                        action = try await prompt.verificationCode(allowSMS: true, incorrect: true)
                         continue
                     }
                     throw HostCommands.Failure(
@@ -787,7 +772,7 @@
             session: URLSession,
             continuationHeaders: inout [String: String],
             sessionHeaders: inout [String: String],
-            prompt: XcodeAccountAuthPrompt
+            prompt: any XcodeAccountAuthPrompt
         ) async throws -> TwoFactorOutcome {
             let (authData, authResponse) = try await performGSAHTTPRequest(
                 url: smsAuthURL,
@@ -831,7 +816,7 @@
                 try await prompt.choosePhoneNumber(phones)
             }
 
-            if phones.count > 1 || authResponse.statusCode != 201 {
+            func sendCode() async throws {
                 let requestBody = try JSONSerialization.data(withJSONObject: [
                     "phoneNumber": ["id": selectedPhone.id],
                     "mode": "sms",
@@ -863,15 +848,23 @@
                 }
             }
 
-            try await prompt.inform("A verification code has been sent to \(selectedPhone.displayNumber).")
-
+            if phones.count > 1 || authResponse.statusCode != 201 {
+                try await sendCode()
+            }
+            var incorrect = false
             while true {
                 try Task.checkCancellation()
-                let raw = try await prompt.readVerificationCode(false)
-                let code = raw.filter(\.isNumber)
-                guard !code.isEmpty else {
-                    try await prompt.inform("Enter the 6-digit verification code.")
+                if !incorrect {
+                    try await prompt.inform("A verification code has been sent to \(selectedPhone.displayNumber).")
+                }
+                let code: String
+                switch try await prompt.verificationCode(allowSMS: false, incorrect: incorrect) {
+                case .resend, .sms:
+                    try await sendCode()
+                    incorrect = false
                     continue
+                case let .code(value):
+                    code = value
                 }
 
                 let verifyBody = try JSONSerialization.data(withJSONObject: [
@@ -894,33 +887,18 @@
                     sessionHeaders: &sessionHeaders
                 )
 
-                if let serviceError = parseJSONServiceError(from: verifyData) {
-                    if serviceError.code == invalidSecurityCodeError
-                        || verifyResponse.statusCode == 400
-                        || verifyResponse.statusCode == 401
-                    {
-                        try await prompt.inform("\(serviceError.promptMessage) Please try again.")
-                        continue
-                    }
+                let serviceError = parseJSONServiceError(from: verifyData)
+                if serviceError?.code == invalidSecurityCodeError || verifyResponse.statusCode == 400 || verifyResponse.statusCode == 401 {
+                    incorrect = true
+                    continue
+                }
+                guard serviceError == nil, (200 ..< 300).contains(verifyResponse.statusCode) else {
                     throw HostCommands.Failure(
                         message: formatHTTPError(
                             stage: "SMS verification failed",
                             response: verifyResponse,
-                            code: serviceError.code,
-                            detail: serviceError.text
-                        )
-                    )
-                }
-
-                guard (200 ..< 300).contains(verifyResponse.statusCode) else {
-                    if verifyResponse.statusCode == 400 || verifyResponse.statusCode == 401 {
-                        try await prompt.inform("Invalid verification code. Please try again.")
-                        continue
-                    }
-                    throw HostCommands.Failure(
-                        message: formatHTTPError(
-                            stage: "SMS verification failed",
-                            response: verifyResponse
+                            code: serviceError?.code,
+                            detail: serviceError?.text
                         )
                     )
                 }
@@ -1082,19 +1060,6 @@
         private struct JSONServiceError {
             let text: String?
             let code: Int?
-
-            var promptMessage: String {
-                if let text {
-                    if let code, code != 0 {
-                        return "\(text) (ec=\(code))"
-                    }
-                    return text
-                }
-                if let code, code != 0 {
-                    return "Invalid verification code (ec=\(code))."
-                }
-                return "Invalid verification code."
-            }
         }
 
         private static func parseJSONServiceError(from data: Data) -> JSONServiceError? {

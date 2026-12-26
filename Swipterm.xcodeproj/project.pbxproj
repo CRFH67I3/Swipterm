@@ -38,6 +38,7 @@
 		5D000000000000000000020D /* darwin-system.aar in Resources */ = {isa = PBXBuildFile; fileRef = 5D0000000000000000000107 /* darwin-system.aar */; };
 		5D000000000000000000020E /* darwin-system.version in Resources */ = {isa = PBXBuildFile; fileRef = 5D0000000000000000000108 /* darwin-system.version */; };
 		5D000000000000000000020F /* SwipDebugKit in Frameworks */ = {isa = PBXBuildFile; productRef = 5D0000000000000000000A11 /* SwipDebugKit */; };
+		5D0000000000000000000210 /* SRP in Frameworks */ = {isa = PBXBuildFile; productRef = 5D0000000000000000000A13 /* SRP */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -178,6 +179,7 @@
 				5D0000000000000000000205 /* Perception in Frameworks */,
 				5D0000000000000000000209 /* SwiptermDarwin in Frameworks */,
 				5D000000000000000000020F /* SwipDebugKit in Frameworks */,
+				5D0000000000000000000210 /* SRP in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -272,6 +274,7 @@
 				5D0000000000000000000A09 /* Perception */,
 				5D0000000000000000000A0D /* SwiptermDarwin */,
 				5D0000000000000000000A11 /* SwipDebugKit */,
+				5D0000000000000000000A13 /* SRP */,
 			);
 			productName = Swipterm;
 			productReference = 5D0000000000000000000101 /* Swipterm.app */;
@@ -459,6 +462,7 @@
 				5D0000000000000000000A06 /* XCRemoteSwiftPackageReference "GRDB" */,
 				5D0000000000000000000A08 /* XCRemoteSwiftPackageReference "swift-perception" */,
 				5D0000000000000000000A10 /* XCRemoteSwiftPackageReference "SwipDebug" */,
+				5D0000000000000000000A12 /* XCRemoteSwiftPackageReference "swift-srp" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 5D0000000000000000000013 /* Products */;
@@ -749,9 +753,9 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 6.0;
-				SWIPTERM_DARWIN_PRODUCTS = "SwiptermDarwin* LibSwiptermDarwin.framework DarwinWorker DarwinWorker.appex DarwinSystem darwin-system.*";
+				SWIPTERM_DARWIN_PRODUCTS = "SwiptermDarwin* SRP* LibSwiptermDarwin.framework DarwinWorker DarwinWorker.appex DarwinSystem darwin-system.*";
 				SWIPTERM_DARWIN_SYSTEM_ = "DarwinSystem darwin-system.*";
-				SWIPTERM_INCLUDED_DARWIN = "SwiptermDarwin SwiptermDarwin-product SwiptermDarwin.o SwiptermDarwinSystem.o LibSwiptermDarwin.framework DarwinWorker DarwinWorker.appex $(SWIPTERM_DARWIN_SYSTEM_$(SWIPTERM_JAILBREAK_CONDITION))";
+				SWIPTERM_INCLUDED_DARWIN = "SwiptermDarwin SwiptermDarwin-product SwiptermDarwin.o SwiptermDarwinSystem.o SRP* LibSwiptermDarwin.framework DarwinWorker DarwinWorker.appex $(SWIPTERM_DARWIN_SYSTEM_$(SWIPTERM_JAILBREAK_CONDITION))";
 				SWIPTERM_INCLUDED_DEBUG = "$(SWIPTERM_INCLUDED_DARWIN) SwipDebug*";
 				SWIPTERM_INCLUDED_SIDELOAD = "$(SWIPTERM_INCLUDED_DARWIN) SwipDebug*";
 				SWIPTERM_LOOSE_DARWIN_SYSTEM_ = "darwin-system";
@@ -802,9 +806,9 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 6.0;
-				SWIPTERM_DARWIN_PRODUCTS = "SwiptermDarwin* LibSwiptermDarwin.framework DarwinWorker DarwinWorker.appex DarwinSystem darwin-system.*";
+				SWIPTERM_DARWIN_PRODUCTS = "SwiptermDarwin* SRP* LibSwiptermDarwin.framework DarwinWorker DarwinWorker.appex DarwinSystem darwin-system.*";
 				SWIPTERM_DARWIN_SYSTEM_ = "DarwinSystem darwin-system.*";
-				SWIPTERM_INCLUDED_DARWIN = "SwiptermDarwin SwiptermDarwin-product SwiptermDarwin.o SwiptermDarwinSystem.o LibSwiptermDarwin.framework DarwinWorker DarwinWorker.appex $(SWIPTERM_DARWIN_SYSTEM_$(SWIPTERM_JAILBREAK_CONDITION))";
+				SWIPTERM_INCLUDED_DARWIN = "SwiptermDarwin SwiptermDarwin-product SwiptermDarwin.o SwiptermDarwinSystem.o SRP* LibSwiptermDarwin.framework DarwinWorker DarwinWorker.appex $(SWIPTERM_DARWIN_SYSTEM_$(SWIPTERM_JAILBREAK_CONDITION))";
 				SWIPTERM_INCLUDED_DEBUG = "$(SWIPTERM_INCLUDED_DARWIN) SwipDebug*";
 				SWIPTERM_INCLUDED_SIDELOAD = "$(SWIPTERM_INCLUDED_DARWIN) SwipDebug*";
 				SWIPTERM_LOOSE_DARWIN_SYSTEM_ = "darwin-system";
@@ -1083,6 +1087,14 @@
 				kind = branch;
 			};
 		};
+		5D0000000000000000000A12 /* XCRemoteSwiftPackageReference "swift-srp" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/XcodesOrg/swift-srp";
+			requirement = {
+				kind = revision;
+				revision = 543aa0122a0257b992f6c7d62d18a26e3dffb8fe;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -1135,6 +1147,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 5D0000000000000000000A10 /* XCRemoteSwiftPackageReference "SwipDebug" */;
 			productName = SwipDebugKit;
+		};
+		5D0000000000000000000A13 /* SRP */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5D0000000000000000000A12 /* XCRemoteSwiftPackageReference "swift-srp" */;
+			productName = SRP;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

@@ -1,4 +1,5 @@
 #if DEBUG || SIDELOAD
+    import Darwin
     import Foundation
     import SwiptermDarwin
     import SwiptermKit
@@ -301,7 +302,7 @@
                     try await invocation.standardError.write(Data(Self.xcodeAccountUsage.utf8))
                     return 2
                 }
-                let console = await XcodeTerminalConsole(invocation)
+                let console = XcodeTerminalConsole(invocation, account: rest.first)
                 do {
                     let (container, user) = try await activeDarwinContainer()
                     let virtualMac = try await container.runtime.virtualMac(of: user)
@@ -312,63 +313,13 @@
                         VirtualMacAnisette(runtime: container.runtime, user: user)
                     }
                     if !SystemAnisette.isAvailable, !virtualMac.isRegistered {
-                        try await console.writeError("""
+                        try await console.inform("""
                         Xcode will sign in as a virtual Mac, which the anisette server \(virtualMac.server) runs.
                         The server sees your IP address and the identity of the virtual Mac, but not your Apple Account or password.
                         To use another server, run "swipterm xcode account server <address>".
-
                         """)
                     }
-                    let initialUsername = rest.first?.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let username: String
-                    if let initialUsername, !initialUsername.isEmpty {
-                        username = initialUsername
-                    } else {
-                        let entered = try await console.readLine(prompt: "Apple Account: ", echo: true)
-                            .trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !entered.isEmpty else {
-                            throw Failure(message: "Apple Account is required")
-                        }
-                        username = entered
-                    }
-                    let password = try await console.readLine(prompt: "Password: ", echo: false)
-                    guard !password.isEmpty else {
-                        throw Failure(message: "Password is required")
-                    }
-
-                    let prompt = XcodeAccountAuthPrompt(
-                        inform: { message in
-                            try await console.writeError(message + "\n")
-                        },
-                        readVerificationCode: { allowSMS in
-                            let label = allowSMS
-                                ? "Verification code (or \"sms\" for text message): "
-                                : "Verification code: "
-                            return try await console.readLine(prompt: label, echo: true)
-                        },
-                        choosePhoneNumber: { phones in
-                            for (index, phone) in phones.enumerated() {
-                                try await console.writeError("  \(index + 1)) \(phone.displayNumber)\n")
-                            }
-                            while true {
-                                let reply = try await console.readLine(
-                                    prompt: "Select phone number [1-\(phones.count)]: ",
-                                    echo: true
-                                ).trimmingCharacters(in: .whitespacesAndNewlines)
-                                if let choice = Int(reply), (1 ... phones.count).contains(choice) {
-                                    return phones[choice - 1]
-                                }
-                                try await console.writeError("Enter a number between 1 and \(phones.count).\n")
-                            }
-                        }
-                    )
-
-                    let credentials = try await XcodeAccountAuth.signIn(
-                        username: username,
-                        password: password,
-                        anisette: anisette,
-                        prompt: prompt
-                    )
+                    let credentials = try await XcodeAccountAuth.signIn(anisette: anisette, prompt: console)
                     try Task.checkCancellation()
                     try await container.runtime.saveXcodeAccount(
                         username: credentials.username,
@@ -381,7 +332,7 @@
                 } catch is CancellationError {
                     return 1
                 } catch {
-                    try await console.writeError("swipterm xcode account login: \(error.localizedDescription)\n")
+                    try await console.inform("swipterm xcode account login: \(error.localizedDescription)")
                     return 1
                 }
 
@@ -466,27 +417,80 @@
         }
     }
 
-    private actor XcodeTerminalConsole {
+    private actor XcodeTerminalConsole: XcodeAccountAuthPrompt {
         private let invocation: HostCommands.Invocation
-        private let isRaw: Bool
+        private let account: String?
+        private var downloadVersion: String?
+        private var isRaw = false
         private var pending: [UInt8] = []
         private var offset = 0
 
-        init(_ invocation: HostCommands.Invocation) async {
+        init(_ invocation: HostCommands.Invocation, account: String? = nil) {
             self.invocation = invocation
-            isRaw = (try? await invocation.enableRawTerminal()) != nil
+            self.account = account
+        }
+
+        func setDownloadVersion(_ version: String) {
+            downloadVersion = version
+        }
+
+        func credentials() async throws -> (account: String, password: String) {
+            isRaw = try await invocation.enableRawTerminal() != nil
+            guard isRaw || isatty(invocation.standardInput.fileDescriptor) == 0 else { throw POSIXError(.ENOTTY) }
+            if let downloadVersion {
+                try await inform("Sign in to download Xcode \(downloadVersion).\n")
+                self.downloadVersion = nil
+            }
+            var username = account?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if username.isEmpty {
+                username = try await readLine(prompt: "Apple Account: ", echo: true).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            guard !username.isEmpty else { throw HostCommands.Failure(message: "Apple Account is required") }
+            let password = try await readLine(prompt: "Password: ", echo: false)
+            guard !password.isEmpty else { throw HostCommands.Failure(message: "Password is required") }
+            return (username, password)
+        }
+
+        func verificationCode(allowSMS: Bool, incorrect: Bool) async throws -> VerificationAction {
+            if incorrect { try await inform("Incorrect verification code.") }
+            let label = allowSMS ? "Verification code, \"resend\" or \"sms\": " : "Verification code (or \"resend\"): "
+            while true {
+                let input = try await readLine(prompt: label, echo: false).trimmingCharacters(in: .whitespacesAndNewlines)
+                switch input.lowercased() {
+                case "resend": return .resend
+                case "sms" where allowSMS: return .sms
+                default:
+                    let code = input.filter(\.isNumber)
+                    if code.count == 6 { return .code(code) }
+                    try await inform("Enter the 6-digit verification code.")
+                }
+            }
+        }
+
+        func choosePhoneNumber(_ phones: [TrustedPhoneNumber]) async throws -> TrustedPhoneNumber {
+            for (index, phone) in phones.enumerated() {
+                try await inform("  \(index + 1)) \(phone.displayNumber)")
+            }
+            while true {
+                let reply = try await readLine(prompt: "Send code to [1-\(phones.count)]: ", echo: true)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if let choice = Int(reply), (1 ... phones.count).contains(choice) {
+                    return phones[choice - 1]
+                }
+                try await inform("Enter a number between 1 and \(phones.count).")
+            }
         }
 
         func writeOutput(_ text: String) async throws {
             try await invocation.standardOutput.write(Data(formatted(text).utf8))
         }
 
-        func writeError(_ text: String) async throws {
-            try await invocation.standardError.write(Data(formatted(text).utf8))
+        func inform(_ message: String) async throws {
+            try await invocation.standardError.write(Data(formatted(message + "\n").utf8))
         }
 
-        func readLine(prompt: String, echo: Bool) async throws -> String {
-            try await writeError(prompt)
+        private func readLine(prompt: String, echo: Bool) async throws -> String {
+            try await invocation.standardError.write(Data(prompt.utf8))
             if isRaw {
                 return try await readRawLine(echo: echo)
             }
