@@ -54,7 +54,7 @@
         @PerceptionIgnored private let firstFrames = Task { await JITController.waitForFrames() }
         @PerceptionIgnored private var usesLinux = false
         @PerceptionIgnored private var usesMacOS = false
-        @PerceptionIgnored private var needsForeground = false
+        @PerceptionIgnored private var needsForeground: Set<ContainerPlatform> = []
         @PerceptionIgnored private var debugServer: DebugServer?
         @PerceptionIgnored private var debugServerConnection: Task<DebugServer, any Error>?
 
@@ -160,12 +160,15 @@
         func didBecomeActive() {
             guard isEnabled, !isEnabling else { return }
             let needsLinuxJIT = usesLinux && !isPrepared
-            guard usesMacOS || needsLinuxJIT else { return }
+            guard usesMacOS || needsLinuxJIT || !needsForeground.isEmpty else { return }
             Task {
-                if needsLinuxJIT, Self.isDebugged || needsForeground {
-                    needsForeground = false
+                if needsForeground.remove(.linux) != nil || (needsLinuxJIT && Self.isDebugged) {
                     await prepareAutomatically(for: .linux)
                     if !usesMacOS { return }
+                }
+                if needsForeground.remove(.macOS) != nil {
+                    await prepareAutomatically(for: .macOS)
+                    if !needsLinuxJIT { return }
                 }
                 if (try? await refreshAuthorization()) == .authorized, usesLinux, !isPrepared, isEnabled, !isEnabling {
                     await prepareAutomatically(for: .linux)
@@ -279,8 +282,8 @@
             do {
                 try await prepare(for: platform)
             } catch {
-                if platform == .linux, error as? SwipDebugError == .notInForeground {
-                    needsForeground = true
+                if error as? SwipDebugError == .notInForeground {
+                    needsForeground.insert(platform)
                 }
                 reportAutomatic(error)
             }
