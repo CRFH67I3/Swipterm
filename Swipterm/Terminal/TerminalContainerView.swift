@@ -719,7 +719,9 @@ private struct TerminalToolbarBehavior: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(iOS 27.1, *) {
-            content.toolbarVerticalBehavior(allowsVertical ? .automatic : .disabled)
+            content
+                .toolbarVerticalBehavior(allowsVertical ? .automatic : .disabled)
+                .toolbarMinimizationBehavior(.never, for: .navigationBar)
         } else {
             content
         }
