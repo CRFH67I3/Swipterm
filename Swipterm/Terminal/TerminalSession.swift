@@ -86,7 +86,17 @@ final class TerminalSession: Identifiable {
         return services.containers.activeContainer?.metadata.name ?? ""
     }
 
-    func beginStart() {
+    func commandInput() -> AsyncStream<Data> {
+        let (stream, continuation) = AsyncStream<Data>.makeStream()
+        relay.setCommandInput(continuation)
+        return stream
+    }
+
+    func endCommandInput() {
+        relay.setCommandInput(nil)
+    }
+
+    func beginStart(initialInput: Data?) {
         startTask = Task {
             #if SWIPTERM_STORE_SCREENSHOTS && targetEnvironment(simulator)
                 session.receive(StoreScreenshot.loginScreen)
@@ -95,12 +105,12 @@ final class TerminalSession: Identifiable {
                 surfaceView.accessibilityIdentifier = "store-screenshot-terminal"
                 surfaceView.isAccessibilityElement = true
             #else
-                await start()
+                await start(initialInput: initialInput)
             #endif
         }
     }
 
-    private func start() async {
+    private func start(initialInput: Data?) async {
         let session = session
         let relay = relay
         let firstPtyOutput = OnceFlag()
@@ -164,6 +174,7 @@ final class TerminalSession: Identifiable {
                     guard !relay.isAborted else { break }
                     session.receive(data)
                     if firstPtyOutput.claim() {
+                        if let initialInput { relay.sendInput(initialInput) }
                         Task { @MainActor [weak self] in
                             self?.hasVisibleOutput = true
                         }
@@ -300,6 +311,7 @@ private final nonisolated class TerminalRelay: @unchecked Sendable {
 
     let inputStream: AsyncStream<Data>
     private let inputContinuation: AsyncStream<Data>.Continuation
+    private var commandInput: AsyncStream<Data>.Continuation?
 
     init() {
         let (stream, continuation) = AsyncStream.makeStream(of: Data.self)
@@ -316,12 +328,18 @@ private final nonisolated class TerminalRelay: @unchecked Sendable {
     }
 
     func sendInput(_ data: Data) {
-        let ready = lock.withLock {
-            currentTerminal != nil && !aborted
+        let destination = lock.withLock {
+            currentTerminal != nil && !aborted ? commandInput ?? inputContinuation : nil
         }
-        if ready {
-            inputContinuation.yield(data)
+        destination?.yield(data)
+    }
+
+    func setCommandInput(_ input: AsyncStream<Data>.Continuation?) {
+        let previous = lock.withLock {
+            defer { commandInput = input }
+            return commandInput
         }
+        previous?.finish()
     }
 
     func resize(columns: UInt16, rows: UInt16) {
@@ -380,6 +398,7 @@ private final nonisolated class TerminalRelay: @unchecked Sendable {
 
     func abort() -> (any TerminalEndpoint)? {
         inputContinuation.finish()
+        setCommandInput(nil)
         let (terminal, waiter) = lock.withLock {
             aborted = true
             backlogged = false

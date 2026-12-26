@@ -29,9 +29,11 @@ final class TerminalSessionManager {
         }
     }
 
-    func addSession(shortcut: TerminalShortcut? = nil) {
+    @discardableResult
+    func addSession(shortcut: TerminalShortcut? = nil, initialInput: String? = nil) -> TerminalSession {
         let numbers = Set(sessions.map(\.number))
-        let session = TerminalSession(number: (1...).first { !numbers.contains($0) }!, shortcut: shortcut, services: services)
+        let number = (1...).first { !numbers.contains($0) }!
+        let session = TerminalSession(number: number, shortcut: shortcut, services: services)
         let id = session.id
         session.onCleanExit = { [weak self] in
             Task {
@@ -41,7 +43,8 @@ final class TerminalSessionManager {
         }
         sessions.append(session)
         activeSessionID = id
-        session.beginStart()
+        session.beginStart(initialInput: initialInput.map { Data($0.utf8) })
+        return session
     }
 
     func selectSession(at index: Int) {
