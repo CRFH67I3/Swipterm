@@ -12,30 +12,23 @@
             ("commands", xcodeCommands.map { ($0.syntax, $0.description) }),
         ])
 
-        private static let xcodeCommands: [(name: String, syntax: String, description: String)] = {
-            var commands = [
-                (name: "list", syntax: "list", description: "List installed versions"),
-                (name: "install", syntax: "install [options]", description: "Install another version"),
-                (name: "switch", syntax: "switch <version>", description: "Use another installed version"),
-                (name: "delete", syntax: "delete <version>", description: "Delete an installed version"),
-                (name: "account", syntax: "account [<command>]", description: "Manage Xcode developer accounts"),
-            ]
-            if AppleDeveloperAuth.isAvailable {
-                commands[0].description = "List installed versions and those to download"
-            }
-            return commands
-        }()
+        private static let xcodeCommands: [(name: String, syntax: String, description: String)] = [
+            ("list", "list", "List installed versions and those to download"),
+            ("install", "install [options]", "Install another version"),
+            ("switch", "switch <version>", "Use another installed version"),
+            ("delete", "delete <version>", "Delete an installed version"),
+            ("account", "account [<command>]", "Manage Xcode developer accounts"),
+        ]
 
         private static let xcodeInstallUsage = usage(
-            AppleDeveloperAuth.isAvailable ? "swipterm xcode install [options]" : "swipterm xcode install --file <file.xip>",
+            "swipterm xcode install [options]",
             [("options", xcodeInstallOptions.map { ("\($0.flag) \($0.value)", $0.description) })]
         )
 
-        private static let xcodeInstallOptions: [(flag: String, value: String, description: String)] = {
-            let file = (flag: "--file", value: "<file.xip>", description: "Install an Xcode archive")
-            guard AppleDeveloperAuth.isAvailable else { return [file] }
-            return [(flag: "--version", value: "<version>", description: "Download this version instead of the latest release"), file]
-        }()
+        private static let xcodeInstallOptions: [(flag: String, value: String, description: String)] = [
+            ("--version", "<version>", "Version or build (default: latest release)"),
+            ("--file", "<file.xip>", "Install from a local archive"),
+        ]
 
         private static let xcodeAccountUsage = usage("swipterm xcode account [<command>]", [
             ("commands", [
@@ -145,7 +138,7 @@
             do {
                 try await xcode.refresh()
                 let installed = await xcode.installed
-                let releases = AppleDeveloperAuth.isAvailable ? try await XcodeRelease.available() : []
+                let releases = try await XcodeRelease.available()
                 var rows = [["VERSION", "BUILD", "STATUS", "DOWNLOAD"]]
                 for xcode in installed where !releases.contains(where: { $0.build == xcode.build }) {
                     rows.append([xcode.version, xcode.build, xcode.isSelected ? "active" : "installed", "-"])
@@ -165,57 +158,83 @@
             }
         }
 
+        @MainActor
+        private func virtualTerminal(for invocation: Invocation) -> TerminalSession? {
+            guard case .guest = invocation.origin, !UnsandboxedPlatform.isActive,
+                  let id = invocation.environment["TERM_SESSION_ID"].flatMap(UUID.init(uuidString:))
+            else { return nil }
+            return sessionManager?.sessions.first { $0.id == id }
+        }
+
+        @MainActor
+        private func takePreparedInstallation(for invocation: Invocation, arguments: ArraySlice<String>) -> XcodeInstallation.Input? {
+            guard let id = invocation.environment["TERM_SESSION_ID"].flatMap(UUID.init(uuidString:)),
+                  let session = sessionManager?.sessions.first(where: { $0.id == id }),
+                  let input = session.preparedXcodeInstallation, arguments.elementsEqual(input.arguments)
+            else { return nil }
+            session.preparedXcodeInstallation = nil
+            return input
+        }
+
         private func handleXcodeInstall(_ invocation: Invocation, arguments: ArraySlice<String>) async throws -> Int32 {
             if let first = arguments.first, first == "-h" || first == "--help" {
                 try await invocation.standardOutput.write(Data(Self.xcodeInstallUsage.utf8))
                 return 0
             }
             let flag = arguments.first
-            guard flag == nil ? AppleDeveloperAuth.isAvailable
-                : arguments.count == 2 && Self.xcodeInstallOptions.contains(where: { $0.flag == flag })
-            else {
+            guard flag == nil || (arguments.count == 2 && Self.xcodeInstallOptions.contains(where: { $0.flag == flag })) else {
                 try await invocation.standardError.write(Data(Self.xcodeInstallUsage.utf8))
                 return 2
             }
 
-            let installation: XcodeInstallation
+            let terminal = XcodeTerminalConsole(invocation)
             do {
-                let source: XcodeInstallation.Source
-                switch flag {
-                case "--file":
-                    let path = invocation.path(arguments.last!)
-                    source = try await .archive(invocation.fileSystem.hostURL(for: path, writable: false, followingLast: true)!)
-                case "--version":
-                    let version = arguments.last!
-                    guard let release = try await XcodeRelease.available().first(where: { [$0.id, $0.build].contains(version) }) else {
-                        throw Failure(message: "no such version of Xcode: \(version)")
+                let input: XcodeInstallation.Input
+                if let installation = await takePreparedInstallation(for: invocation, arguments: arguments) {
+                    input = installation
+                } else {
+                    let source: XcodeInstallation.Source
+                    switch flag {
+                    case "--file":
+                        let path = invocation.path(arguments.last!)
+                        source = try await .archive(invocation.fileSystem.hostURL(for: path, writable: false, followingLast: true)!)
+                    case "--version":
+                        let version = arguments.last!
+                        guard let release = try await XcodeRelease.available().first(where: { [$0.id, $0.build].contains(version) }) else {
+                            throw Failure(message: "no such version of Xcode: \(version)")
+                        }
+                        source = .release(release)
+                    default:
+                        let latest = try await XcodeRelease.available().first { $0.channel == .release }!
+                        try await xcode.refresh()
+                        if let installed = await xcode.installed.first(where: { $0.build == latest.build }) {
+                            try await invocation.standardOutput.write(
+                                Data("The latest release, Xcode \(installed.displayName), is already installed\n".utf8)
+                            )
+                            return 0
+                        }
+                        source = .release(latest)
                     }
-                    source = .release(release)
-                default:
-                    let latest = try await XcodeRelease.available().first { $0.channel == .release }!
-                    try await xcode.refresh()
-                    if let installed = await xcode.installed.first(where: { $0.build == latest.build }) {
-                        try await invocation.standardOutput.write(
-                            Data("The latest release, Xcode \(installed.displayName), is already installed\n".utf8)
-                        )
-                        return 0
+                    if case let .release(release) = source {
+                        await terminal.setDownloadVersion(release.displayVersion)
                     }
-                    source = .release(latest)
+                    input = try await xcode.prepare(source, authentication: .password(terminal))
                 }
-                installation = try await xcode.install(source)
+                let console = await ConsoleBuffer()
+                let installed = try await invocation.show(console, in: virtualTerminal(for: invocation)) {
+                    try? await console.runCommand { console in
+                        try await xcode.install(input, console: console)
+                    }
+                }
+                guard let installed else { return 1 }
+                try await invocation.standardOutput.write(Data("Installed Xcode \(installed.displayName) in \(installed.path)\r\n".utf8))
+                return 0
             } catch is CancellationError {
                 return 1
             } catch {
-                try await invocation.standardError.write(Data("swipterm xcode install: \(error.localizedDescription)\n".utf8))
+                try await terminal.inform("swipterm xcode install: \(error.localizedDescription)")
                 return 1
             }
-
-            // The console shows why an installation fails.
-            guard let xcode = try? await invocation.show(installation.console, during: { try await installation.xcode }) else {
-                return 1
-            }
-            try await invocation.standardOutput.write(Data("Installed Xcode \(xcode.displayName) in \(xcode.path)\r\n".utf8))
-            return 0
         }
 
         private func handleInstalledXcode(

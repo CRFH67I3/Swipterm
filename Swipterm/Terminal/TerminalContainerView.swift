@@ -422,7 +422,11 @@ private struct TerminalDetailView: View {
                             .environment(sessionManager.services.hostMounts)
                     #if DEBUG || SIDELOAD
                         case .xcode:
-                            XcodePanel(store: sessionManager.services.xcode)
+                            XcodePanel(store: sessionManager.services.xcode) { installation in
+                                self.panel = nil
+                                let session = sessionManager.addSession(initialInput: installation.command + "\r")
+                                session.preparedXcodeInstallation = installation
+                            }
                     #endif
                     }
                 }
@@ -694,11 +698,6 @@ private struct TerminalDetailView: View {
                             Text(verbatim: "Xcode")
                         } icon: {
                             Image(systemName: "hammer")
-                        }
-                        if let installation = xcode.installation {
-                            Text(verbatim: installation.phase.title)
-                        } else if xcode.installationFailure != nil {
-                            Text("Failed")
                         }
                     }
                 }

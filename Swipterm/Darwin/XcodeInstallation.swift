@@ -1,41 +1,12 @@
 #if DEBUG || SIDELOAD
     import Foundation
-    import Perception
     import SwiptermDarwin
     import SwiptermKit
 
-    @Perceptible
-    final class XcodeInstallation {
+    struct XcodeInstallation {
         nonisolated enum Source: Sendable {
             case release(XcodeRelease)
             case archive(URL)
-
-            var displayName: String {
-                switch self {
-                case let .release(release): "Xcode \(release.displayVersion)"
-                case let .archive(url): url.lastPathComponent
-                }
-            }
-        }
-
-        enum Phase {
-            case signingIn
-            case downloading
-            case installingDependencies
-            case extracting
-            case installingPackages
-            case canceling
-
-            var title: String {
-                switch self {
-                case .signingIn: String(localized: "Signing In")
-                case .downloading: String(localized: "Downloading Archive")
-                case .installingDependencies: String(localized: "Installing Dependencies")
-                case .extracting: String(localized: "Extracting Archive")
-                case .installingPackages: String(localized: "Installing Packages")
-                case .canceling: String(localized: "Canceling")
-                }
-            }
         }
 
         private enum Failure: LocalizedError {
@@ -49,86 +20,88 @@
             }
         }
 
-        let source: Source
-        let console = ConsoleBuffer()
-        private(set) var phase: Phase
-        private(set) var progress: ConsoleMeter?
+        nonisolated enum Input: Sendable {
+            case local(String, FileHandle)
+            case release(XcodeRelease, URL, URLRequest?)
 
-        @PerceptionIgnored private let container: DarwinContainerRuntime
-        @PerceptionIgnored private let user: String
-        @PerceptionIgnored private var task: Task<DarwinXcode, any Error>!
+            var arguments: [String] {
+                switch self {
+                case let .release(release, _, _): ["--version", release.id]
+                case let .local(name, _): ["--file", name.components(separatedBy: .controlCharacters).joined(separator: "_")]
+                }
+            }
 
-        init(_ source: Source, in container: DarwinContainerRuntime, as user: String) {
-            self.source = source
-            self.container = container
-            self.user = user
-            phase = if case .release = source { .signingIn } else { .installingDependencies }
-            task = Task {
-                defer {
-                    console.endProgress()
-                    console.close()
+            var displayName: String {
+                switch self {
+                case let .release(release, _, _): "Xcode \(release.displayVersion)"
+                case let .local(name, _): name
                 }
-                do {
-                    return try await run()
-                } catch {
-                    try Task.checkCancellation()
-                    if !(error is CancellationError) {
-                        console.appendError(error.localizedDescription)
-                    }
-                    throw error
-                }
+            }
+
+            var command: String {
+                "swipterm xcode install " + arguments.map(HostCommands.shellQuote).joined(separator: " ")
             }
         }
 
-        var xcode: DarwinXcode {
-            get async throws {
-                try await withTaskCancellationHandler {
-                    try await task.value
-                } onCancel: {
-                    Task { @MainActor in cancel() }
-                }
-            }
-        }
+        let input: Input
+        let container: DarwinContainerRuntime
+        let user: String
+        let console: ConsoleBuffer
 
-        /// Takes a while when there are extracted files to delete.
-        func cancel() {
-            guard !task.isCancelled else { return }
-            task.cancel()
-            begin(.canceling)
-        }
-
-        private func run() async throws -> DarwinXcode {
-            let path: String
+        static func prepare(
+            _ source: Source, container: DarwinContainerRuntime, user: String, authentication: AppleDeveloperAuth
+        ) async throws -> Input {
             switch source {
+            case let .archive(url):
+                return try await .local(url.lastPathComponent, open(url))
             case let .release(release):
-                let archive = try await download(release)
+                let archive = try archiveURL(for: release)
+                if FileManager.default.fileExists(atPath: archive.path) {
+                    return .release(release, archive, nil)
+                }
+                let request = try await authentication.authorizeDownload(of: release.archiveURL, in: container.runtime, as: user)
+                return .release(release, archive, request)
+            }
+        }
+
+        func run() async throws -> DarwinXcode {
+            try Task.checkCancellation()
+            console.appendStep(String(localized: "Installing \(input.displayName)"))
+            console.appendStep(String(localized: "Installing Dependencies"))
+            try await container.installXcodeDependencies(as: user, console: console)
+            try Task.checkCancellation()
+            let path: String
+            switch input {
+            case let .local(_, archive):
+                path = try await install(archive)
+            case let .release(release, archive, request):
+                if let request {
+                    try await download(release, request: request, to: archive)
+                }
                 path = try await install(FileHandle(forReadingFrom: archive))
                 try FileManager.default.removeItem(at: archive)
-            case let .archive(url):
-                path = try await install(Self.open(url))
             }
             return try await container.runtime.installedXcodes().first { $0.path == path }!
         }
 
-        /// Keeps the archive until it is installed, so that a failed installation doesn’t download it again.
-        private func download(_ release: XcodeRelease) async throws -> URL {
+        private static func archiveURL(for release: XcodeRelease) throws -> URL {
             let directory = try FileManager.default
                 .url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
                 .appendingPathComponent("\(Bundle.main.bundleIdentifier!)/Xcode", isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let archive = directory.appendingPathComponent(release.archiveURL.lastPathComponent)
+            return directory.appendingPathComponent(release.archiveURL.lastPathComponent)
+        }
+
+        /// Keeps the archive until it is installed, so that a failed installation doesn’t download it again.
+        private func download(_ release: XcodeRelease, request: URLRequest, to archive: URL) async throws {
+            let directory = archive.deletingLastPathComponent()
             for file in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
                 where !file.lastPathComponent.hasPrefix(archive.lastPathComponent)
             {
                 try FileManager.default.removeItem(at: file)
             }
-            guard !FileManager.default.fileExists(atPath: archive.path) else { return archive }
-
-            guard #available(iOS 17, *) else { preconditionFailure() }
-            begin(.signingIn)
-            let request = try await AppleDeveloperAuth.authorizeDownload(of: release.archiveURL, in: container.runtime, as: user)
-
-            begin(.downloading)
+            try Task.checkCancellation()
+            console.appendStep(String(localized: "Downloading Archive"))
             let epoch = console.progressEpoch
             let start = ProcessInfo.processInfo.systemUptime
             try await HTTPClient.resumeDownload(
@@ -139,96 +112,62 @@
             ) { bytesWritten, totalBytes in
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
-                        var meter = if case let .download(meter) = self.progress {
-                            meter
-                        } else {
-                            DownloadMeter(start: start, name: archive.lastPathComponent, resumedBytes: bytesWritten)
-                        }
-                        meter.update(bytesWritten: bytesWritten, totalBytes: totalBytes)
-                        self.update(.download(meter), epoch: epoch)
+                        console.updateDownload(
+                            bytesWritten: bytesWritten, totalBytes: totalBytes, name: archive.lastPathComponent,
+                            start: start, epoch: epoch, resumedBytes: bytesWritten
+                        )
                     }
                 }
             }.requireSuccess()
-            return archive
         }
 
         private func install(_ archive: FileHandle) async throws -> String {
             try Task.checkCancellation()
-            begin(.installingDependencies)
-            try await installDependencies()
-            begin(.extracting)
+            console.appendStep(String(localized: "Extracting Archive"))
+            let size = try Int64(archive.seekToEnd())
+            try archive.seek(toOffset: 0)
             let epoch = console.progressEpoch
             let start = ProcessInfo.processInfo.systemUptime
             return try await container.runtime.installXcode(from: archive, as: user) { progress in
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
-                        guard self.console.progressEpoch == epoch else { return }
-                        let elapsed = ProcessInfo.processInfo.systemUptime - start
-                        switch progress {
-                        case let .extracting(fraction):
-                            self.update(.extraction(name: nil, fraction: fraction, elapsed: elapsed), epoch: epoch)
-                        case .installingPackages:
-                            self.update(.extraction(name: nil, fraction: 1, elapsed: elapsed), epoch: epoch)
-                            self.begin(.installingPackages)
+                        guard console.progressEpoch == epoch else { return }
+                        let bytes: Int64 = switch progress {
+                        case let .extracting(fraction): Int64(Double(size) * fraction)
+                        case .installingPackages: size
+                        }
+                        console.updateDownload(bytesWritten: bytes, totalBytes: size, name: nil, start: start, epoch: epoch)
+                        if case .installingPackages = progress {
+                            console.appendStep(String(localized: "Installing Packages"))
                         }
                     }
                 }
             }
         }
 
-        private func installDependencies() async throws {
-            let groups = try await container.toolGroups()
-            var packages: [String] = []
-            for group in groups where ["perl", "ruby", "file"].contains(group.name) && group.active == nil {
-                guard group.selection == "auto" else {
-                    throw HostCommands.Failure(message: "\(group.selection) is unavailable. Run 'swipterm select \(group.name) auto'.")
-                }
-                packages.append(group.formula)
-            }
-            let environment = try await container.homebrewEnvironment(of: container.account(named: user))
-                .merging(["HOMEBREW_NO_INSTALL_UPGRADE": "1"]) { $1 }
-            if !packages.isEmpty {
-                _ = try await container.runtime.run(
-                    "\(MacOSSoftware.homebrewPrefix)/bin/brew", arguments: ["install"] + packages,
-                    as: user, environment: environment
-                )
-            }
-            // ipatool uses /usr/bin/ruby, whose gems can differ from those of the shell's Ruby.
-            _ = try await container.runtime.run(
-                "/usr/bin/gem", arguments: ["install", "--conservative", "--no-document", "CFPropertyList", "sqlite3"],
-                as: user, environment: environment
-            )
-        }
-
-        private func begin(_ phase: Phase) {
-            self.phase = phase
-            progress = nil
-            console.appendStep(phase.title)
-        }
-
-        private func update(_ meter: ConsoleMeter, epoch: UInt64) {
-            guard console.progressEpoch == epoch else { return }
-            progress = meter
-            console.updateProgress(meter, epoch: epoch)
-        }
-
         /// Coordination downloads the file when a file provider has not done so yet.
         @concurrent
         private nonisolated static func open(_ url: URL) async throws -> FileHandle {
-            try url.withSecurityScopedAccess {
-                var coordinationError: NSError?
-                var result: Result<FileHandle, any Error>?
-                NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &coordinationError) { url in
-                    result = Result { try FileHandle(forReadingFrom: url) }
+            nonisolated(unsafe) let coordinator = NSFileCoordinator()
+            return try await withTaskCancellationHandler {
+                try Task.checkCancellation()
+                return try url.withSecurityScopedAccess {
+                    var coordinationError: NSError?
+                    var result: Result<FileHandle, any Error>?
+                    coordinator.coordinate(readingItemAt: url, options: .withoutChanges, error: &coordinationError) { url in
+                        result = Result { try FileHandle(forReadingFrom: url) }
+                    }
+                    if let coordinationError {
+                        throw coordinationError
+                    }
+                    let archive = try result!.get()
+                    guard try archive.read(upToCount: 4) == Data("xar!".utf8) else {
+                        throw Failure.invalidArchive(url.lastPathComponent)
+                    }
+                    return archive
                 }
-                if let coordinationError {
-                    throw coordinationError
-                }
-                let archive = try result!.get()
-                guard try archive.read(upToCount: 4) == Data("xar!".utf8) else {
-                    throw Failure.invalidArchive(url.lastPathComponent)
-                }
-                return archive
+            } onCancel: {
+                coordinator.cancel()
             }
         }
     }

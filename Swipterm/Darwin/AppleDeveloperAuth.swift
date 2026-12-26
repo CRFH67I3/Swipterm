@@ -3,19 +3,17 @@
     import Foundation
     import SwiptermDarwin
 
-    enum AppleDeveloperAuth {
+    enum AppleDeveloperAuth: Sendable {
+        case passkey
+        case password(any AppleDeveloperPrompt)
+
         /// AuthenticationServicesAgent lets processes with this entitlement use the passkeys of every website.
-        nonisolated static let isAvailable: Bool = {
+        nonisolated static let supportsPasskeys: Bool = {
             guard #available(iOS 17, *) else { return false }
             return AppEntitlements.value(for: "com.apple.developer.web-browser.public-key-credential") as? Bool == true
         }()
 
-        private static let origin = "https://idmsa.apple.com"
-        private static let serviceURL = URL(string: "\(origin)/appleauth/auth/verify/device/")!
         private static let downloadURL = URL(string: "https://developer.apple.com/services-account/download")!
-        /// Identifies developer.apple.com to the sign-in service.
-        private static let widgetKey = "92f19b477c5c9be6ab17f3ec2b1b2b7db4d00a9a8c973e3d6c90dac08b91de71"
-        private static let sessionHeaders = ["scnt", "X-Apple-ID-Session-Id"]
 
         private struct ChallengeResponse: Decodable {
             struct Challenge: Decodable {
@@ -52,20 +50,7 @@
             }
         }
 
-        private struct ErrorResponse: Decodable {
-            struct ServiceError: Decodable, LocalizedError {
-                let message: String
-
-                var errorDescription: String? {
-                    message
-                }
-            }
-
-            let serviceErrors: [ServiceError]
-        }
-
-        @available(iOS 17, *)
-        static func authorizeDownload(of archive: URL, in runtime: DarwinRuntime, as user: String) async throws -> URLRequest {
+        func authorizeDownload(of archive: URL, in runtime: DarwinRuntime, as user: String) async throws -> URLRequest {
             let configuration = URLSessionConfiguration.ephemeral
             let cookies = configuration.httpCookieStorage!
             let session = URLSession(configuration: configuration)
@@ -74,8 +59,8 @@
             let saved = try await runtime.xcodeDownloadSession(as: user)
             var authorized = false
             if let saved {
-                restoreCookies(from: saved, to: cookies)
-                authorized = try await requestDownload(of: archive, in: session)
+                Self.restoreCookies(from: saved, to: cookies)
+                authorized = try await Self.requestDownload(of: archive, in: session)
                 if !authorized {
                     try await runtime.setXcodeDownloadSession(nil, as: user)
                     cookies.removeCookies(since: .distantPast)
@@ -83,13 +68,20 @@
             }
             if !authorized {
                 try Task.checkCancellation()
-                try await signIn(in: session)
-                guard try await requestDownload(of: archive, in: session) else {
+                var login = AppleDeveloperSignIn(session: session)
+                switch self {
+                case .passkey:
+                    guard #available(iOS 17, *) else { preconditionFailure() }
+                    try await Self.signInWithPasskey(using: &login)
+                case let .password(prompt):
+                    try await login.signIn(using: prompt)
+                }
+                guard try await Self.requestDownload(of: archive, in: session) else {
                     throw Failure.ineligibleAccount
                 }
             }
 
-            let renewed = try encodeCookies(in: cookies)
+            let renewed = try Self.encodeCookies(in: cookies)
             if renewed != saved {
                 try await runtime.setXcodeDownloadSession(renewed, as: user)
             }
@@ -106,7 +98,7 @@
             if redirect.isReached { return true }
             let http = response as! HTTPURLResponse
             if http.statusCode == 401 { return false }
-            if http.url?.host == serviceURL.host, http.statusCode == 403 || (200 ..< 300).contains(http.statusCode) { return false }
+            if http.url?.host == AppleDeveloperSignIn.serviceURL.host, http.statusCode == 403 || (200 ..< 300).contains(http.statusCode) { return false }
             try http.requireSuccess()
             throw URLError(.badServerResponse)
         }
@@ -130,16 +122,17 @@
         }
 
         @available(iOS 17, *)
-        private static func signIn(in session: URLSession) async throws {
-            let (data, response) = try await post(["passkeyAutofill": false], to: "key/challenge", headers: [:], in: session)
+        private static func signInWithPasskey(using login: inout AppleDeveloperSignIn) async throws {
+            let (data, _) = try await login.request("POST", "/verify/device/key/challenge", body: ["passkeyAutofill": false])
             let challenge = try JSONDecoder().decode(ChallengeResponse.self, from: data).fsaChallenge
             let assertion = try await PasskeyAuthorization(anchor: HostModalPresenter.topViewController().view.window!).assertion(
                 challenge: Data(base64Encoded: challenge.challenge.base64Padded)!,
-                origin: origin,
+                origin: AppleDeveloperSignIn.origin,
                 relyingParty: challenge.rpId
             )
-            _ = try await post(
-                AssertionRequest(
+            _ = try await login.request(
+                "POST", "/verify/device/key?isRememberMeEnabled=true",
+                body: AssertionRequest(
                     challenge: challenge.challenge,
                     clientData: assertion.rawClientDataJSON.base64EncodedString(),
                     signatureData: assertion.signature.base64EncodedString(),
@@ -149,39 +142,8 @@
                     rpId: challenge.rpId,
                     requestId: challenge.requestId,
                     extensionData: extensionData(of: assertion)
-                ),
-                to: "key?isRememberMeEnabled=true",
-                headers: Dictionary(uniqueKeysWithValues: sessionHeaders.compactMap { name in
-                    response.value(forHTTPHeaderField: name).map { (name, $0) }
-                }),
-                in: session
+                )
             )
-        }
-
-        private static func post(
-            _ body: some Encodable,
-            to path: String,
-            headers: [String: String],
-            in session: URLSession
-        ) async throws -> (Data, HTTPURLResponse) {
-            var request = URLRequest(url: URL(string: path, relativeTo: serviceURL)!)
-            request.httpMethod = "POST"
-            request.httpBody = try JSONEncoder().encode(body)
-            request.allHTTPHeaderFields = headers
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
-            request.setValue(widgetKey, forHTTPHeaderField: "X-Apple-Widget-Key")
-            request.setValue(origin, forHTTPHeaderField: "Origin")
-            let (data, response) = try await session.data(for: request)
-            let httpResponse = response as! HTTPURLResponse
-            if !(200 ..< 300).contains(httpResponse.statusCode),
-               let error = try? JSONDecoder().decode(ErrorResponse.self, from: data).serviceErrors.first
-            {
-                throw error
-            }
-            try httpResponse.requireSuccess()
-            return (data, httpResponse)
         }
 
         /// The sign-in page of Apple removes these secrets, which are for the browser, from the blob of the passkey before it

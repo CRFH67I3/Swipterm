@@ -86,7 +86,7 @@
             let command = invocation.arguments[1]
             let formula: String?
             if group == "xcode" {
-                guard xcode.installation == nil else { return 1 }
+                guard !xcode.isInstalling else { return 1 }
                 formula = nil
             } else {
                 guard let tool = try await container.toolGroups().first(where: { $0.name == group }),

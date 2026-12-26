@@ -11,12 +11,15 @@
 
     struct XcodePanel: View {
         let store: XcodeStore
+        let onInstall: (XcodeInstallation.Input) -> Void
 
-        @Environment(\.dismiss) private var dismiss
-        @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+        @State private var editMode: EditMode = .inactive
         @State private var path: [XcodeRoute] = []
         @State private var isLoading = true
         @State private var isImporting = false
+        @State private var preparation: Task<Void, Never>?
+        @State private var signIn = AppleDeveloperFormPrompt()
+        @State private var prepared: Result<XcodeInstallation.Input, any Error>?
         @State private var deletionTarget: DarwinXcode?
         @State private var alert: AlertState?
 
@@ -25,7 +28,7 @@
                 let installed = store.installed
                 let deleting = store.deleting
                 let releases = store.releases
-                let installation = store.installation
+                let isInstalling = store.isInstalling
                 let isLoading = isLoading
                 let latest = releases?.first { $0.channel == .release }
                 NavigationStackCompat(path: $path) {
@@ -38,22 +41,21 @@
                                         version: version(of: xcode),
                                         isDeleting: deleting.contains(xcode.id)
                                     ) {
-                                        select(xcode)
-                                    } onDelete: {
-                                        deletionTarget = xcode
+                                        if !editMode.isEditing { select(xcode) }
                                     }
+                                    .deleteDisabled(editMode != .active || deleting.contains(xcode.id))
+                                }
+                                .onDelete { offsets in
+                                    if let index = offsets.first { deletionTarget = installed[index] }
                                 }
                             }
                         }
                         Section("Available") {
-                            if let installation, latest == nil || installation.release?.id != latest?.id {
-                                XcodeInstallationRow(installation: installation)
-                            }
                             if let latest {
                                 if !installed.contains(where: { $0.build == latest.build }) {
-                                    XcodeReleaseRow(store: store, release: latest, isFeatured: true)
+                                    XcodeReleaseRow(store: store, release: latest, isFeatured: true, onInstall: install)
                                 }
-                            } else if AppleDeveloperAuth.isAvailable {
+                            } else {
                                 LabeledContentCompat("Version") {
                                     if isLoading {
                                         ProgressView()
@@ -65,43 +67,48 @@
                                 }
                                 .frame(minHeight: 39)
                             }
-                            if AppleDeveloperAuth.isAvailable {
-                                NavigationLinkCompat(value: XcodeRoute.versions, path: $path) {
-                                    Text("All Versions")
-                                }
-                                .disabled(releases == nil)
+                            NavigationLinkCompat(value: XcodeRoute.versions, path: $path) {
+                                Text("All Versions")
                             }
+                            .disabled(releases == nil)
                             Button("Import from File") {
                                 isImporting = true
                             }
-                            .disabled(installation != nil)
+                            .disabled(isInstalling)
                         }
                     }
                     .navigationTitle(Text(verbatim: "Xcode"))
                     .navigationBarTitleDisplayMode(.inline)
-                    .toolbarItemCompat(isPresent: horizontalSizeClass == .compact, placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
+                    .toolbarItemCompat(isPresent: !installed.isEmpty, placement: .navigationBarTrailing) {
+                        EditButton()
+                    }
+                    .environment(\.editMode, $editMode)
+                    .onChangeCompat(of: installed.isEmpty) { isEmpty in
+                        if isEmpty { editMode = .inactive }
                     }
                     .navigationDestinationCompat(for: XcodeRoute.self, path: $path) { route in
                         Group {
                             switch route {
                             case .versions:
-                                XcodeVersionsView(store: store, path: $path)
+                                XcodeVersionsView(store: store, path: $path, onInstall: install)
                             case let .major(major):
-                                XcodeMajorVersionView(store: store, major: major)
+                                XcodeMajorVersionView(store: store, major: major, onInstall: install)
                             }
                         }
                         .navigationBarTitleDisplayMode(.inline)
-                        .toolbarItemCompat(isPresent: horizontalSizeClass == .compact, placement: .confirmationAction) {
-                            Button("Done") { dismiss() }
-                        }
                     }
                 }
                 .frame(idealWidth: 320, idealHeight: 420)
                 .presentationDetentsCompat([.medium, .large], dragIndicator: .visible)
+                .sheet(isPresented: Perception.Bindable(signIn).isPresented, onDismiss: finishPreparation) {
+                    AppleDeveloperSignInView(signIn: signIn) {
+                        preparation?.cancel()
+                    }
+                    .onDisappear { preparation?.cancel() }
+                }
                 .fileImporter(isPresented: $isImporting, allowedContentTypes: [UTType(filenameExtension: "xip")!]) { result in
                     do {
-                        try store.start(.archive(result.get()))
+                        try install(.archive(result.get()))
                     } catch {
                         alert = AlertState(String(localized: "Couldn’t Import File"), errorMessage: error.localizedDescription)
                     }
@@ -117,15 +124,8 @@
                     }
                 }
                 .alert($alert)
-                .onChangeCompat(of: store.installationFailure != nil, initial: true) { _ in
-                    guard let failure = store.takeInstallationFailure() else { return }
-                    alert = AlertState(
-                        String(localized: "Couldn’t Install Xcode"),
-                        errorMessage: failure.message,
-                        actions: [
-                            AlertState.Action(label: String(localized: "Try Again"), role: nil) { store.start(failure.source) },
-                        ]
-                    )
+                .onDisappear {
+                    if !signIn.isPresented { preparation?.cancel() }
                 }
                 .task {
                     await load()
@@ -146,12 +146,42 @@
             defer { isLoading = false }
             do {
                 try await store.refresh()
-                if AppleDeveloperAuth.isAvailable {
-                    try await store.refreshReleases()
-                }
+                try await store.refreshReleases()
             } catch {
                 guard !Task.isCancelled else { return }
                 alert = AlertState(String(localized: "Couldn’t Load Versions"), errorMessage: error.localizedDescription)
+            }
+        }
+
+        private func install(_ source: XcodeInstallation.Source) {
+            guard preparation == nil else { return }
+            preparation = Task {
+                defer { preparation = nil }
+                do {
+                    let input = try await store.prepare(
+                        source, authentication: AppleDeveloperAuth.supportsPasskeys ? .passkey : .password(signIn)
+                    )
+                    prepared = .success(input)
+                } catch is CancellationError {
+                } catch {
+                    if !Task.isCancelled { prepared = .failure(error) }
+                }
+                if signIn.isPresented {
+                    signIn.isPresented = false
+                } else {
+                    finishPreparation()
+                }
+            }
+        }
+
+        private func finishPreparation() {
+            guard let prepared else { return }
+            self.prepared = nil
+            switch prepared {
+            case let .success(input):
+                onInstall(input)
+            case let .failure(error):
+                alert = AlertState(String(localized: "Couldn’t Install Xcode"), errorMessage: error.localizedDescription)
             }
         }
 
@@ -181,7 +211,6 @@
         let version: String
         let isDeleting: Bool
         let onSelect: () -> Void
-        let onDelete: () -> Void
 
         var body: some View {
             Button {
@@ -190,9 +219,7 @@
                 HStack(spacing: 12) {
                     XcodeLabel(title: version, detail: xcode.build)
                     Spacer(minLength: 0)
-                    if isDeleting {
-                        ProgressView()
-                    } else if xcode.isSelected {
+                    if xcode.isSelected {
                         Image(systemName: "checkmark")
                             .font(.body.weight(.semibold))
                             .foregroundStyle(.tint)
@@ -204,23 +231,13 @@
             .buttonStyle(.plain)
             .disabled(isDeleting)
             .accessibilityAddTraits(xcode.isSelected ? .isSelected : [])
-            .swipeActions {
-                if !isDeleting {
-                    Button("Delete", action: onDelete)
-                        .tint(.red)
-                }
-            }
-            .contextMenu {
-                if !isDeleting {
-                    Button("Delete", role: .destructive, action: onDelete)
-                }
-            }
         }
     }
 
     private struct XcodeVersionsView: View {
         let store: XcodeStore
         @Binding var path: [XcodeRoute]
+        let onInstall: (XcodeInstallation.Source) -> Void
 
         @State private var search = ""
 
@@ -235,14 +252,14 @@
                 List {
                     if !query.isEmpty {
                         ForEach(matches) { release in
-                            XcodeReleaseRow(store: store, release: release)
+                            XcodeReleaseRow(store: store, release: release, onInstall: onInstall)
                         }
                     } else {
                         let prereleases = releases.filter { $0.channel != .release }
                         if !prereleases.isEmpty {
                             Section("Beta") {
                                 ForEach(prereleases) { release in
-                                    XcodeReleaseRow(store: store, release: release)
+                                    XcodeReleaseRow(store: store, release: release, onInstall: onInstall)
                                 }
                             }
                         }
@@ -272,11 +289,12 @@
     private struct XcodeMajorVersionView: View {
         let store: XcodeStore
         let major: String
+        let onInstall: (XcodeInstallation.Source) -> Void
 
         var body: some View {
             WithPerceptionTracking {
                 List((store.releases ?? []).filter { $0.channel == .release && $0.major == major }) { release in
-                    XcodeReleaseRow(store: store, release: release)
+                    XcodeReleaseRow(store: store, release: release, onInstall: onInstall)
                 }
                 .listStyle(.insetGrouped)
                 .navigationTitle(Text(verbatim: "Xcode \(major)"))
@@ -302,130 +320,57 @@
         let store: XcodeStore
         let release: XcodeRelease
         var isFeatured = false
+        let onInstall: (XcodeInstallation.Source) -> Void
 
         var body: some View {
             WithPerceptionTracking {
-                if let installation = store.installation, installation.release?.id == release.id {
-                    XcodeInstallationRow(installation: installation)
-                } else {
-                    HStack(spacing: 12) {
-                        XcodeLabel(
-                            title: release.displayVersion,
-                            detail: [
-                                release.build,
-                                release.date.formatted(date: .abbreviated, time: .omitted),
-                                release.archiveSize.formatted(.byteCount(style: .file)),
-                            ].joined(separator: " · ")
-                        )
-                        Spacer(minLength: 0)
-                        if store.installed.contains(where: { $0.build == release.build }) {
-                            Text("Installed")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        } else if isFeatured {
-                            Button("Install", action: install)
-                                .font(.subheadline.weight(.semibold))
-                                .buttonStyle(.bordered)
-                                .buttonBorderShape(.capsule)
-                                .disabled(store.installation != nil)
-                        } else {
-                            Button(action: install) {
-                                Image(systemName: "icloud.and.arrow.down")
-                                    .frame(width: 44, height: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.borderless)
-                            .padding(.vertical, -4)
-                            .padding(.trailing, -10)
-                            .accessibilityLabel("Install")
-                            .disabled(store.installation != nil)
+                HStack(spacing: 12) {
+                    XcodeLabel(
+                        title: release.displayVersion,
+                        detail: [
+                            release.build,
+                            release.date.formatted(date: .abbreviated, time: .omitted),
+                            release.archiveSize.formatted(.byteCount(style: .file)),
+                        ].joined(separator: " · ")
+                    )
+                    Spacer(minLength: 0)
+                    if store.installed.contains(where: { $0.build == release.build }) {
+                        Text("Installed")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    } else if case let .release(pending) = store.preparing, pending.build == release.build {
+                        ProgressView()
+                            .accessibilityLabel("Signing In")
+                    } else if isFeatured {
+                        Button("Install", action: install)
+                            .font(.subheadline.weight(.semibold))
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.capsule)
+                            .disabled(store.isInstalling)
+                    } else {
+                        Button(action: install) {
+                            Image(systemName: "icloud.and.arrow.down")
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.borderless)
+                        .padding(.vertical, -4)
+                        .padding(.trailing, -10)
+                        .accessibilityLabel("Install")
+                        .disabled(store.isInstalling)
                     }
                 }
             }
         }
 
         private func install() {
-            store.start(.release(release))
-        }
-    }
-
-    private struct XcodeInstallationRow: View {
-        let installation: XcodeInstallation
-
-        var body: some View {
-            WithPerceptionTracking {
-                let progress = installation.progress
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(verbatim: installation.release?.displayVersion ?? installation.source.displayName)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        ProgressView(value: progress?.fractionCompleted ?? 0)
-                        HStack {
-                            if case let .download(meter) = progress {
-                                Text(verbatim: meter.localizedTransfer)
-                                Spacer(minLength: 0)
-                                if let remainingTime = meter.localizedRemainingTime {
-                                    Text(verbatim: remainingTime)
-                                }
-                            } else {
-                                Text(verbatim: installation.phase.title)
-                            }
-                        }
-                        .font(.footnote.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    }
-                    Button("Cancel") {
-                        installation.cancel()
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.capsule)
-                    .disabled(installation.phase == .canceling)
-                }
-            }
+            onInstall(.release(release))
         }
     }
 
     private extension XcodeRelease {
         var major: String {
             String(number.prefix { $0 != "." })
-        }
-    }
-
-    private extension XcodeInstallation {
-        var release: XcodeRelease? {
-            if case let .release(release) = source { release } else { nil }
-        }
-    }
-
-    private extension ConsoleMeter {
-        var fractionCompleted: Double? {
-            switch self {
-            case let .download(meter): meter.fractionCompleted
-            case let .extraction(_, fraction, _): fraction
-            }
-        }
-    }
-
-    private extension DownloadMeter {
-        var localizedTransfer: String {
-            let progress = Progress(totalUnitCount: totalBytes ?? -1)
-            progress.kind = .file
-            progress.completedUnitCount = bytesWritten
-            return progress.localizedAdditionalDescription
-        }
-
-        var localizedRemainingTime: String? {
-            guard let remainingTime else { return nil }
-            let formatter = DateComponentsFormatter()
-            formatter.unitsStyle = .short
-            formatter.allowedUnits = [.hour, .minute, .second]
-            formatter.maximumUnitCount = 1
-            formatter.includesTimeRemainingPhrase = true
-            return formatter.string(from: remainingTime)
         }
     }
 #endif

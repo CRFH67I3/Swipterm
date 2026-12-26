@@ -24,6 +24,9 @@ final class TerminalSession: Identifiable {
     let id = UUID()
     let number: Int
     let shortcut: TerminalShortcut?
+    #if DEBUG || SIDELOAD
+        @PerceptionIgnored var preparedXcodeInstallation: XcodeInstallation.Input?
+    #endif
     let state: TerminalViewState
     let extras: TerminalExtras
     let search: TerminalSearch

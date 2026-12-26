@@ -4,14 +4,8 @@
     import SwiptermDarwin
     import SwiptermKit
 
-    /// The Xcodes of the running macOS container.
     @Perceptible
     final class XcodeStore {
-        struct InstallationFailure {
-            let source: XcodeInstallation.Source
-            let message: String
-        }
-
         private enum Failure: LocalizedError {
             case alreadyInstalling
 
@@ -26,8 +20,8 @@
         private(set) var installed: [DarwinXcode] = []
         private(set) var releases: [XcodeRelease]?
         private(set) var deleting: Set<DarwinXcode.ID> = []
-        private(set) var installation: XcodeInstallation?
-        private(set) var installationFailure: InstallationFailure?
+        private(set) var preparing: XcodeInstallation.Source?
+        private(set) var installation: Task<DarwinXcode, any Error>?
         private var container: DarwinContainerRuntime?
 
         @PerceptionIgnored private let containers: ContainerStore
@@ -38,6 +32,10 @@
 
         var isAvailable: Bool {
             container != nil
+        }
+
+        var isInstalling: Bool {
+            preparing != nil || installation != nil
         }
 
         func attach(_ runtime: any ContainerRuntime) {
@@ -58,51 +56,55 @@
             releases = try await XcodeRelease.available()
         }
 
+        private func installedPath(for xcode: DarwinXcode) throws -> String {
+            guard let current = installed.first(where: { $0.build == xcode.build }) else { throw POSIXError(.ENOENT) }
+            return current.path
+        }
+
         func select(_ xcode: DarwinXcode) async throws {
-            try await requireContainer().runtime.selectXcode(at: xcode.path)
+            try await requireContainer().runtime.selectXcode(at: installedPath(for: xcode))
             try await refresh()
         }
 
         func delete(_ xcode: DarwinXcode) async throws {
             deleting.insert(xcode.id)
             defer { deleting.remove(xcode.id) }
-            try await requireContainer().runtime.removeXcode(at: xcode.path)
+            try await requireContainer().runtime.removeXcode(at: installedPath(for: xcode))
             try await refresh()
         }
 
-        func start(_ source: XcodeInstallation.Source) {
-            installationFailure = nil
-            Task {
-                do {
-                    _ = try await install(source).xcode
-                } catch is CancellationError {
-                } catch {
-                    installationFailure = InstallationFailure(source: source, message: error.localizedDescription)
-                }
-            }
-        }
-
-        func install(_ source: XcodeInstallation.Source) throws -> XcodeInstallation {
+        func prepare(_ source: XcodeInstallation.Source, authentication: AppleDeveloperAuth) async throws -> XcodeInstallation.Input {
             let container = try requireContainer()
-            guard installation == nil else { throw Failure.alreadyInstalling }
-            let installation = XcodeInstallation(
-                source,
-                in: container,
-                as: containers.activeContainer!.metadata.defaultUser
+            guard !isInstalling else { throw Failure.alreadyInstalling }
+            preparing = source
+            defer { preparing = nil }
+            let input = try await XcodeInstallation.prepare(
+                source, container: container, user: containers.activeContainer!.metadata.defaultUser, authentication: authentication
             )
-            self.installation = installation
-            Task {
-                if await (try? installation.xcode) != nil {
-                    try? await refresh()
-                }
-                self.installation = nil
-            }
-            return installation
+            try Task.checkCancellation()
+            guard container === self.container else { throw ContainerError.noMachine }
+            return input
         }
 
-        func takeInstallationFailure() -> InstallationFailure? {
-            defer { installationFailure = nil }
-            return installationFailure
+        func install(_ input: XcodeInstallation.Input, console: ConsoleBuffer) async throws -> DarwinXcode {
+            let container = try requireContainer()
+            guard !isInstalling else { throw Failure.alreadyInstalling }
+            let installer = XcodeInstallation(
+                input: input,
+                container: container,
+                user: containers.activeContainer!.metadata.defaultUser,
+                console: console
+            )
+            let task = Task { try await installer.run() }
+            installation = task
+            defer { installation = nil }
+            let xcode = try await withTaskCancellationHandler {
+                try await task.value
+            } onCancel: {
+                task.cancel()
+            }
+            try? await refresh()
+            return xcode
         }
 
         private func requireContainer() throws -> DarwinContainerRuntime {
