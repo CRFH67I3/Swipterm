@@ -512,7 +512,21 @@ private struct TerminalDetailView: View {
                 }
             }
             if #available(iOS 27.1, *), usesVerticalToolbar {
-                verticalActions
+                if horizontalSizeClass == .regular, splitState.isTerminalInputActive,
+                   let keyboardFrame = SoftwareKeyboardTracker.shared.frame, let session = sessionManager.activeSession
+                {
+                    let showsMenu = fitsKeyboardMenu(above: keyboardFrame, in: session.surfaceView.window)
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        if showsMenu {
+                            moreMenu
+                                .menuOrder(.fixed)
+                        }
+                        Button("Hide Keyboard", systemImage: "keyboard.chevron.compact.down", action: session.surfaceView.hideKeyboard)
+                    }
+                    .axisBehavior(.verticalPreferred)
+                } else {
+                    verticalActions
+                }
             } else {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     moreMenu
@@ -537,6 +551,20 @@ private struct TerminalDetailView: View {
                 }
             }
         }
+    }
+
+    @available(iOS 27.1, *)
+    private func fitsKeyboardMenu(above keyboardFrame: CGRect, in window: UIWindow?) -> Bool {
+        guard let window, let scene = window.windowScene else { return false }
+        let region: UIView.LayoutRegion = if #available(iOS 27.2, *) {
+            .bar(onEdge: .trailing)
+        } else {
+            .bar(onEdge: .trailing, extent: 48)
+        }
+        let bar = window.bounds.inset(by: window.edgeInsets(for: region))
+        let keyboardTop = window.convert(keyboardFrame, from: scene.screen.coordinateSpace).minY
+        // A two-item vertical group needs 4 pt between buttons and 8 pt clear of the keyboard.
+        return keyboardTop - bar.minY >= 2 * bar.width + 12
     }
 
     @ToolbarContentBuilder

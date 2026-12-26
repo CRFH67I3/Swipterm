@@ -1,5 +1,6 @@
 import GameController
 import GhosttyTerminal
+import Perception
 import SwiftUI
 import UIKit
 
@@ -115,7 +116,7 @@ struct TerminalSurfaceView: View {
         var onPasteFailure: ((any Error) -> Void)?
 
         private var interceptedPresses: Set<UIPress> = []
-        private var wantsFocus = false
+        private var isInputActive = false
         private var needsFocusSync = false
         private var lastDirectTapPoint: CGPoint?
         private var accessoryArrowRepeatTask: Task<Void, Never>?
@@ -153,12 +154,17 @@ struct TerminalSurfaceView: View {
         }
 
         func syncFocus(isActive: Bool) {
-            let changed = wantsFocus != isActive
-            wantsFocus = isActive
-            guard changed else { return }
+            guard isInputActive != isActive else { return }
+            isInputActive = isActive
             needsFocusSync = true
             guard window != nil else { return }
             applyPendingFocusSync()
+        }
+
+        func hideKeyboard() {
+            isInputActive = true
+            needsFocusSync = false
+            window?.endEditing(true)
         }
 
         override func willMove(toWindow newWindow: UIWindow?) {
@@ -169,7 +175,7 @@ struct TerminalSurfaceView: View {
                 floatingCursorAnchor = nil
                 floatingCursorModifiers = nil
                 floatingCursorDidMove = false
-                if wantsFocus, isFirstResponder {
+                if isInputActive, isFirstResponder {
                     needsFocusSync = true
                 }
             }
@@ -189,13 +195,13 @@ struct TerminalSurfaceView: View {
             DispatchQueue.main.async { [weak self] in
                 guard let self, window != nil, needsFocusSync else { return }
                 needsFocusSync = false
-                guard wantsFocus != isFirstResponder else { return }
-                _ = wantsFocus ? becomeFirstResponder() : resignFirstResponder()
+                guard isInputActive != isFirstResponder else { return }
+                _ = isInputActive ? becomeFirstResponder() : resignFirstResponder()
             }
         }
 
         override var canBecomeFirstResponder: Bool {
-            wantsFocus && super.canBecomeFirstResponder
+            isInputActive && super.canBecomeFirstResponder
         }
 
         override func resignFirstResponder() -> Bool {
@@ -246,7 +252,7 @@ struct TerminalSurfaceView: View {
         }
 
         override func toggleSoftwareKeyboard() {
-            guard wantsFocus else { return }
+            guard isInputActive else { return }
             forgetTypedText()
             let tapPoint = lastDirectTapPoint
             lastDirectTapPoint = nil
@@ -1217,9 +1223,12 @@ private final class SurfaceTextRange: UITextRange {
     }
 }
 
-private final class SoftwareKeyboardTracker {
+@Perceptible
+final class SoftwareKeyboardTracker {
     static let shared = SoftwareKeyboardTracker()
-    private(set) var isOnScreen = false
+    private(set) var frame: CGRect?
+
+    var isOnScreen: Bool { frame != nil }
 
     private init() {
         let center = NotificationCenter.default
@@ -1239,18 +1248,18 @@ private final class SoftwareKeyboardTracker {
             || notification.name == UIResponder.keyboardDidHideNotification,
            GCKeyboard.coalesced == nil
         {
-            isOnScreen = false
+            frame = nil
             return
         }
-        guard let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else {
-            isOnScreen = false
+        guard let endFrame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else {
+            frame = nil
             return
         }
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         guard let screenBounds = (scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)?.screen.bounds else {
-            isOnScreen = false
+            frame = nil
             return
         }
-        isOnScreen = frame.height > 0 && frame.intersects(screenBounds)
+        frame = endFrame.height > 0 && endFrame.intersects(screenBounds) ? endFrame : nil
     }
 }
