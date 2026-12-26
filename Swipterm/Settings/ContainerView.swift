@@ -9,22 +9,16 @@ struct ContainerView: View {
     @Environment(ContainerSystem.self) private var system
     @Environment(ContainerStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var dataSize: Int64?
+    @State private var dataSize: Result<Int64, any Error>?
     @State private var installedKernels: [String]?
     @State private var isConfirmingExport = false
     @State private var isConfirmingDelete = false
     @State private var exportTask: Task<Void, Never>?
     @State private var exportedArchiveURL: URL?
     @State private var isSavingArchive = false
-    @State private var failure: Failure?
-    @State private var isPresentingFailure = false
+    @State private var alert: AlertState?
     @State private var isPresentingExportAlert = false
     @State private var isPromptingRestart = false
-
-    private struct Failure {
-        let title: LocalizedStringKey
-        let message: String
-    }
 
     var body: some View {
         WithPerceptionTracking {
@@ -43,8 +37,14 @@ struct ContainerView: View {
                         }
                     }
                     LabeledContentCompat("Data Size") {
-                        if let dataSize {
-                            Text(dataSize.formatted(.byteCount(style: .file)))
+                        switch dataSize {
+                        case nil:
+                            ProgressView()
+                                .task { await loadDataSize() }
+                        case let .success(size):
+                            Text(size.formatted(.byteCount(style: .file)))
+                        case .failure:
+                            Button("Retry") { dataSize = nil }
                         }
                     }
                     switch occupancy {
@@ -107,8 +107,7 @@ struct ContainerView: View {
                                 try system.delete(container)
                                 dismiss()
                             } catch {
-                                failure = Failure(title: "Couldn’t Delete Container", message: error.localizedDescription)
-                                isPresentingFailure = true
+                                alert = AlertState(String(localized: "Couldn’t Delete Container"), errorMessage: error.localizedDescription)
                             }
                         }
                     }
@@ -134,7 +133,6 @@ struct ContainerView: View {
                 } onDismiss: {
                     isPresentingExportAlert = false
                     isSavingArchive = exportedArchiveURL != nil
-                    isPresentingFailure = failure != nil
                 }
             }
             .onChangeCompat(of: store.exportProgress[container.id] != nil) { active in
@@ -146,8 +144,7 @@ struct ContainerView: View {
             .fileMoverCompat(isPresented: $isSavingArchive, file: exportedArchiveURL) { result in
                 if case let .failure(error) = result {
                     try! FileManager.default.removeItem(at: exportedArchiveURL!)
-                    failure = Failure(title: "Couldn’t Export Container", message: error.localizedDescription)
-                    isPresentingFailure = true
+                    alert = AlertState(String(localized: "Couldn’t Export Container"), errorMessage: error.localizedDescription)
                 }
             } onCancellation: {
                 try! FileManager.default.removeItem(at: exportedArchiveURL!)
@@ -156,20 +153,12 @@ struct ContainerView: View {
                 dismissSettings()
                 system.restart()
             }
-            .alert(failure?.title ?? "", isPresented: $isPresentingFailure, presenting: failure) { _ in
-            } message: { failure in
-                Text(failure.message)
-            }
+            .alert(isPresentingExportAlert || isSavingArchive ? .constant(nil) : $alert)
             .task {
-                let (size, kernels) = await Task.detached(priority: .utility) {
-                    let size = try? ContainerStore.dataSize(of: container)
-                    let kernels: [String]? = container.metadata.platform.hasDisk
-                        ? (try? LinuxRootImage.installedKernels(at: ContainerStore.rootURL(for: container.id, platform: .linux))) ?? []
-                        : nil
-                    return (size, kernels)
+                guard var linux = container.metadata.linux else { return }
+                let kernels = await Task.detached(priority: .utility) {
+                    (try? LinuxRootImage.installedKernels(at: ContainerStore.rootURL(for: container.id, platform: .linux))) ?? []
                 }.value
-                dataSize = size
-                guard let kernels, var linux = container.metadata.linux else { return }
                 installedKernels = kernels
                 let kernel = linux.effectiveKernel.resolved(in: kernels)
                 if kernel != linux.effectiveKernel {
@@ -182,14 +171,24 @@ struct ContainerView: View {
         }
     }
 
+    private func loadDataSize() async {
+        let result = await Task.detached(priority: .utility) {
+            Result { try ContainerStore.dataSize(of: container) }
+        }.value
+        guard !Task.isCancelled else { return }
+        dataSize = result
+        if case let .failure(error) = result {
+            alert = AlertState(String(localized: "Data Size"), errorMessage: error.localizedDescription)
+        }
+    }
+
     private func updateKernel(_ kernel: ContainerKernel) {
         guard let installedKernels, var linux = container.metadata.linux else { return }
         guard kernel.isInstalled(in: installedKernels) else {
-            failure = Failure(
-                title: "Missing Kernel in Container",
+            alert = AlertState(
+                title: String(localized: "Missing Kernel in Container"),
                 message: String(localized: "No Linux kernel is installed in this container. Install one and try again.")
             )
-            isPresentingFailure = true
             return
         }
         linux.kernel = kernel
@@ -203,17 +202,12 @@ struct ContainerView: View {
 
     private func export() {
         exportedArchiveURL = nil
-        failure = nil
-        isPresentingFailure = false
         exportTask = Task {
             do {
                 exportedArchiveURL = try await system.export(container)
             } catch is CancellationError {
             } catch {
-                failure = Failure(title: "Couldn’t Export Container", message: error.localizedDescription)
-                if !isPresentingExportAlert {
-                    isPresentingFailure = true
-                }
+                alert = AlertState(String(localized: "Couldn’t Export Container"), errorMessage: error.localizedDescription)
             }
         }
     }
