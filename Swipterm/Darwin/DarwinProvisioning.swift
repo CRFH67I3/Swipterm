@@ -21,7 +21,7 @@
                 let packages = setup.software.homebrewPackages
                 if !packages.isEmpty {
                     console.appendStep(String(localized: "Installing Packages"))
-                    try await install(packages, in: container, as: user, for: creation, console: console)
+                    try await container.install(packages, as: user, console: console)
                 }
                 if let ssh = setup.software.ssh {
                     console.appendStep(String(localized: "Configuring \("SSH")"))
@@ -77,31 +77,6 @@
             _ = try await runtime.run("/bin/mv", arguments: [staging, prefix], as: "root")
         }
 
-        private func install(
-            _ packages: [String],
-            in container: DarwinContainerRuntime,
-            as user: String,
-            for creation: ContainerCreation,
-            console: ConsoleBuffer
-        ) async throws {
-            let account = try await container.account(named: user)
-            let environment = try await container.homebrewEnvironment(of: account)
-            let (terminal, slave) = try container.runtime.openTerminal(size: creation.terminalSize)
-            let configuration = DarwinProcess.Configuration(
-                user: user,
-                executablePath: "\(MacOSSoftware.homebrewPrefix)/bin/brew",
-                arguments: ["install"] + packages,
-                environment: environment,
-                workingDirectory: account.home,
-                standardOutput: .fileDescriptor(slave),
-                standardError: .fileDescriptor(slave)
-            )
-            try await creation.initialize(terminal: terminal, console: console) {
-                defer { Darwin.close(slave) }
-                return try await container.runtime.spawn(configuration)
-            }
-        }
-
         private func configure(_ ssh: SSHServer, in container: DarwinContainerRuntime, as user: String) async throws {
             let fileSystem = container.fileSystem
             let prefix = MacOSSoftware.homebrewPrefix
@@ -144,6 +119,66 @@
                 "/Library/LaunchDaemons/com.openssh.sshd.plist",
                 contents: PropertyListSerialization.data(fromPropertyList: job, format: .xml, options: 0)
             )
+        }
+    }
+
+    @MainActor
+    extension DarwinContainerRuntime {
+        func installXcodeDependencies(as user: String, console: ConsoleBuffer) async throws {
+            let groups = try await toolGroups()
+            var packages: [String] = []
+            for group in groups where ["perl", "ruby", "file"].contains(group.name) && group.active == nil {
+                guard group.selection == "auto" else {
+                    throw HostCommands.Failure(message: "\(group.selection) is unavailable. Run 'swipterm select \(group.name) auto'.")
+                }
+                packages.append(group.formula)
+            }
+            if !packages.isEmpty {
+                console.appendStep(String(localized: "Installing \(packages.joined(separator: ", "))"))
+            }
+            try await install(packages, gems: ["CFPropertyList", "sqlite3"], upgrade: false, as: user, console: console)
+        }
+
+        fileprivate func install(
+            _ packages: [String],
+            gems: [String] = [],
+            upgrade: Bool = true,
+            as user: String,
+            console: ConsoleBuffer
+        ) async throws {
+            let account = try await account(named: user)
+            var environment = try await homebrewEnvironment(of: account)
+            if !upgrade {
+                environment["HOMEBREW_NO_INSTALL_UPGRADE"] = "1"
+            }
+
+            func run(_ path: String, arguments: [String]) async throws {
+                try Task.checkCancellation()
+                let (terminal, slave) = try runtime.openTerminal(size: console.terminalSize)
+                let configuration = DarwinProcess.Configuration(
+                    user: user,
+                    executablePath: path,
+                    arguments: arguments,
+                    environment: environment,
+                    workingDirectory: account.home,
+                    standardOutput: .fileDescriptor(slave),
+                    standardError: .fileDescriptor(slave),
+                    startsSession: true
+                )
+                try await console.run(terminal: terminal) {
+                    defer { Darwin.close(slave) }
+                    return try await runtime.spawn(configuration)
+                }
+            }
+
+            if !packages.isEmpty {
+                try await run("\(MacOSSoftware.homebrewPrefix)/bin/brew", arguments: ["install"] + packages)
+            }
+            if !gems.isEmpty {
+                console.appendStep(String(localized: "Installing \(gems.joined(separator: ", "))"))
+                // ipatool uses /usr/bin/ruby, whose gems can differ from those of the shell's Ruby.
+                try await run("/usr/bin/gem", arguments: ["install", "--conservative", "--no-document"] + gems)
+            }
         }
     }
 

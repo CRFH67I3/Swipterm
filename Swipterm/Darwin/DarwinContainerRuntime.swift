@@ -3,7 +3,21 @@
     import SwiptermDarwin
     import SwiptermKit
 
-    extension DarwinProcess: GuestProcess {}
+    extension DarwinProcess: GuestProcess {
+        nonisolated func cancel() {
+            // Homebrew runs commands in separate process groups and forwards SIGINT to them.
+            try? send(ProcessSignal(rawValue: SIGINT))
+            Task {
+                let timeout = Task {
+                    try await Task.sleep(seconds: 3)
+                    try? send(.kill)
+                }
+                _ = await termination
+                timeout.cancel()
+            }
+        }
+    }
+
     extension DarwinUSBDevice: GuestUSBDevice {}
 
     final nonisolated class DarwinContainerRuntime: MacOSContainerRuntime {

@@ -44,10 +44,14 @@ nonisolated struct GuestSession: Sendable {
 
 nonisolated protocol GuestProcess: AnyObject, Sendable {
     var termination: ProcessTermination { get async }
-    func send(_ signal: ProcessSignal) throws
+    func cancel()
 }
 
-extension LinuxProcess: GuestProcess {}
+extension LinuxProcess: GuestProcess {
+    nonisolated func cancel() {
+        try? send(.kill)
+    }
+}
 
 nonisolated protocol GuestUSBDevice: Sendable {
     func detach() async throws

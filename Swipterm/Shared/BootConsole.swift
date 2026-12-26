@@ -172,14 +172,14 @@ nonisolated struct DownloadMeter {
     private static let window: TimeInterval = 3
 
     private let start: TimeInterval
-    private let name: String
+    private let name: String?
     private let resumedBytes: Int64
     private var now: TimeInterval
     private(set) var bytesWritten: Int64 = 0
     private(set) var totalBytes: Int64?
     private var samples: [Sample] = []
 
-    init(start: TimeInterval, name: String, resumedBytes: Int64 = 0) {
+    init(start: TimeInterval, name: String?, resumedBytes: Int64 = 0) {
         self.start = start
         self.name = name
         self.resumedBytes = resumedBytes
@@ -314,18 +314,39 @@ nonisolated enum ConsoleLayout {
 }
 
 final class ConsoleBuffer {
+    private nonisolated enum CommandFailure: LocalizedError {
+        case exited(Int32)
+        case signaled(Int32)
+
+        var errorDescription: String? {
+            switch self {
+            case let .exited(code):
+                String(localized: "The command exited with status \(code).")
+            case let .signaled(signal):
+                String(localized: "The command was terminated by signal \(signal).")
+            }
+        }
+    }
+
     private struct Progress {
         var meter: ConsoleMeter
         var chunkIndex: Int?
         var lineLengths: [Int] = []
     }
 
+    private static let outputDrainTimeout: TimeInterval = 1
+
+    private(set) var terminalSize: TerminalSize
     private(set) var chunks: [Data] = []
     private(set) var progressEpoch: UInt64 = 0
     private(set) var isClosed = false
     private var listeners: [UUID: (showsProgress: Bool, handler: (Data) -> Void)] = [:]
     private var openProgress: Progress?
-    private var columns: UInt16 = 40
+    private var terminal: (any TerminalEndpoint)?
+
+    init(terminalSize: TerminalSize = TerminalSize(columns: 40, rows: 24)) {
+        self.terminalSize = terminalSize
+    }
 
     var text: String {
         ConsoleText.plain(chunks)
@@ -352,11 +373,61 @@ final class ConsoleBuffer {
         listeners.removeAll()
     }
 
-    func resize(columns: UInt16) {
-        guard columns > 0, columns != self.columns else { return }
-        self.columns = columns
-        if openProgress != nil {
+    func resize(columns: UInt16, rows: UInt16) {
+        let size = TerminalSize(columns: columns, rows: rows)
+        guard columns > 0, rows > 0, size != terminalSize else { return }
+        let previous = terminalSize
+        terminalSize = size
+        terminal?.resize(size)
+        if columns != previous.columns, openProgress != nil {
             renderProgress()
+        }
+    }
+
+    func run(terminal: any TerminalEndpoint, spawn: () async throws -> any GuestProcess) async throws {
+        self.terminal = terminal
+        defer {
+            terminal.close()
+            self.terminal = nil
+        }
+        let output = Task.detached {
+            var filter = ConsoleBlankLineFilter()
+            for await chunk in terminal.output {
+                let visible = filter.filter(chunk)
+                guard !visible.isEmpty else { continue }
+                await self.append(visible)
+            }
+        }
+        let termination: ProcessTermination
+        do {
+            let process = try await spawn()
+            termination = await withTaskCancellationHandler {
+                await process.termination
+            } onCancel: {
+                process.cancel()
+            }
+        } catch {
+            terminal.close()
+            await output.value
+            throw error
+        }
+        if Task.isCancelled {
+            terminal.close()
+        }
+        let drainDeadline = Task {
+            try? await Task.sleep(seconds: Self.outputDrainTimeout)
+            terminal.close()
+        }
+        await output.value
+        drainDeadline.cancel()
+        try Task.checkCancellation()
+        switch termination {
+        case .exited(0):
+            break
+        case let .exited(code):
+            throw CommandFailure.exited(code)
+        case let .signaled(signal):
+            throw CommandFailure.signaled(signal.rawValue)
         }
     }
 
@@ -386,8 +457,8 @@ final class ConsoleBuffer {
         renderProgress()
     }
 
-    func updateDownload(bytesWritten: Int64, totalBytes: Int64?, name: String, start: TimeInterval, epoch: UInt64) {
-        var meter = DownloadMeter(start: start, name: name)
+    func updateDownload(bytesWritten: Int64, totalBytes: Int64?, name: String?, start: TimeInterval, epoch: UInt64, resumedBytes: Int64 = 0) {
+        var meter = DownloadMeter(start: start, name: name, resumedBytes: resumedBytes)
         if case let .download(current)? = openProgress?.meter {
             meter = current
         }
@@ -414,7 +485,7 @@ final class ConsoleBuffer {
 
     private func renderProgress() {
         var progress = openProgress!
-        let columns = Int(columns)
+        let columns = Int(terminalSize.columns)
         let lines = progress.meter.lines(width: max(columns - 1, 20))
         let snapshot = lines.joined(separator: "\r\n")
         let rows = progress.lineLengths.reduce(0) { $0 + max(($1 + columns - 1) / columns, 1) }

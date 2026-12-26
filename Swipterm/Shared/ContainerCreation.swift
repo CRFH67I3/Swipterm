@@ -75,8 +75,6 @@ final class ContainerCreation: Identifiable {
     nonisolated enum Failure: LocalizedError {
         case missingInit
         case missingKernel
-        case exited(Int32)
-        case signaled(Int32)
         case notContainer
 
         var errorDescription: String? {
@@ -87,15 +85,9 @@ final class ContainerCreation: Identifiable {
                 String(localized: "This system has no init system.")
             case .missingKernel:
                 String(localized: "No Linux kernel was found in this archive.")
-            case let .exited(code):
-                String(localized: "Initialization failed with exit status \(code).")
-            case let .signaled(signal):
-                String(localized: "Initialization was terminated by signal \(signal).")
             }
         }
     }
-
-    private static let outputDrainTimeout: TimeInterval = 1
 
     let id: String
     private(set) var name: String
@@ -108,8 +100,6 @@ final class ContainerCreation: Identifiable {
     @PerceptionIgnored let store: ContainerStore
     @PerceptionIgnored let system: ContainerSystem
     @PerceptionIgnored private var task: Task<Void, Never>?
-    @PerceptionIgnored private var terminal: (any TerminalEndpoint)?
-    @PerceptionIgnored private(set) var terminalSize = TerminalSize(columns: 40, rows: 24)
 
     init(job: Job, name: String, store: ContainerStore, system: ContainerSystem) {
         id = job.id
@@ -177,8 +167,7 @@ final class ContainerCreation: Identifiable {
 
     func start() {
         attempt += 1
-        console = ConsoleBuffer()
-        console.resize(columns: terminalSize.columns)
+        console = ConsoleBuffer(terminalSize: console.terminalSize)
         state = .running
         system.guestActivityDidChange()
         let console = console
@@ -206,7 +195,6 @@ final class ContainerCreation: Identifiable {
     func cancel() {
         let task = task
         task?.cancel()
-        terminal?.close()
         console.close()
         store.remove(self)
         store.discard(id)
@@ -223,12 +211,6 @@ final class ContainerCreation: Identifiable {
     func completion() async -> State {
         await task?.value
         return state
-    }
-
-    func resizeTerminal(columns: UInt16, rows: UInt16) {
-        terminalSize = TerminalSize(columns: columns, rows: rows)
-        terminal?.resize(terminalSize)
-        console.resize(columns: columns)
     }
 
     private func run(console: ConsoleBuffer) async throws -> Container {
@@ -376,52 +358,6 @@ final class ContainerCreation: Identifiable {
         console.updateProgress(.extraction(name: name, fraction: 1, elapsed: ProcessInfo.processInfo.systemUptime - start), epoch: epoch)
         console.endProgress()
         return result
-    }
-
-    func initialize(terminal: any TerminalEndpoint, console: ConsoleBuffer, spawn: () async throws -> any GuestProcess) async throws {
-        self.terminal = terminal
-        defer {
-            terminal.close()
-            if self.terminal === terminal {
-                self.terminal = nil
-            }
-        }
-        let output = Task.detached {
-            var filter = ConsoleBlankLineFilter()
-            for await chunk in terminal.output {
-                let visible = filter.filter(chunk)
-                guard !visible.isEmpty else { continue }
-                await console.append(visible)
-            }
-        }
-        let termination: ProcessTermination
-        do {
-            let process = try await spawn()
-            termination = await withTaskCancellationHandler {
-                await process.termination
-            } onCancel: {
-                try? process.send(.kill)
-            }
-        } catch {
-            terminal.close()
-            await output.value
-            throw error
-        }
-        let drainDeadline = Task {
-            try? await Task.sleep(seconds: Self.outputDrainTimeout)
-            terminal.close()
-        }
-        await output.value
-        drainDeadline.cancel()
-        try Task.checkCancellation()
-        switch termination {
-        case .exited(0):
-            break
-        case let .exited(code):
-            throw Failure.exited(code)
-        case let .signaled(signal):
-            throw Failure.signaled(signal.rawValue)
-        }
     }
 
     nonisolated static func archiveStem(of name: String) -> String {

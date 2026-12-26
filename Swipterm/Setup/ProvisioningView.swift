@@ -96,13 +96,14 @@ private final class SetupTerminal {
     @PerceptionIgnored private var subscription: UUID?
 
     init(creation: ContainerCreation, settings: AppSettings) {
-        console = creation.console
-        hasVisibleOutput = !creation.console.chunks.isEmpty
+        let console = creation.console
+        self.console = console
+        hasVisibleOutput = !console.chunks.isEmpty
         session = InMemoryTerminalSession(
             write: { _ in },
             resize: { viewport in
                 Task { @MainActor in
-                    creation.resizeTerminal(columns: viewport.columns, rows: viewport.rows)
+                    console.resize(columns: viewport.columns, rows: viewport.rows)
                 }
             }
         )

@@ -119,8 +119,8 @@ extension ContainerCreation {
         console: ConsoleBuffer,
         spawn: (LinuxProcess.Configuration) async throws -> LinuxProcess
     ) async throws {
-        let terminal = try await runtime.makeTerminal(size: terminalSize)
-        try await initialize(terminal: terminal, console: console) {
+        let terminal = try await runtime.makeTerminal(size: console.terminalSize)
+        try await console.run(terminal: terminal) {
             try await spawn(ContainerProvisioner.configuration(terminal: terminal, request: request, release: release, interpreter: interpreter))
         }
     }
