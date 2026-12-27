@@ -54,7 +54,6 @@
         @PerceptionIgnored private let firstFrames = Task { await JITController.waitForFrames() }
         @PerceptionIgnored private var usesLinux = false
         @PerceptionIgnored private var usesMacOS = false
-        @PerceptionIgnored private var needsForeground: Set<ContainerPlatform> = []
         @PerceptionIgnored private var debugServer: DebugServer?
         @PerceptionIgnored private var debugServerConnection: Task<DebugServer, any Error>?
 
@@ -160,17 +159,14 @@
         func didBecomeActive() {
             guard isEnabled, !isEnabling else { return }
             let needsLinuxJIT = usesLinux && !isPrepared
-            guard usesMacOS || needsLinuxJIT || !needsForeground.isEmpty else { return }
+            guard usesMacOS || needsLinuxJIT else { return }
             Task {
-                if needsForeground.remove(.linux) != nil || (needsLinuxJIT && Self.isDebugged) {
+                if needsLinuxJIT, Self.isDebugged {
                     await prepareAutomatically(for: .linux)
-                    if !usesMacOS { return }
-                }
-                if needsForeground.remove(.macOS) != nil {
-                    await prepareAutomatically(for: .macOS)
-                    if !needsLinuxJIT { return }
-                }
-                if (try? await refreshAuthorization()) == .authorized, usesLinux, !isPrepared, isEnabled, !isEnabling {
+                    if usesMacOS {
+                        _ = try? await refreshAuthorization()
+                    }
+                } else if (try? await refreshAuthorization()) == .authorized, usesLinux, !isPrepared, isEnabled, !isEnabling {
                     await prepareAutomatically(for: .linux)
                 }
             }
@@ -282,9 +278,6 @@
             do {
                 try await prepare(for: platform)
             } catch {
-                if error as? SwipDebugError == .notInForeground {
-                    needsForeground.insert(platform)
-                }
                 reportAutomatic(error)
             }
         }
