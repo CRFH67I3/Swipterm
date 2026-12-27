@@ -1,7 +1,8 @@
-retry() {
+retry() (
   local output errors code
   output=$(mktemp)
   errors=$(mktemp)
+  trap 'rm -f "$output" "$errors"' EXIT
   until "$@" > "$output" 2> "$errors"; do
     code=$?
     cat "$errors" >&2
@@ -12,7 +13,7 @@ retry() {
   done
   cat "$output"
   cat "$errors" >&2
-}
+)
 
 delete() {
   local errors
@@ -28,21 +29,33 @@ drafts() {
   gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$1\") | .url"
 }
 
-create_draft() {
-  local tag=$1 stale draft
-  stale=$(drafts "$tag") || return
-  for draft in $stale; do
-    delete "$draft" || return
-  done
-  gh release create "$tag" --draft "${@:2}" > /dev/null || return
-  for _ in 1 2 3 4 5 6 7 8 9 10; do
-    draft=$(drafts "$tag") || return
-    if [ -n "$draft" ]; then
-      echo "$draft"
+upload_asset() {
+  local release=$1 file=$2 name=${2##*/} asset digest
+  asset=$(gh api "$release/assets" --jq ".[] | select(.name == \"$name\")") || return
+  digest=$(shasum -a 256 "$file") || return
+  digest="sha256:${digest%% *}"
+  if [ -n "$asset" ]; then
+    if jq -e --arg digest "$digest" '.state == "uploaded" and .digest == $digest' <<< "$asset" > /dev/null; then
+      echo "Already uploaded $name"
       return
     fi
-    sleep 3
+    delete "$(jq -r .url <<< "$asset")" || return
+  fi
+  gh api "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/${release##*/}/assets?name=$name" \
+    -H 'Content-Type: application/octet-stream' --input "$file" | jq -e --arg digest "$digest" '.state == "uploaded" and .digest == $digest' > /dev/null || return
+  echo "Uploaded $name"
+}
+
+upload_assets() {
+  local release=$1 file pid failed=0
+  local pids=()
+  shift
+  for file in "$@"; do
+    retry upload_asset "$release" "$file" &
+    pids+=("$!")
   done
-  echo "the draft $tag is not in the release list" >&2
-  return 1
+  for pid in "${pids[@]}"; do
+    wait "$pid" || failed=1
+  done
+  return "$failed"
 }

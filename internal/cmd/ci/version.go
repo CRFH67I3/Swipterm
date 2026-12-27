@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -39,7 +38,7 @@ type release struct {
 	Prerelease bool   `json:"prerelease"`
 }
 
-func calculateVersion(ctx context.Context) {
+func calculateVersion() {
 	repository := os.Getenv("GITHUB_REPOSITORY")
 	project, err := os.ReadFile("Swipterm.xcodeproj/project.pbxproj")
 	if err != nil {
@@ -61,23 +60,14 @@ func calculateVersion(ctx context.Context) {
 			}
 		}
 	}
-	if (os.Getenv("ASC_KEY") != "" || os.Getenv("ASC_KEY_PATH") != "") && os.Getenv("ASC_KEY_ID") != "" {
-		for _, releasedVersion := range releasedAppStoreVersions(ctx) {
-			if current := parseVersion(releasedVersion); slices.Compare(current, stable) > 0 {
-				stable = current
-			}
-		}
-	}
 	parsedVersion := parseVersion(version)
 	version = fmt.Sprintf("%d.%d.%d", parsedVersion[0], parsedVersion[1], parsedVersion[2])
 	if stable != nil {
 		stable[2]++
 		if slices.Compare(stable, parsedVersion) > 0 {
-			parsedVersion = stable
 			version = fmt.Sprintf("%d.%d.%d", stable[0], stable[1], stable[2])
 		}
 	}
-	testflightVersion := fmt.Sprintf("%d.%d.100", parsedVersion[0], parsedVersion[1])
 	buildNumber := 0
 	appChanged := true
 	released := nightlyMetadata(githubRepository())
@@ -91,22 +81,7 @@ func calculateVersion(ctx context.Context) {
 			appChanged = false
 		}
 	}
-	outputs := fmt.Sprintf("app_changed=%t\nversion=%s\ntestflight_version=%s\nbuild_number=%d\n", appChanged, version, testflightVersion, buildNumber+1)
-	fmt.Print(outputs)
-	if outputPath := os.Getenv("GITHUB_OUTPUT"); outputPath != "" {
-		file, err := os.OpenFile(outputPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-		if err != nil {
-			log.Fatal(err)
-		}
-		_, err = file.WriteString(outputs)
-		if err != nil {
-			log.Fatal(err)
-		}
-		err = file.Close()
-		if err != nil {
-			log.Fatal(err)
-		}
-	}
+	fmt.Printf("app_changed=%t\nversion=%s\nbuild_number=%d\n", appChanged, version, buildNumber+1)
 }
 
 func parseVersion(version string) []int {
@@ -175,7 +150,7 @@ func fetchNightly(commit string) bool {
 	for {
 		var stderr bytes.Buffer
 		command := exec.Command("git", "fetch", "--depth=1", "origin", commit)
-		command.Stdout = os.Stdout
+		command.Stdout = os.Stderr
 		command.Stderr = io.MultiWriter(os.Stderr, &stderr)
 		err := command.Run()
 		if err == nil {

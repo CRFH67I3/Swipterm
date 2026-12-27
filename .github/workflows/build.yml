@@ -1,8 +1,6 @@
 name: Build
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:
@@ -12,9 +10,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  XCODE_SHA256: c04a30720cd197c880d288b67346fccc023b634e8106d0053c4f115c22db745d
-
 jobs:
   calculate_version:
     name: Calculate version
@@ -23,109 +18,75 @@ jobs:
       app_changed: ${{ steps.outputs.outputs.app_changed }}
       build_number: ${{ steps.outputs.outputs.build_number }}
       version: ${{ steps.outputs.outputs.version }}
+      previous_tag: ${{ steps.outputs.outputs.previous_tag }}
     steps:
       - name: Checkout
         uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
         with:
-          fetch-depth: 1
+          fetch-depth: 0
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache: false
       - name: Set outputs
         id: outputs
-        run: go run ./internal/cmd/ci version
+        run: bash .github/nightly.sh version >> "$GITHUB_OUTPUT"
         env:
-          ASC_KEY: ${{ secrets.ASC_KEY }}
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           GH_TOKEN: ${{ github.token }}
   build_ios_ipa:
     name: Build iOS (IPA)
     if: needs.calculate_version.outputs.app_changed == 'true'
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 90
-    needs:
-      - calculate_version
+    runs-on: xcode-27
+    needs: calculate_version
     steps:
       - name: Checkout
         uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
         with:
           fetch-depth: 1
+      - name: Select Xcode
+        run: .github/select_xcode.sh
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Build packaging tool
-        run: GOOS=darwin GOARCH=arm64 go build -o build/ci ./internal/cmd/ci
+      - name: Get Xcode version
+        id: xcode
+        run: echo "build=$(xcodebuild -version | tail -1 | cut -d ' ' -f 3)" >> "$GITHUB_OUTPUT"
       - name: Cache Swift packages
-        id: packages
         uses: actions/cache@v4
         with:
-          path: build/SourcePackages
-          key: spm-${{ env.XCODE_SHA256 }}-${{ hashFiles('Swipterm.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          path: ${{ runner.temp }}/SourcePackages
+          key: spm-${{ steps.xcode.outputs.build }}-${{ hashFiles('Swipterm.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: spm-${{ steps.xcode.outputs.build }}-
+      - name: Cache Swift compilation
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/CompilationCache
+          key: swift-ios-${{ steps.xcode.outputs.build }}-${{ hashFiles('Swipterm/**', 'Swipterm.xcodeproj/**', 'USBHelper/**', 'CommandLineTool/**', 'DarwinWorker/**', 'XcodeAccounts/**') }}
+          restore-keys: swift-ios-${{ steps.xcode.outputs.build }}-
       - name: Cache asset catalog
         uses: actions/cache@v4
         with:
           path: build/Assets.car
-          key: assets-ios-${{ env.XCODE_SHA256 }}-${{ hashFiles('Swipterm/Resources/AppIcon.icon/**', 'Swipterm/Assets.xcassets/**', 'Swipterm.xcodeproj/project.pbxproj') }}
-      - name: Cache XZ
-        id: xz
-        uses: actions/cache@v4
-        with:
-          path: build/xz
-          key: xz-darwin-arm64-5.8.5
-      - name: Prepare XZ sources
-        if: steps.xz.outputs.cache-hit != 'true'
-        run: |
-          curl -fsSL --retry 3 https://github.com/tukaani-project/xz/releases/download/v5.8.5/xz-5.8.5.tar.gz -o build/xz.tar.gz
-          echo '7393bd41ebac79c9817547f27b599a55db5574978f5902453f5a9e6665fec789  build/xz.tar.gz' | sha256sum -c
-          tar -xzf build/xz.tar.gz -C build
-      - name: Build
-        id: xcode
-        uses: owngoal-dev/xcodebuild-linux-action-arm64@9330dd25b2eff6801d138036dacbc00ae6a6e3cd
-        with:
-          toolchain-sha256: ${{ env.XCODE_SHA256 }}
-          toolchain-extras-asset: ''
-          enable-network: 'false'
-          prepare-swiftpm: ${{ steps.packages.outputs.cache-hit != 'true' }}
-          timeout: '4200'
-          command: |-
-            set -e
-            if [ ! -x build/xz ]; then
-              (cd build/xz-5.8.5 && ./configure --quiet --disable-shared --disable-nls --disable-doc && make -s -j4)
-              cp build/xz-5.8.5/src/xz/xz build/xz
-            fi
-            mkdir -p /opt/homebrew/bin
-            cp build/xz /opt/homebrew/bin/
-            if [ -d build/SourcePackages ]; then
-              ln -s "$PWD/build/SourcePackages" /work/SourcePackages
-            fi
-            # iDroid fails to map the Clang CAS index when the second archive replays modules.
-            export XCODEBUILD_FLAGS="-quiet -clonedSourcePackagesDirPath /work/SourcePackages -disableAutomaticPackageResolution -skipPackageUpdates \
-              MARKETING_VERSION=${{ needs.calculate_version.outputs.version }} CURRENT_PROJECT_VERSION=${{ needs.calculate_version.outputs.build_number }} \
-              COMPILATION_CACHE_ENABLE_CACHING=NO"
-            make archive_ios_ipa CI_TOOL=build/ci ASSETS_CAR=build/Assets.car
-            ditto build/Swipterm-Sideload.xcarchive/dSYMs build/dSYMs/Sideload
-            ditto build/Swipterm-Jailbreak.xcarchive/dSYMs build/dSYMs/Jailbreak
-            ditto -c -k --keepParent build/dSYMs build/Swipterm-iOS.dSYMs.zip
-      - name: Save Swift packages for caching
-        if: steps.packages.outputs.cache-hit != 'true'
-        run: mv "${{ steps.xcode.outputs.root }}${{ steps.xcode.outputs.source-packages }}" build/
+          key: assets-ios-${{ steps.xcode.outputs.build }}-${{ hashFiles('Swipterm/Resources/AppIcon.icon/**', 'Swipterm/Assets.xcassets/**', 'Swipterm.xcodeproj/project.pbxproj') }}
+      - name: Install XZ
+        run: command -v xz || brew install xz
+      - name: Build app
+        run: make archive_nightly
+        env:
+          VERSION: ${{ needs.calculate_version.outputs.version }}
+          BUILD_NUMBER: ${{ needs.calculate_version.outputs.build_number }}
+          ASSETS_CAR: build/Assets.car
+          XCODEBUILD_FLAGS: -clonedSourcePackagesDirPath ${{ runner.temp }}/SourcePackages COMPILATION_CACHE_CAS_PATH=${{ runner.temp }}/CompilationCache COMPILATION_CACHE_LIMIT_SIZE=2G
       - name: Upload build
         uses: actions/upload-artifact@v4
         with:
           name: Swipterm-iOS-IPA
-          path: |-
-            build/Swipterm.ipa
-            build/Swipterm.tipa
-            build/Swipterm-iphoneos-arm64.deb
-            build/Swipterm-iphoneos-arm64e.deb
-            build/Swipterm-iOS.dSYMs.zip
+          path: build/nightly
           if-no-files-found: error
   publish_nightly:
     name: Publish nightly
-    if: github.ref == 'refs/heads/main' && !cancelled() && !failure() && needs.build_ios_ipa.result == 'success' && needs.calculate_version.outputs.app_changed == 'true'
+    if: github.ref == 'refs/heads/main' && !cancelled() && !failure()
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -137,36 +98,17 @@ jobs:
         uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
         with:
           fetch-depth: 0
-      - name: Download builds
+      - name: Download build
+        if: needs.build_ios_ipa.result == 'success'
         uses: actions/download-artifact@v4
         with:
-          pattern: Swipterm-*
-          merge-multiple: true
-          path: build
-      - name: Setup Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Build metadata
-        run: BUILD_COMMIT="$GITHUB_SHA" go run ./internal/cmd/ci metadata
+          name: Swipterm-iOS-IPA
+          path: build/nightly
       - name: Publish
-        run: |-
-          source .github/github.sh
-          if RELEASE=$(retry gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name); then
-            NOTES=$(git log --format='* %s' "$RELEASE..")
-          else
-            NOTES=$(git log --format='* %s')
-          fi
-          git tag -f nightly "$GITHUB_SHA"
-          retry git push -f origin refs/tags/nightly
-          DRAFT=$(retry create_draft nightly-draft --prerelease --target "$GITHUB_SHA" --title "Nightly build" --notes "$NOTES" \
-            build/Swipterm.ipa build/Swipterm.tipa build/Swipterm-iphoneos-arm64.deb build/Swipterm-iphoneos-arm64e.deb build/Swipterm-iOS.dSYMs.zip build/metadata.json)
-          if PREVIOUS=$(retry gh api "repos/$GITHUB_REPOSITORY/releases/tags/nightly" --jq .url); then
-            retry delete "$PREVIOUS"
-          fi
-          retry gh api -X PATCH "$DRAFT" -f tag_name=nightly -F draft=false > /dev/null
+        run: bash .github/nightly.sh publish
         env:
+          APP_CHANGED: ${{ needs.calculate_version.outputs.app_changed }}
+          PREVIOUS_TAG: ${{ needs.calculate_version.outputs.previous_tag }}
           GH_TOKEN: ${{ github.token }}
   update_packages:
     name: Update packages
@@ -179,46 +121,3 @@ jobs:
     uses: ./.github/workflows/update-packages.yml
     secrets:
       PACKAGES_DEPLOY_KEY: ${{ secrets.PACKAGES_DEPLOY_KEY }}
-  move_nightly:
-    name: Move nightly
-    if: github.ref == 'refs/heads/main' && !cancelled() && !failure() && needs.calculate_version.outputs.app_changed == 'false'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    needs:
-      - calculate_version
-    steps:
-      - name: Checkout
-        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
-        with:
-          fetch-depth: 1
-      - name: Move tag
-        run: |-
-          source .github/github.sh
-          git tag -f nightly "$GITHUB_SHA"
-          retry git push -f origin refs/tags/nightly
-  prune_caches:
-    name: Prune caches
-    if: github.ref == 'refs/heads/main' && !cancelled() && needs.calculate_version.outputs.app_changed == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      actions: write
-      contents: read
-    needs:
-      - calculate_version
-      - build_ios_ipa
-    steps:
-      - name: Checkout
-        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
-        with:
-          fetch-depth: 1
-      - name: Delete superseded caches
-        run: |-
-          source .github/github.sh
-          CACHES=$(retry gh cache list --ref "$GITHUB_REF" --limit 1000 --json id,key \
-            --jq 'group_by(.key | sub("-[^-]*$"; "")) | map(.[1:]) | flatten | .[].id')
-          for cache in $CACHES; do
-            retry delete "repos/$GITHUB_REPOSITORY/actions/caches/$cache"
-          done
-        env:
-          GH_TOKEN: ${{ github.token }}

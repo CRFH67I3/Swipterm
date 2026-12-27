@@ -3,20 +3,19 @@ SHELL := /bin/bash -o pipefail
 .DEFAULT_GOAL := build_ios_ipa
 
 DEBUG_SETTINGS := ARCHS=arm64
-CI_TOOL ?= go run ./internal/cmd/ci
 
 ifneq ($(shell command -v xcbeautify),)
 XCODEBUILD_LOG = | xcbeautify
 XCODEBUILD_SUMMARY = $(XCODEBUILD_LOG) | grep -A 10 -e "Build Succeeded" -e "BUILD FAILED" -e "❌"
 endif
 
-# Xcode writes a new timestamp and new random names into every Assets.car it compiles, so CI passes ASSETS_CAR
+# Xcode writes a new timestamp and new random names into every Assets.car it compiles, so nightly builds pass ASSETS_CAR
 # to keep shipping the same file until the assets change.
 define reuse_assets
 $(if $(ASSETS_CAR),if [ -f $(ASSETS_CAR) ]; then cp $(ASSETS_CAR) $(1)/Assets.car; else cp $(1)/Assets.car $(ASSETS_CAR); fi)
 endef
 
-XCODE_TARGETS := build_ios build_ios_ipa build_ios_jailbreak build_ios_simulator release_ios archive_ios upload_ios export_ios archive_sideload archive_jailbreak ipa tipa deb dist archive_ios_ipa
+XCODE_TARGETS := build_ios build_ios_ipa build_ios_jailbreak build_ios_simulator release_ios archive_ios upload_ios export_ios archive_sideload archive_jailbreak ipa tipa deb dist archive_ios_ipa archive_nightly
 
 ifeq (,$(XCODE_BUILD_LOCKED)$(findstring n,$(firstword -$(MAKEFLAGS))))
 XCODE_GOALS := $(filter $(XCODE_TARGETS),$(or $(MAKECMDGOALS),$(.DEFAULT_GOAL)))
@@ -34,12 +33,12 @@ build_ios:
 build_ios_ipa:
 	xcodebuild build -skipMacroValidation -derivedDataPath build/DerivedData $(DEBUG_SETTINGS) $(XCODEBUILD_FLAGS) -scheme Swipterm-Sideload -configuration Debug -destination 'generic/platform=iOS' \
 		CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO $(XCODEBUILD_LOG)
-	$(CI_TOOL) package_debug ipa build/DerivedData/Build/Products/Debug-iphoneos
+	go run ./internal/cmd/ci package_debug ipa build/DerivedData/Build/Products/Debug-iphoneos
 
 build_ios_jailbreak:
 	xcodebuild build -skipMacroValidation -derivedDataPath build/DerivedData $(DEBUG_SETTINGS) $(XCODEBUILD_FLAGS) -scheme Swipterm-Sideload -configuration Debug -destination 'generic/platform=iOS' \
 		CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO SWIPTERM_JAILBREAK_CONDITION=JAILBREAK $(XCODEBUILD_LOG)
-	$(CI_TOOL) package_debug app build/DerivedData/Build/Products/Debug-iphoneos
+	go run ./internal/cmd/ci package_debug app build/DerivedData/Build/Products/Debug-iphoneos
 
 build_ios_simulator:
 	xcodebuild build -skipMacroValidation -derivedDataPath build/DerivedData $(DEBUG_SETTINGS) $(XCODEBUILD_FLAGS) -scheme Swipterm -configuration Debug -destination 'generic/platform=iOS Simulator' $(XCODEBUILD_SUMMARY)
@@ -72,11 +71,29 @@ archive_jailbreak:
 ipa tipa: archive_sideload
 deb: archive_jailbreak
 ipa tipa deb:
-	$(CI_TOOL) package $@
+	go run ./internal/cmd/ci package $@
 
 dist archive_ios_ipa: ipa tipa deb
 
+archive_nightly: XCODEBUILD_FLAGS += MARKETING_VERSION=$(VERSION) CURRENT_PROJECT_VERSION=$(BUILD_NUMBER) COMPILATION_CACHE_ENABLE_CACHING=YES
+archive_nightly: archive_ios_ipa
+	rm -rf build/dSYMs
+	ditto build/Swipterm-Sideload.xcarchive/dSYMs build/dSYMs/Sideload
+	ditto build/Swipterm-Jailbreak.xcarchive/dSYMs build/dSYMs/Jailbreak
+	ditto -c -k --keepParent build/dSYMs build/Swipterm-iOS.dSYMs.zip
+	BUILD_COMMIT=$$(git rev-parse HEAD) go run ./internal/cmd/ci metadata
+	mkdir -p build/nightly
+	mv build/Swipterm.ipa build/Swipterm.tipa build/Swipterm-iphoneos-arm64.deb build/Swipterm-iphoneos-arm64e.deb \
+		build/Swipterm-iOS.dSYMs.zip build/metadata.json build/nightly/
+
 endif
+
+build_nightly:
+	bash .github/nightly.sh build
+
+nightly: build_nightly
+nightly upload:
+	bash .github/nightly.sh upload
 
 screenshots_ios:
 	go run ./internal/cmd/screenshots $(SCREENSHOT_FLAGS)
@@ -85,4 +102,4 @@ fmt:
 	swiftformat Swipterm USBHelper CommandLineTool
 	go fmt ./...
 
-.PHONY: $(XCODE_TARGETS) screenshots_ios fmt
+.PHONY: $(XCODE_TARGETS) nightly build_nightly upload screenshots_ios fmt

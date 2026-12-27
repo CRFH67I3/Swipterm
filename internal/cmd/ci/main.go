@@ -17,7 +17,7 @@ func main() {
 	defer cancel()
 	switch os.Args[1] {
 	case "version":
-		calculateVersion(ctx)
+		calculateVersion()
 	case "package":
 		packageArtifacts(os.Args[2:])
 	case "package_debug":

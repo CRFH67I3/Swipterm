@@ -41,29 +41,6 @@ func createASCClient(expireDuration time.Duration) *asc.Client {
 	return asc.NewClient(tokenConfig.Client())
 }
 
-func releasedAppStoreVersions(ctx context.Context) []string {
-	versions, _, err := createASCClient(time.Minute).Apps.ListAppStoreVersionsForApp(ctx, appID, &asc.ListAppStoreVersionsQuery{
-		FilterPlatform: []string{string(asc.PlatformIOS)},
-		Limit:          200,
-	})
-	if err != nil {
-		log.Fatal(err)
-	}
-	releasedStates := []asc.AppStoreVersionState{
-		asc.AppStoreVersionStateReadyForSale,
-		asc.AppStoreVersionStateReplacedWithNewVersion,
-		asc.AppStoreVersionStateDeveloperRemovedFromSale,
-		asc.AppStoreVersionStateRemovedFromSale,
-	}
-	var released []string
-	for _, version := range versions.Data {
-		if slices.Contains(releasedStates, *version.Attributes.AppStoreState) {
-			released = append(released, *version.Attributes.VersionString)
-		}
-	}
-	return released
-}
-
 func printNextProjectVersion(ctx context.Context, marketingVersion string) {
 	builds, _, err := createASCClient(time.Minute).Builds.ListBuilds(ctx, &asc.ListBuildsQuery{
 		FilterApp:                       []string{appID},
