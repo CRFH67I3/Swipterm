@@ -97,42 +97,33 @@ nonisolated extension HostCommands {
 
     #if DEBUG || SIDELOAD
         func handleJIT(_ invocation: Invocation, arguments: ArraySlice<String>) async throws -> Int32 {
-            switch arguments.first {
-            case nil, "status":
-                guard arguments.count <= 1 else {
-                    try await invocation.standardError.write(Data(Self.jitUsage.utf8))
-                    return 2
-                }
-                let text = await jit.commandStatusDescription(for: platform)
-                try await invocation.standardOutput.write(Data((text + "\n").utf8))
-                return 0
-            case "on":
-                guard arguments.count == 1 else {
-                    try await invocation.standardError.write(Data(Self.jitUsage.utf8))
-                    return 2
-                }
-                do {
-                    try await jit.enable(for: platform)
-                    return 0
-                } catch is CancellationError {
-                    return 1
-                } catch {
-                    try await invocation.standardError.write(Data("swipterm jit: \(error.localizedDescription)\n".utf8))
-                    return 1
-                }
-            case "off":
-                guard arguments.count == 1 else {
-                    try await invocation.standardError.write(Data(Self.jitUsage.utf8))
-                    return 2
-                }
-                await jit.disable()
-                return 0
-            case "-h", "--help":
+            if arguments.first == "-h" || arguments.first == "--help" {
                 try await invocation.standardOutput.write(Data(Self.jitUsage.utf8))
                 return 0
-            default:
+            }
+            guard arguments.count <= 1 else {
                 try await invocation.standardError.write(Data(Self.jitUsage.utf8))
                 return 2
+            }
+            do {
+                switch arguments.first {
+                case nil, "status":
+                    let text = try await jit.commandStatusDescription(for: platform)
+                    try await invocation.standardOutput.write(Data((text + "\n").utf8))
+                case "on":
+                    try await jit.enable(for: platform)
+                case "off":
+                    await jit.disable()
+                default:
+                    try await invocation.standardError.write(Data(Self.jitUsage.utf8))
+                    return 2
+                }
+                return 0
+            } catch is CancellationError {
+                return 1
+            } catch {
+                try await invocation.standardError.write(Data("swipterm jit: \(error.localizedDescription)\n".utf8))
+                return 1
             }
         }
     #endif

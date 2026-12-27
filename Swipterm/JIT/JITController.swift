@@ -67,7 +67,7 @@
             operation != nil
         }
 
-        func commandStatusDescription(for platform: ContainerPlatform) async -> String {
+        func commandStatusDescription(for platform: ContainerPlatform) async throws -> String {
             guard isEnabled else { return "disabled" }
             if platform == .linux, isPrepared { return "enabled" }
             if isEnabling { return "enabling" }
@@ -79,7 +79,7 @@
                 case .installed:
                     setExtensionJIT(false)
                     return "not enabled (SwipDebug not running)"
-                case .unavailable(let reason):
+                case let .unavailable(reason):
                     return "not enabled (\(reason))"
                 case .running:
                     break
@@ -94,8 +94,6 @@
                 return "not enabled (SwipDebug not installed)"
             } catch SwipDebugError.notRunning {
                 return "not enabled (SwipDebug not running)"
-            } catch {
-                return "unknown (SwipDebug unavailable)"
             }
         }
 
@@ -151,9 +149,15 @@
 
         /// Asks for access before there is a container, whose first start would have to wait for the answer.
         func willSetUp() async {
-            guard isEnabled, !Self.isDebugged,
-                  (try? await SwipDebug.authorizationStatus()) == .notDetermined else { return }
-            await prepareAutomatically(for: .linux)
+            guard isEnabled, !Self.isDebugged else { return }
+            do {
+                guard try await SwipDebug.authorizationStatus() == .notDetermined else { return }
+                await prepareAutomatically(for: .linux)
+            } catch {
+                if error as? SwipDebugError == .localNetworkDenied {
+                    reportAutomatic(error)
+                }
+            }
         }
 
         func didBecomeActive() {
@@ -265,7 +269,7 @@
 
         private func reportAutomatic(_ error: any Error) {
             switch error {
-            case is CancellationError, SwipDebugError.notInForeground, SwipDebugError.denied, SwipDebugError.notAuthorized, SwipDebugError.canceled:
+            case is CancellationError, SwipDebugError.denied, SwipDebugError.notAuthorized, SwipDebugError.canceled:
                 break
             default:
                 if isEnabled {
