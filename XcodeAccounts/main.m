@@ -134,7 +134,7 @@ static NSArray *certificateTypes(NSObject *team) {
     return types;
 }
 
-static NSDictionary *teamDetails(NSObject *account, NSArray *teams) {
+static NSArray *teamDetails(NSObject *account, NSArray *teams) {
     NSError *error = nil;
     NSObject *point = [xcodeClass(@"DVTFoundation.DVTAppStoreConnectExtensionPoint") shared];
     NSObject *extension = [point appStoreConnectExtensionAndReturnError:&error];
@@ -145,11 +145,8 @@ static NSDictionary *teamDetails(NSObject *account, NSArray *teams) {
 
     // allTeamsAndRolesForAccount merges by ID. Copying DVTPortalTeam as an NSDictionary key leaves permissions pointing at the original.
     NSMutableDictionary *result = [NSMutableDictionary dictionary];
-    NSString *member = nil;
     for (NSObject *team in teams) {
-        NSObject *info = team.memberInformation;
-        if (info.name.length && (!member || team.isFreeProvisioningTeam)) member = info.name;
-        NSString *role = [actor userVisibleRolesForDeveloperTeamId:team.teamID].firstObject ?: info.roleDescription;
+        NSString *role = [actor userVisibleRolesForDeveloperTeamId:team.teamID].firstObject ?: team.memberInformation.roleDescription;
         result[team.teamID] = @{
             @"id": team.teamID, @"name": team.name, @"role": role ?: @"",
             @"kind": team.isFreeProvisioningTeam ? @"personal" : @"developer",
@@ -163,7 +160,7 @@ static NSDictionary *teamDetails(NSObject *account, NSArray *teams) {
         if (!name) continue;
         result[teamID] = @{@"id": teamID, @"name": name, @"role": role, @"kind": @"appStoreConnect"};
     }
-    return @{@"member": member ?: @"", @"teams": result.allValues};
+    return result.allValues;
 }
 
 static NSArray *certificates(NSObject *portal, NSObject *session, NSObject *team, NSObject *type, NSError **error) {

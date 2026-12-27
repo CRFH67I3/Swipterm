@@ -45,8 +45,16 @@
         private(set) var deleting: Set<DarwinXcode.ID> = []
         private(set) var preparing: XcodeInstallation.Source?
         private(set) var installation: Task<DarwinXcode, any Error>?
-        private var container: DarwinContainerRuntime?
+        private var accountNames: [String: PersonNameComponents] = [:]
+        private var container: DarwinContainerRuntime? {
+            didSet {
+                installed = nil
+                accountNames.removeAll()
+                accountNamesPath = nil
+            }
+        }
 
+        @PerceptionIgnored private var accountNamesPath: String?
         @PerceptionIgnored private let containers: ContainerStore
 
         init(containers: ContainerStore) {
@@ -63,12 +71,10 @@
 
         func attach(_ runtime: any ContainerRuntime) {
             container = runtime as? DarwinContainerRuntime
-            installed = nil
         }
 
         func runtimeDidStop() {
             container = nil
-            installed = nil
             installation?.cancel()
         }
 
@@ -99,7 +105,35 @@
 
         func accounts() async throws -> [String] {
             let (container, user) = try accountContext()
-            return try await container.runtime.xcodeAccounts(as: user)
+            async let usernames = container.runtime.xcodeAccounts(as: user)
+            await loadAccountNames(in: container, user: user)
+            return try await usernames
+        }
+
+        func accountName(for username: String) -> String {
+            accountNames[username]?.formatted() ?? String(localized: "Apple Account")
+        }
+
+        private func loadAccountNames(in container: DarwinContainerRuntime, user: String) async {
+            guard accountNamesPath == nil, let guest = try? await container.account(named: user) else { return }
+            let path = "\(guest.home)/Library/Preferences/io.nekohasekai.swipterm.xcode-accounts.plist"
+            let data = try? await container.fileSystem.contentsIfPresent(at: path)
+            guard container === self.container, accountNamesPath == nil else { return }
+            accountNamesPath = path
+            if let data, let names = try? PropertyListDecoder().decode([String: PersonNameComponents].self, from: data) {
+                accountNames = names
+            }
+        }
+
+        private func setAccountName(
+            _ name: PersonNameComponents?, for username: String, in container: DarwinContainerRuntime, user: String
+        ) async {
+            await loadAccountNames(in: container, user: user)
+            guard container === self.container, accountNames[username] != name else { return }
+            accountNames[username] = name
+            if let path = accountNamesPath, let data = try? PropertyListEncoder().encode(accountNames) {
+                try? await container.fileSystem.writeFile(path, contents: data, permissions: 0o600)
+            }
         }
 
         func portal(for account: String) throws -> XcodeDeveloperPortal {
@@ -138,6 +172,9 @@
                 token: credentials.token,
                 as: user
             )
+            if !credentials.name.formatted().isEmpty {
+                await setAccountName(credentials.name, for: credentials.username, in: container, user: user)
+            }
             return credentials.username
         }
 
@@ -146,6 +183,7 @@
             guard let removed = try await container.runtime.removeXcodeAccount(username: username, as: user) else {
                 throw Failure.accountNotFound(username)
             }
+            await setAccountName(nil, for: removed, in: container, user: user)
             return removed
         }
 

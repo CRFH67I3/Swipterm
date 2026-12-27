@@ -3,11 +3,6 @@
     import SwiptermDarwin
     import SwiptermKit
 
-    nonisolated struct XcodeAccountDetails: Decodable {
-        let member: String
-        var teams: [XcodeTeam]
-    }
-
     nonisolated struct XcodeTeam: Decodable, Hashable, Identifiable {
         enum Kind: String, Decodable {
             case personal, developer, appStoreConnect
@@ -48,10 +43,9 @@
         let user: String
         let account: String
 
-        func accountDetails() async throws -> XcodeAccountDetails {
-            var details: XcodeAccountDetails = try await run("teams", [])
-            details.teams.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-            return details
+        func teams() async throws -> [XcodeTeam] {
+            let teams: [XcodeTeam] = try await run("teams", [])
+            return teams.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         }
 
         func certificates(for team: XcodeTeam) async throws -> XcodeCertificateList {

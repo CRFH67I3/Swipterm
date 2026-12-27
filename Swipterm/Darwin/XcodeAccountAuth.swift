@@ -75,6 +75,7 @@
 
     nonisolated struct XcodeAccountCredentials: Sendable {
         let username: String
+        let name: PersonNameComponents
         let alternateDSID: String
         let token: String
     }
@@ -148,17 +149,10 @@
                     clock: clock,
                     prompt: prompt
                 )
-                if let directToken = result.directXcodeToken, !directToken.isEmpty {
-                    return XcodeAccountCredentials(
-                        username: result.material.username,
-                        alternateDSID: result.material.alternateDSID,
-                        token: directToken
-                    )
-                }
                 do {
                     return try await resolveCredentials(
                         material: result.material,
-                        directToken: nil,
+                        directToken: result.directXcodeToken,
                         anisette: anisette,
                         clock: clock
                     )
@@ -208,6 +202,7 @@
             }
             return XcodeAccountCredentials(
                 username: material.username,
+                name: material.name,
                 alternateDSID: material.alternateDSID,
                 token: token
             )
@@ -217,6 +212,7 @@
 
         private struct MasterTokenMaterial: Sendable {
             var username: String
+            let name: PersonNameComponents
             var alternateDSID: String
             var gsIdmsToken: String
             var sessionKey: Data
@@ -380,6 +376,7 @@
             let hbToken = (tokens?["com.apple.gs.idms.hb"] as? [String: Any])?["token"] as? String
             return try MasterTokenMaterial(
                 username: canonicalUsername,
+                name: PersonNameComponents(givenName: spd["fn"] as? String, familyName: spd["ln"] as? String),
                 alternateDSID: required("adsid"),
                 gsIdmsToken: required("GsIdmsToken"),
                 sessionKey: required("sk"),

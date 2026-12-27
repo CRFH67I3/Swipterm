@@ -42,6 +42,7 @@
         @Environment(\.dismiss) private var dismiss
         @State private var editMode: EditMode = .inactive
         @State private var path: [XcodeRoute] = []
+        @State private var signedOutAccount: String?
         @State private var revokedCertificateID: String?
         @State private var isLoading = false
         @State private var isImporting = false
@@ -135,11 +136,13 @@
                         Group {
                             switch route {
                             case .accounts:
-                                XcodeAccountsView(store: store, path: $path, alert: $alert)
+                                XcodeAccountsView(store: store, path: $path, alert: $alert, signedOutAccount: $signedOutAccount)
                             case let .account(account):
-                                XcodeAccountView(store: store, account: account, path: $path, alert: $alert)
+                                XcodeAccountView(store: store, account: account, path: $path, alert: $alert, didSignOut: didSignOut)
                             case let .team(account, team):
-                                XcodeTeamView(store: store, account: account, team: team, path: $path, alert: $alert)
+                                XcodeTeamView(
+                                    store: store, account: account, team: team, path: $path, alert: $alert, didSignOut: didSignOut
+                                )
                             case let .certificates(account, team):
                                 XcodeCertificatesView(
                                     store: store, account: account, team: team,
@@ -193,6 +196,11 @@
                     await load()
                 }
             }
+        }
+
+        private func didSignOut(_ account: String) {
+            signedOutAccount = account
+            path = [.accounts]
         }
 
         private func version(of xcode: DarwinXcode) -> String {
@@ -369,14 +377,16 @@
 
     struct XcodeLabel: View {
         let title: String
-        let detail: String
+        let detail: String?
 
         var body: some View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: title)
-                Text(verbatim: detail)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                if let detail {
+                    Text(verbatim: detail)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
     }
