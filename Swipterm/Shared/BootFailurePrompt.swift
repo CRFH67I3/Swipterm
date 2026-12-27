@@ -52,7 +52,7 @@ private struct BootFailureSheet: View {
 
     private var title: Text {
         switch failure.platform {
-        case .linux: Text("Couldn’t Start Linux")
+        case .linux: failure.stoppedAfterStartup ? Text("Linux Stopped") : Text("Couldn’t Start Linux")
         case .macOS: Text("Couldn’t Start macOS")
         }
     }
@@ -83,6 +83,11 @@ private struct BootFailureSheet: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
+                        Button {
+                            UIPasteboard.general.string = failure.message
+                        } label: {
+                            Label("Copy Error", systemImage: "doc.on.doc")
+                        }
                     }
 
                     Section("Actions") {
@@ -171,6 +176,7 @@ private struct BootFailureSheet: View {
 
 private struct BootRecoveryKernelsView: View {
     let kernels: [ContainerKernel]
+    @State private var alert: AlertState?
 
     @Environment(ContainerSystem.self) private var system
     @Environment(ContainerStore.self) private var store
@@ -182,7 +188,12 @@ private struct BootRecoveryKernelsView: View {
                     if var container = store.activeContainer, var linux = container.metadata.linux, linux.effectiveKernel != kernel {
                         linux.kernel = kernel
                         container.metadata.configuration = .linux(linux)
-                        store.update(container)
+                        do {
+                            try store.update(container)
+                        } catch {
+                            alert = AlertState(String(localized: "Kernel"), errorMessage: error.diagnosticMessage)
+                            return
+                        }
                     }
                     system.restart(kernel: kernel)
                 } label: {
@@ -199,6 +210,7 @@ private struct BootRecoveryKernelsView: View {
         }
         .scrollContentMarginsCompat(.top, 0)
         .scrollBounceBasedOnSizeCompat()
+        .alert($alert)
         .navigationTitle("Other Kernels")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -217,7 +229,11 @@ private struct BootRecoveryContainersView: View {
             ContainerListSection(onCreate: onCreate, onImport: onImport) { container in
                 WithPerceptionTracking {
                     Button {
-                        system.activate(container)
+                        do {
+                            try system.activate(container)
+                        } catch {
+                            AppDatabase.report(error)
+                        }
                     } label: {
                         Text(container.metadata.name)
                     }

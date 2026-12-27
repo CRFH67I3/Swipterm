@@ -60,6 +60,6 @@ nonisolated struct OSRelease: Sendable {
     }
 
     var majorVersion: String? {
-        versionID.map { String($0.split(separator: ".")[0]) }
+        versionID?.split(separator: ".").first.map(String.init)
     }
 }

@@ -39,14 +39,6 @@
             ]),
         ])
 
-        /// Public servers that run the software of macOS. Apple rejects what those with the software of other systems create.
-        private static let anisetteServers: [(value: String, description: String)] = [
-            ("ani.iloader.app", "iloader"),
-            ("ani3.stikstore.app", "StikStore"),
-            ("mac-ani.jkcoxson.com", "jkcoxson"),
-            ("new.ani.sidestore.io", "SideStore"),
-        ]
-
         static func xcodeCompletionCandidates(
             for words: [String],
             accounts: [String],
@@ -96,7 +88,7 @@
                             .map { ($0, "Xcode account") }
                     }
                     if words[1] == "server" {
-                        return anisetteServers.filter { $0.value.hasPrefix(current) }
+                        return XcodeStore.anisetteServers.filter { $0.value.hasPrefix(current) }
                     }
                 }
                 return []
@@ -136,9 +128,8 @@
                 return 2
             }
             do {
-                try await xcode.refresh()
-                let installed = await xcode.installed
-                let releases = try await XcodeRelease.available()
+                let installed = try await xcode.refresh()
+                let releases = try await xcode.refreshReleases()
                 var rows = [["VERSION", "BUILD", "STATUS", "DOWNLOAD"]]
                 for xcode in installed where !releases.contains(where: { $0.build == xcode.build }) {
                     rows.append([xcode.version, xcode.build, xcode.isSelected ? "active" : "installed", "-"])
@@ -153,7 +144,7 @@
             } catch is CancellationError {
                 return 1
             } catch {
-                try await invocation.standardError.write(Data("swipterm xcode list: \(error.localizedDescription)\n".utf8))
+                try await invocation.standardError.write(Data("swipterm xcode list: \(error.diagnosticMessage)\n".utf8))
                 return 1
             }
         }
@@ -197,17 +188,21 @@
                     switch flag {
                     case "--file":
                         let path = invocation.path(arguments.last!)
-                        source = try await .archive(invocation.fileSystem.hostURL(for: path, writable: false, followingLast: true)!)
+                        guard let archive = try await invocation.fileSystem.hostURL(for: path, writable: false, followingLast: true) else {
+                            throw Failure(message: "cannot access archive: \(path)")
+                        }
+                        source = .archive(archive)
                     case "--version":
                         let version = arguments.last!
-                        guard let release = try await XcodeRelease.available().first(where: { [$0.id, $0.build].contains(version) }) else {
+                        guard let release = try await xcode.refreshReleases().first(where: { [$0.id, $0.build].contains(version) }) else {
                             throw Failure(message: "no such version of Xcode: \(version)")
                         }
                         source = .release(release)
                     default:
-                        let latest = try await XcodeRelease.available().first { $0.channel == .release }!
-                        try await xcode.refresh()
-                        if let installed = await xcode.installed.first(where: { $0.build == latest.build }) {
+                        guard let latest = try await xcode.refreshReleases().first(where: { $0.channel == .release }) else {
+                            throw Failure(message: "the Xcode catalog contains no stable release")
+                        }
+                        if let installed = try await xcode.refresh().first(where: { $0.build == latest.build }) {
                             try await invocation.standardOutput.write(
                                 Data("The latest release, Xcode \(installed.displayName), is already installed\n".utf8)
                             )
@@ -222,17 +217,16 @@
                 }
                 let console = await ConsoleBuffer()
                 let installed = try await invocation.show(console, in: virtualTerminal(for: invocation)) {
-                    try? await console.runCommand { console in
+                    try await console.runCommand { console in
                         try await xcode.install(input, console: console)
                     }
                 }
-                guard let installed else { return 1 }
                 try await invocation.standardOutput.write(Data("Installed Xcode \(installed.displayName) in \(installed.path)\r\n".utf8))
                 return 0
             } catch is CancellationError {
                 return 1
             } catch {
-                try await terminal.inform("swipterm xcode install: \(error.localizedDescription)")
+                try await terminal.inform("swipterm xcode install: \(error.diagnosticMessage)")
                 return 1
             }
         }
@@ -257,16 +251,15 @@
             } catch is CancellationError {
                 return 1
             } catch {
-                try await invocation.standardError.write(Data("swipterm xcode \(command): \(error.localizedDescription)\n".utf8))
+                try await invocation.standardError.write(Data("swipterm xcode \(command): \(error.diagnosticMessage)\n".utf8))
                 return 1
             }
         }
 
         func installedXcode(_ version: String) async throws -> DarwinXcode {
-            try await xcode.refresh()
-            let installed = await xcode.installed
+            let installed = try await xcode.refresh()
             var matches = installed.filter { [$0.version, $0.build].contains(version) }
-            if matches.isEmpty, version.contains("-"), let release = try await XcodeRelease.available().first(where: { $0.id == version }) {
+            if matches.isEmpty, version.contains("-"), let release = try await xcode.refreshReleases().first(where: { $0.id == version }) {
                 matches = installed.filter { $0.build == release.build }
             }
             guard let match = matches.first else {
@@ -303,8 +296,7 @@
                     return 2
                 }
                 do {
-                    let (container, user) = try await activeDarwinContainer()
-                    let accounts = try await container.runtime.xcodeAccounts(as: user)
+                    let accounts = try await xcode.accounts()
                     if !accounts.isEmpty {
                         try await invocation.standardOutput.write(Data((accounts.joined(separator: "\n") + "\n").utf8))
                     }
@@ -312,7 +304,7 @@
                 } catch is CancellationError {
                     return 1
                 } catch {
-                    try await invocation.standardError.write(Data("swipterm xcode account list: \(error.localizedDescription)\n".utf8))
+                    try await invocation.standardError.write(Data("swipterm xcode account list: \(error.diagnosticMessage)\n".utf8))
                     return 1
                 }
 
@@ -323,35 +315,13 @@
                 }
                 let console = XcodeTerminalConsole(invocation, account: rest.first)
                 do {
-                    let (container, user) = try await activeDarwinContainer()
-                    let virtualMac = try await container.runtime.virtualMac(of: user)
-                    // Like the Xcode of the container, which uses the virtual Mac of its user if there is one.
-                    let anisette: any AnisetteProvider = if SystemAnisette.isAvailable, !virtualMac.isRegistered {
-                        try SystemAnisette()
-                    } else {
-                        VirtualMacAnisette(runtime: container.runtime, user: user)
-                    }
-                    if !SystemAnisette.isAvailable, !virtualMac.isRegistered {
-                        try await console.inform("""
-                        Xcode will sign in as a virtual Mac, which the anisette server \(virtualMac.server) runs.
-                        The server sees your IP address and the identity of the virtual Mac, but not your Apple Account or password.
-                        To use another server, run "swipterm xcode account server <address>".
-                        """)
-                    }
-                    let credentials = try await XcodeAccountAuth.signIn(anisette: anisette, prompt: console)
-                    try Task.checkCancellation()
-                    try await container.runtime.saveXcodeAccount(
-                        username: credentials.username,
-                        alternateDSID: credentials.alternateDSID,
-                        token: credentials.token,
-                        as: user
-                    )
-                    try await console.writeOutput("Signed in as \(credentials.username)\n")
+                    let username = try await xcode.signIn(using: console)
+                    try await console.writeOutput("Signed in as \(username)\n")
                     return 0
                 } catch is CancellationError {
                     return 1
                 } catch {
-                    try await console.inform("swipterm xcode account login: \(error.localizedDescription)")
+                    try await console.inform("swipterm xcode account login: \(error.diagnosticMessage)")
                     return 1
                 }
 
@@ -361,19 +331,13 @@
                     return 2
                 }
                 do {
-                    let (container, user) = try await activeDarwinContainer()
-                    guard let removed = try await container.runtime.removeXcodeAccount(username: username, as: user) else {
-                        try await invocation.standardError.write(
-                            Data("swipterm xcode account logout: account not found: \(username)\n".utf8)
-                        )
-                        return 1
-                    }
+                    let removed = try await xcode.signOut(username)
                     try await invocation.standardOutput.write(Data("Signed out of \(removed)\n".utf8))
                     return 0
                 } catch is CancellationError {
                     return 1
                 } catch {
-                    try await invocation.standardError.write(Data("swipterm xcode account logout: \(error.localizedDescription)\n".utf8))
+                    try await invocation.standardError.write(Data("swipterm xcode account logout: \(error.diagnosticMessage)\n".utf8))
                     return 1
                 }
 
@@ -383,18 +347,17 @@
                     return 2
                 }
                 do {
-                    let (container, user) = try await activeDarwinContainer()
                     if let server = rest.first {
-                        try await container.runtime.setAnisetteServer(server, for: user)
+                        try await xcode.setAnisetteServer(server)
                     } else {
-                        let server = try await container.runtime.virtualMac(of: user).server
+                        let server = try await xcode.virtualMac().server
                         try await invocation.standardOutput.write(Data("\(server)\n".utf8))
                     }
                     return 0
                 } catch is CancellationError {
                     return 1
                 } catch {
-                    try await invocation.standardError.write(Data("swipterm xcode account server: \(error.localizedDescription)\n".utf8))
+                    try await invocation.standardError.write(Data("swipterm xcode account server: \(error.diagnosticMessage)\n".utf8))
                     return 1
                 }
 
@@ -404,39 +367,20 @@
             }
         }
 
-        func xcodeAccountCompletionNames() async -> [String] {
-            guard let (container, user) = try? await activeDarwinContainer() else {
-                return []
-            }
-            return (try? await container.runtime.xcodeAccounts(as: user)) ?? []
-        }
-
         func xcodeVersionCompletions(for words: [String]) async -> [(value: String, description: String)] {
             guard words.first == "xcode" else { return [] }
             if words.count == 4, words[1] == "install", words[2] == "--version" {
                 let releases = await (try? XcodeRelease.available()) ?? []
                 return releases.map { ($0.id, "Xcode \($0.displayVersion)") }
             }
-            if words.count == 3, ["switch", "delete", "rm"].contains(words[1]), await (try? xcode.refresh()) != nil {
-                let installed = await xcode.installed
+            if words.count == 3, ["switch", "delete", "rm"].contains(words[1]), let installed = try? await xcode.refresh() {
                 return installed.map { ($0.selector(in: installed), "Xcode \($0.displayName)") }
             }
             return []
         }
-
-        private func activeDarwinContainer() async throws -> (DarwinContainerRuntime, String) {
-            try await MainActor.run {
-                guard let container = system.runtime as? DarwinContainerRuntime,
-                      let metadata = store.activeContainer?.metadata
-                else {
-                    throw ContainerError.noMachine
-                }
-                return (container, metadata.defaultUser)
-            }
-        }
     }
 
-    private actor XcodeTerminalConsole: XcodeAccountAuthPrompt {
+    private actor XcodeTerminalConsole: AppleDeveloperPrompt {
         private let invocation: HostCommands.Invocation
         private let account: String?
         private var downloadVersion: String?
@@ -451,6 +395,14 @@
 
         func setDownloadVersion(_ version: String) {
             downloadVersion = version
+        }
+
+        func verificationCodeSent(to phone: TrustedPhoneNumber?) async throws {
+            if let phone {
+                try await inform("A verification code has been sent to \(phone.displayNumber).")
+            } else {
+                try await inform("A verification code has been sent to your trusted devices.")
+            }
         }
 
         func credentials() async throws -> (account: String, password: String) {

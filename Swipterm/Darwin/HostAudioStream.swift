@@ -64,12 +64,12 @@
         private static let availableBytesRequest: UInt = 0x4004_667F
 
         /// Ends with the audio services of the system.
-        let end: AsyncStream<Void>
+        let end: AsyncThrowingStream<Void, any Error>
 
         private let configuration: Configuration
         private let input: Int32
         private let output: Int32
-        private let endContinuation: AsyncStream<Void>.Continuation
+        private let endContinuation: AsyncThrowingStream<Void, any Error>.Continuation
         private var unit: HostAudioUnit?
 
         // The rest belongs to the thread of the audio unit.
@@ -82,13 +82,16 @@
         private var requestedFrames = 0
         private var isPlaying = false
 
-        init(_ configuration: Configuration, input: Int32, output: Int32) {
+        init(_ configuration: Configuration, input: Int32, output: Int32) throws {
             self.configuration = configuration
             self.input = input
             self.output = output
-            (end, endContinuation) = AsyncStream.makeStream()
+            (end, endContinuation) = AsyncThrowingStream.makeStream()
             for descriptor in [input, output] {
-                _ = fcntl(descriptor, F_SETFL, fcntl(descriptor, F_GETFL) | O_NONBLOCK)
+                let flags = fcntl(descriptor, F_GETFL)
+                guard flags >= 0, fcntl(descriptor, F_SETFL, flags | O_NONBLOCK) == 0 else {
+                    throw POSIXError(POSIXErrorCode(rawValue: errno)!)
+                }
             }
             packet = .allocate(byteCount: MemoryLayout<Cycle>.size + HostAudioUnit.maximumFrames * Int(max(configuration.inputChannels, 1)) * 4, alignment: 16)
         }
@@ -109,15 +112,15 @@
             unit != nil
         }
 
-        func start() {
-            do {
-                if unit == nil {
-                    try makeUnit()
-                }
-                try unit!.start()
-            } catch {
-                reset()
+        func start() throws {
+            if unit == nil {
+                try makeUnit()
             }
+            try unit!.start()
+        }
+
+        func fail(_ error: any Error) {
+            endContinuation.finish(throwing: error)
         }
 
         func pause() {}
@@ -174,7 +177,10 @@
                 return noErr
             }
             let status = unit!.capture(frames, of: configuration.format(channels: configuration.inputChannels), into: samples, flags, time)
-            guard status == noErr else { return status }
+            guard status == noErr else {
+                fail(NSError(domain: NSOSStatusErrorDomain, code: Int(status)))
+                return status
+            }
             sendCycle(time, frames, size: size)
             return noErr
         }
@@ -184,7 +190,11 @@
             let samples = data.pointee.mBuffers.mData!
             let size = frames * frameSize
             var availableSize: Int32 = 0
-            _ = ioctl(input, Self.availableBytesRequest, &availableSize)
+            guard ioctl(input, Self.availableBytesRequest, &availableSize) == 0 else {
+                handlePipeError(errno)
+                memset(samples, 0, size)
+                return noErr
+            }
             var available = Int(availableSize) / frameSize
             let limit = frames + 2 * cushion + Int(configuration.sampleRate / 20)
             if !capturesInput {
@@ -199,7 +209,10 @@
             // Input arrives in any case, whose output is late after the process has stalled.
             while available > limit {
                 let count = read(input, samples, min(size, (available - frames - cushion) * frameSize))
-                guard count > 0 else { break }
+                guard count > 0 else {
+                    handlePipeError(count == 0 ? 0 : errno)
+                    break
+                }
                 available -= count / frameSize
             }
             if !isPlaying {
@@ -209,7 +222,10 @@
             var filled = 0
             while isPlaying, filled < size {
                 let count = read(input, samples + filled, size - filled)
-                guard count > 0 else { break }
+                guard count > 0 else {
+                    handlePipeError(count == 0 ? 0 : errno)
+                    break
+                }
                 filled += count
             }
             requestedFrames -= filled / frameSize
@@ -232,10 +248,24 @@
         private func flushPacket() -> Bool {
             while packetOffset < packetSize {
                 let count = write(output, packet + packetOffset, packetSize - packetOffset)
-                guard count > 0 else { return false }
+                guard count > 0 else {
+                    handlePipeError(count == 0 ? 0 : errno)
+                    return false
+                }
                 packetOffset += count
             }
             return true
+        }
+
+        private func handlePipeError(_ code: Int32) {
+            switch code {
+            case EINTR, EAGAIN:
+                break
+            case 0, EPIPE, ECONNRESET:
+                endContinuation.finish()
+            default:
+                fail(POSIXError(POSIXErrorCode(rawValue: code)!))
+            }
         }
     }
 #endif

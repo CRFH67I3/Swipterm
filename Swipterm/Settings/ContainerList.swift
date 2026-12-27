@@ -158,7 +158,7 @@ struct ContainerImporterModifier: ViewModifier {
     let onCreated: (ContainerCreation) -> Void
 
     @Environment(ContainerSystem.self) private var system
-    @State private var failure: String?
+    @State private var alert: AlertState?
 
     func body(content: Content) -> some View {
         content
@@ -168,18 +168,9 @@ struct ContainerImporterModifier: ViewModifier {
                         onCreated(creation)
                     }
                 } catch {
-                    failure = error.localizedDescription
+                    alert = AlertState(String(localized: "Can’t Create Container"), errorMessage: error.diagnosticMessage)
                 }
             }
-            .alert("Can’t Create Container", isPresented: Binding {
-                failure != nil
-            } set: { presented in
-                if !presented {
-                    failure = nil
-                }
-            }, presenting: failure) { _ in
-            } message: { failure in
-                Text(failure)
-            }
+            .alert($alert)
     }
 }

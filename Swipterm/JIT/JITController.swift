@@ -15,27 +15,39 @@
 
         private let lock = NSLock()
         private var handler: Handler?
+        private var revision: UInt64 = 0
 
         var isAvailable: Bool {
             lock.withLock { handler != nil }
         }
 
         func setHandler(_ handler: Handler?) {
-            lock.withLock { self.handler = handler }
+            lock.withLock {
+                self.handler = handler
+                revision &+= 1
+            }
         }
 
         func serveJIT(for process: pid_t, reason: DarwinDebugReason, attached: @escaping @Sendable () -> Void) async throws {
-            guard let handler = lock.withLock({ handler }) else {
-                throw CancellationError()
-            }
+            let (handler, revision) = lock.withLock { (self.handler, self.revision) }
+            guard let handler else { throw CancellationError() }
             let session = try await handler(process, reason)
             attached()
-            try await session.wait()
+            do {
+                try await session.wait()
+            } catch {
+                if !Task.isCancelled, !(error is CancellationError), lock.withLock({ self.revision == revision }) {
+                    AlertState.report("JITSession.wait", error: error)
+                }
+                throw error
+            }
         }
     }
 
     @Perceptible
     final class JITController {
+        static let purpose = String(localized: "Swipterm uses SwipDebug to enable JIT execution in macOS and Linux containers.")
+
         private static let preferenceKey = "jitEnabled"
         private nonisolated static let csOpsStatus: UInt32 = 0
         private nonisolated static let csDebugged: UInt32 = 0x1000_0000
@@ -45,12 +57,13 @@
         private static let framesBeforeEnabling = 2
         private static let framesTimeout: TimeInterval = 0.5
 
-        private(set) var isEnabled: Bool
+        private var isEnabled: Bool
         var alert: AlertState?
         private var isPrepared = false
         private var operation: Task<Void, any Error>?
 
         @PerceptionIgnored private let store: PreferenceStore
+        @PerceptionIgnored private var preferenceFailure: (any Error)?
         @PerceptionIgnored private let firstFrames = Task { await JITController.waitForFrames() }
         @PerceptionIgnored private var usesLinux = false
         @PerceptionIgnored private var usesMacOS = false
@@ -59,7 +72,13 @@
 
         init(store: PreferenceStore) {
             self.store = store
-            isEnabled = store.value(Bool.self, for: Self.preferenceKey) ?? true
+            do {
+                isEnabled = try store.read(Bool.self, for: Self.preferenceKey) ?? true
+            } catch {
+                isEnabled = false
+                preferenceFailure = error
+                AppDatabase.report(error)
+            }
             LinuxRuntime.isJITEnabled = isEnabled
         }
 
@@ -67,97 +86,92 @@
             operation != nil
         }
 
+        func needsSwipDebug(for platform: ContainerPlatform) -> Bool {
+            guard platform.supportsSwipDebug else { return false }
+            return platform == .macOS || !(isPrepared || Self.isDebugged)
+        }
+
+        func swipDebugAuthorizationChanged(_ authorized: Bool) {
+            setExtensionJIT(authorized)
+            if authorized, isEnabled, usesLinux, !isPrepared, !isEnabling {
+                Task { await prepareAutomatically(for: .linux) }
+            }
+        }
+
         func commandStatusDescription(for platform: ContainerPlatform) async throws -> String {
+            if let preferenceFailure { throw preferenceFailure }
             guard isEnabled else { return "disabled" }
             if platform == .linux, isPrepared { return "enabled" }
             if isEnabling { return "enabling" }
             do {
-                switch try await SwipDebug.availability() {
-                case .notInstalled:
-                    setExtensionJIT(false)
+                try await SwipDebug.checkAuthorization()
+                setExtensionJIT(true)
+                return platform == .macOS ? "enabled" : "not enabled"
+            } catch {
+                setExtensionJIT(false)
+                switch error {
+                case SwipDebugError.notInstalled:
                     return "not enabled (SwipDebug not installed)"
-                case .installed:
-                    setExtensionJIT(false)
+                case SwipDebugError.notRunning:
                     return "not enabled (SwipDebug not running)"
-                case let .unavailable(reason):
+                case let SwipDebugError.notReady(reason):
                     return "not enabled (\(reason))"
-                case .running:
-                    break
-                }
-                switch try await refreshAuthorization() {
-                case .authorized:
-                    return platform == .macOS ? "enabled" : "not enabled"
-                case .denied, .notDetermined:
+                case SwipDebugError.denied, SwipDebugError.notAuthorized:
                     return "not enabled (SwipDebug not authorized)"
-                }
-            } catch SwipDebugError.notInstalled {
-                return "not enabled (SwipDebug not installed)"
-            } catch SwipDebugError.notRunning {
-                return "not enabled (SwipDebug not running)"
-            }
-        }
-
-        func setEnabled(_ enabled: Bool, for platform: ContainerPlatform) {
-            guard enabled else {
-                disable()
-                return
-            }
-            Task {
-                do {
-                    try await enable(for: platform)
-                } catch is CancellationError {
-                } catch SwipDebugError.canceled {
-                } catch {
-                    report(error)
+                default:
+                    throw error
                 }
             }
         }
 
         func enable(for platform: ContainerPlatform) async throws {
-            save(true)
+            let wasEnabled = isEnabled
+            if !wasEnabled { try setPreference(true) }
             do {
-                try await prepare(for: platform)
-            } catch SwipDebugError.denied {
-                throw SwipDebugError.denied
-            } catch SwipDebugError.canceled {
-                throw SwipDebugError.canceled
-            } catch let error where !(error is CancellationError) {
-                save(false)
-                throw error
+                try await prepare(for: platform, requestingAuthorization: true)
+            } catch let cause where !wasEnabled && isEnabled {
+                do {
+                    try setPreference(false)
+                } catch {
+                    throw PreferenceRollbackFailure(cause: cause, rollback: error)
+                }
+                throw cause
             }
         }
 
-        func disable() {
-            operation?.cancel()
-            save(false)
+        private nonisolated struct PreferenceRollbackFailure: LocalizedError {
+            let cause: any Error
+            let rollback: any Error
+
+            var errorDescription: String? {
+                "\(cause.diagnosticMessage)\n\(rollback.diagnosticMessage)"
+            }
         }
 
         func willBoot(_ platform: ContainerPlatform) async {
-            let availability = isEnabled ? try? await SwipDebug.availability() : nil
             switch platform {
             case .linux:
                 usesLinux = true
-                guard !isPrepared, Self.isDebugged || availability == .running && !Self.isTraced else { return }
-                Task { await prepareAutomatically(for: .linux) }
+                guard isEnabled, !isPrepared else { return }
+                Task {
+                    if !Self.isDebugged {
+                        guard !Self.isTraced, await swipDebugIsAuthorized() else { return }
+                    }
+                    await prepareAutomatically(for: .linux)
+                }
             case .macOS:
                 guard platform.supportsJIT else { return }
                 usesMacOS = true
-                guard availability == .running else { return }
+                guard isEnabled else { return }
+                let authorized = await swipDebugIsAuthorized()
+                setExtensionJIT(authorized)
+                guard authorized else { return }
                 await prepareAutomatically(for: .macOS)
             }
         }
 
-        /// Asks for access before there is a container, whose first start would have to wait for the answer.
-        func willSetUp() async {
-            guard isEnabled, !Self.isDebugged else { return }
-            do {
-                guard try await SwipDebug.authorizationStatus() == .notDetermined else { return }
-                await prepareAutomatically(for: .linux)
-            } catch {
-                if error as? SwipDebugError == .localNetworkDenied {
-                    reportAutomatic(error)
-                }
-            }
+        func swipDebugIsAuthorized() async -> Bool {
+            (try? await SwipDebug.checkAuthorization()) != nil
         }
 
         func didBecomeActive() {
@@ -167,31 +181,21 @@
             Task {
                 if needsLinuxJIT, Self.isDebugged {
                     await prepareAutomatically(for: .linux)
-                    if usesMacOS {
-                        _ = try? await refreshAuthorization()
-                    }
-                } else if (try? await refreshAuthorization()) == .authorized, usesLinux, !isPrepared, isEnabled, !isEnabling {
-                    await prepareAutomatically(for: .linux)
+                    guard usesMacOS else { return }
                 }
+                swipDebugAuthorizationChanged(await swipDebugIsAuthorized())
             }
         }
 
-        private func refreshAuthorization() async throws -> SwipDebug.AuthorizationStatus {
-            do {
-                let status = try await SwipDebug.authorizationStatus()
-                setExtensionJIT(status == .authorized)
-                return status
-            } catch let error as SwipDebugError where error == .notInstalled || error == .notRunning {
-                setExtensionJIT(false)
-                throw error
-            }
-        }
-
-        private func save(_ enabled: Bool) {
+        func setPreference(_ enabled: Bool) throws {
+            try store.update(enabled, for: Self.preferenceKey)
+            preferenceFailure = nil
             isEnabled = enabled
-            store.set(enabled, for: Self.preferenceKey)
             LinuxRuntime.isJITEnabled = enabled
-            if !enabled { setExtensionJIT(false) }
+            if !enabled {
+                operation?.cancel()
+                setExtensionJIT(false)
+            }
         }
 
         private func setExtensionJIT(_ enabled: Bool) {
@@ -259,34 +263,27 @@
             }
         }
 
-        private func report(_ error: any Error) {
-            alert = if error as? SwipDebugError == .localNetworkDenied {
-                .noLocalNetworkAccess
-            } else {
-                AlertState(String(localized: "Couldn’t Enable JIT"), errorMessage: error.localizedDescription)
-            }
-        }
-
         private func reportAutomatic(_ error: any Error) {
+            guard isEnabled else { return }
             switch error {
-            case is CancellationError, SwipDebugError.denied, SwipDebugError.notAuthorized, SwipDebugError.canceled:
+            case is CancellationError, SwipDebugError.canceled:
                 break
+            case SwipDebugError.localNetworkDenied:
+                alert = .noLocalNetworkAccess
             default:
-                if isEnabled {
-                    report(error)
-                }
+                alert = AlertState(String(localized: "Couldn’t Enable JIT"), errorMessage: error.diagnosticMessage)
             }
         }
 
         private func prepareAutomatically(for platform: ContainerPlatform) async {
             do {
-                try await prepare(for: platform)
+                try await prepare(for: platform, requestingAuthorization: false)
             } catch {
                 reportAutomatic(error)
             }
         }
 
-        private func prepare(for platform: ContainerPlatform) async throws {
+        private func prepare(for platform: ContainerPlatform, requestingAuthorization: Bool) async throws {
             let previous = operation
             let operation = Task {
                 _ = await previous?.result
@@ -299,16 +296,24 @@
                         guard !Self.isDebugged else { return }
                         do {
                             try await SwipDebug.enableJIT(in: memory)
-                        } catch SwipDebugError.notAuthorized {
+                        } catch SwipDebugError.notAuthorized where requestingAuthorization {
                             try await self.requestAuthorization()
                             try await SwipDebug.enableJIT(in: memory)
                         }
                     }
                     isPrepared = true
                 } else if platform == .macOS || !Self.isDebugged {
-                    try await requestAuthorization()
-                    if platform == .macOS {
-                        Task { _ = try? await connectedDebugServer() }
+                    if requestingAuthorization {
+                        try await requestAuthorization()
+                    }
+                    if platform == .macOS, usesMacOS {
+                        Task {
+                            do {
+                                _ = try await connectedDebugServer()
+                            } catch {
+                                reportAutomatic(error)
+                            }
+                        }
                     }
                 }
             }
@@ -327,9 +332,9 @@
 
         private func requestAuthorization() async throws {
             do {
-                try await SwipDebug.requestAuthorization(purpose: String(localized: "Enable JIT for containers."))
+                try await SwipDebug.requestAuthorization(purpose: Self.purpose)
                 setExtensionJIT(true)
-            } catch let error as SwipDebugError where error == .denied || error == .canceled {
+            } catch {
                 setExtensionJIT(false)
                 throw error
             }

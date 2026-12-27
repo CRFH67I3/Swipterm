@@ -116,11 +116,8 @@ nonisolated enum ContainerProvisioner {
         [
             "error": String(localized: "error:"),
             "warning": String(localized: "warning:"),
-            "latest_version": String(localized: "Could not resolve the latest version of \("%s")."),
-            "template_user": String(localized: "Could not remove the template user \("%s")."),
             "not_installed": String(localized: "\("%s") is not installed."),
             "system_account": String(localized: "\("%s") is a system account. Choose another username."),
-            "rejected_configuration": String(localized: "\("%s") rejected the generated configuration."),
             "invalid_username": String(localized: "Invalid username: \("%s")"),
             "unrecognized_distribution": String(localized: "The distribution is not recognized; skipping the selected software."),
         ]
@@ -358,7 +355,8 @@ nonisolated enum ContainerProvisioner {
     umask 022
 
     nixos_unit() {
-        "$(sed -n 's/^ExecStart=\([^ ]*\).*/\1/p' "/etc/systemd/system/$1.service")"
+        executable=$(sed -n 's/^ExecStart=\([^ ]*\).*/\1/p' "/etc/systemd/system/$1.service")
+        "$executable"
     }
 
     nixos_activate() {
@@ -406,8 +404,10 @@ nonisolated enum ContainerProvisioner {
     }
 
     stage() {
-        if grep -qsx "$1" "$progress"; then
-            return 0
+        if [ -e "$progress" ]; then
+            grep -qx "$1" "$progress" && return 0
+            status=$?
+            [ "$status" -eq 1 ] || exit "$status"
         fi
         "$1"
         sync
@@ -419,6 +419,11 @@ nonisolated enum ContainerProvisioner {
         eval "format=\$SWIPTERM_TEXT_$1"
         shift
         printf "\033[1;31m%s\033[0m $format\n" "$SWIPTERM_TEXT_error" "$@" >&2
+        exit 1
+    }
+
+    diagnostic() {
+        printf '\033[1;31m%s\033[0m %s\n' "$SWIPTERM_TEXT_error" "$1" >&2
         exit 1
     }
 
@@ -608,16 +613,27 @@ nonisolated enum ContainerProvisioner {
     }
 
     json_value() {
-        grep -o "\"$1\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/'
+        value=$(grep -o "\"$1\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/')
+        [ -n "$value" ] || diagnostic "$2: expected a nonempty JSON string for '$1'"
+        printf '%s' "$value"
+    }
+
+    require_sha256() {
+        [ -n "$1" ] || diagnostic "$2: missing SHA-256 checksum"
+        case "$1" in
+        *[!0-9A-Fa-f]*) diagnostic "$2: non-hexadecimal SHA-256 checksum" ;;
+        esac
+        [ "${#1}" -eq 64 ] || diagnostic "$2: expected 64 SHA-256 digits, found ${#1}"
     }
 
     npm_tarball() {
         swipterm-fetch "$npm_registry/$1/$2" > "$work/package.json"
-        tarball=$(json_value tarball < "$work/package.json")
+        tarball=$(json_value tarball "npm registry metadata for $1" < "$work/package.json")
+        integrity=$(json_value integrity "npm registry metadata for $1" < "$work/package.json")
         case "$tarball" in
         /*) tarball=$npm_registry$tarball ;;
         esac
-        download "$tarball" "$3" --decompress --integrity "$(json_value integrity < "$work/package.json")"
+        download "$tarball" "$3" --decompress --integrity "$integrity"
     }
 
     as_user() {
@@ -701,11 +717,12 @@ nonisolated enum ContainerProvisioner {
             [ ! -x "/etc/rc.d/rc.$service" ] || disable_service "$service"
         done
         printf '%s\n' "$slackware_mirror" > /etc/slackpkg/mirrors
-        swipterm-fetch "${slackware_mirror}GPG-KEY" | gpg1 --import
+        swipterm-fetch "${slackware_mirror}GPG-KEY" > "$work/GPG-KEY"
+        gpg1 --import "$work/GPG-KEY"
         if ! have diff; then
             swipterm-fetch "${slackware_mirror}CHECKSUMS.md5" > "$work/CHECKSUMS.md5"
             package=$(awk '$2 ~ /^\.\/slackware\/ap\/diffutils-[^/]+\.txz$/ { print substr($2, 3); exit }' "$work/CHECKSUMS.md5")
-            [ -n "$package" ] || fail latest_version diffutils
+            [ -n "$package" ] || diagnostic "${slackware_mirror}CHECKSUMS.md5: no slackware/ap/diffutils-*.txz entry"
             archive="$work/${package##*/}"
             download "$slackware_mirror$package" "$archive"
             download "$slackware_mirror$package.asc" "$archive.asc"
@@ -1254,10 +1271,11 @@ nonisolated enum ContainerProvisioner {
 
     remove_bundled_kernels() {
         mask /etc/pacman.d/hooks/90-mkinitcpio-install.hook /etc/pacman.d/hooks/60-mkinitcpio-remove.hook
+        pacman -Qq > "$work/installed"
         if [ -n "${SWIPTERM_KERNEL:-}" ]; then
-            bundled=$(pacman -Qq | grep -E '^linux-(aarch64-(lts|headers)|firmware)' || true)
+            bundled=$(sed -nE '/^linux-(aarch64-(lts|headers)|firmware)/p' "$work/installed")
         else
-            bundled=$(pacman -Qq | grep -E '^linux-(aarch64|firmware)' || true)
+            bundled=$(sed -nE '/^linux-(aarch64|firmware)/p' "$work/installed")
         fi
         if [ -n "$bundled" ]; then
             pacman -Rnsu --noconfirm $bundled
@@ -1272,8 +1290,9 @@ nonisolated enum ContainerProvisioner {
         step go
         swipterm-fetch "https://go.dev/dl/?mode=json" > "$work/go.json"
         archive=$(sed -n 's/.*"filename"[[:space:]]*:[[:space:]]*"\(go[^"]*\.linux-arm64\.tar\.gz\)".*/\1/p' "$work/go.json" | head -n 1)
-        checksum=$(sed -n "/\"filename\"[[:space:]]*:[[:space:]]*\"$archive\"/,/\"sha256\"/s/.*\"sha256\"[[:space:]]*:[[:space:]]*\"\([0-9a-f]\{64\}\)\".*/\1/p" "$work/go.json")
-        [ -n "$archive" ] && [ -n "$checksum" ] || fail latest_version Go
+        [ -n "$archive" ] || diagnostic "go.dev/dl release JSON: no filename matching go*.linux-arm64.tar.gz"
+        checksum=$(sed -n "/\"filename\"[[:space:]]*:[[:space:]]*\"$archive\"/,/\"sha256\"/s/.*\"sha256\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" "$work/go.json")
+        require_sha256 "$checksum" "go.dev/dl release JSON for linux-arm64"
         download "https://go.dev/dl/$archive" "$work/go.tar" --decompress --sha256 "$checksum"
         rm -rf /usr/local/go
         tar -xf "$work/go.tar" -C /usr/local
@@ -1287,7 +1306,9 @@ nonisolated enum ContainerProvisioner {
         base=https://nodejs.org/dist/latest-v24.x
         swipterm-fetch "$base/SHASUMS256.txt" > "$work/SHASUMS256.txt"
         archive=$(grep -o 'node-v[0-9.]*-linux-arm64\.tar\.gz$' "$work/SHASUMS256.txt" | head -n 1)
+        [ -n "$archive" ] || diagnostic "$base/SHASUMS256.txt: no node-v*-linux-arm64.tar.gz entry"
         checksum=$(grep " $archive\$" "$work/SHASUMS256.txt" | cut -d ' ' -f 1)
+        require_sha256 "$checksum" "$base/SHASUMS256.txt for $archive"
         download "$base/$archive" "$work/node.tar" --decompress --sha256 "$checksum"
         tar -xf "$work/node.tar" -C "$work"
         node=$work/${archive%.tar.gz}
@@ -1303,8 +1324,7 @@ nonisolated enum ContainerProvisioner {
         fi
         step pnpm
         swipterm-fetch "$npm_registry/@pnpm/exe/latest" > "$work/pnpm.json"
-        version=$(json_value version < "$work/pnpm.json")
-        [ -n "$version" ] || fail latest_version pnpm
+        version=$(json_value version "$npm_registry/@pnpm/exe/latest" < "$work/pnpm.json")
         npm_tarball "@pnpm/exe.linux-arm64$musl" "$version" "$work/pnpm.tar"
         mkdir "$work/pnpm"
         tar -xf "$work/pnpm.tar" -C "$work/pnpm"
@@ -1321,8 +1341,7 @@ nonisolated enum ContainerProvisioner {
         fi
         step bun
         swipterm-fetch "$npm_registry/bun/latest" > "$work/bun.json"
-        version=$(json_value version < "$work/bun.json")
-        [ -n "$version" ] || fail latest_version Bun
+        version=$(json_value version "$npm_registry/bun/latest" < "$work/bun.json")
         npm_tarball "@oven/bun-linux-aarch64$musl" "$version" "$work/bun.tar"
         mkdir "$work/bun"
         tar -xf "$work/bun.tar" -C "$work/bun"
@@ -1367,6 +1386,14 @@ nonisolated enum ContainerProvisioner {
         done
     }
 
+    openwrt_build_id() {
+        case "$1" in
+        *[!r0-9a-f-]*) printf '<invalid>' ;;
+        r[0-9]*-[0-9a-f]*) printf '%.48s' "$1" ;;
+        *) printf '<invalid>' ;;
+        esac
+    }
+
     install_openwrt_kernel() {
         case "$SWIPTERM_VERSION_ID" in
         snapshot) directory=https://downloads.openwrt.org/snapshots/targets/armsr/armv8 ;;
@@ -1377,11 +1404,17 @@ nonisolated enum ContainerProvisioner {
             [ -e "$1" ] || continue
             if [ ! -e "$modules/Image" ]; then
                 build=$(swipterm-fetch "$directory/version.buildinfo")
-                [ "$build" = "$(. /etc/os-release && printf '%s' "$BUILD_ID")" ] || fail latest_version Linux
+                [ -n "$build" ] || diagnostic "OpenWrt armsr/armv8/version.buildinfo: empty build ID"
+                installed_build=$(. /etc/os-release && printf '%s' "${BUILD_ID:-}")
+                [ -n "$installed_build" ] || diagnostic "OpenWrt /etc/os-release: missing BUILD_ID"
+                if [ "$build" != "$installed_build" ]; then
+                    diagnostic "OpenWrt armsr/armv8/version.buildinfo ($(openwrt_build_id "$build")) does not match /etc/os-release BUILD_ID ($(openwrt_build_id "$installed_build"))"
+                fi
                 swipterm-fetch "$directory/sha256sums" > "$work/sha256sums"
-                kernel=$(sed -n 's/^[0-9a-f]\{64\} \*\(openwrt-.*armsr-armv8-generic-kernel\.bin\)$/\1/p' "$work/sha256sums" | head -n 1)
-                [ -n "$kernel" ] || fail latest_version Linux
+                kernel=$(sed -n 's/^.* \*\(openwrt-.*armsr-armv8-generic-kernel\.bin\)$/\1/p' "$work/sha256sums" | head -n 1)
+                [ -n "$kernel" ] || diagnostic "OpenWrt sha256sums: no openwrt-*armsr-armv8-generic-kernel.bin entry"
                 checksum=$(grep " \*$kernel\$" "$work/sha256sums" | cut -d ' ' -f 1)
+                require_sha256 "$checksum" "OpenWrt sha256sums for armsr-armv8-generic-kernel.bin"
                 download "$directory/$kernel" "$modules/Image" --sha256 "$checksum"
             fi
             for module in "$modules"/*.ko; do
@@ -1399,10 +1432,7 @@ nonisolated enum ContainerProvisioner {
         template=$1
         [ "$template" != "$user" ] || return 0
         id "$template" >/dev/null 2>&1 || return 0
-        userdel -r "$template" || true
-        if id "$template" >/dev/null 2>&1; then
-            fail template_user "$template"
-        fi
+        userdel -r "$template"
     }
 
     admin_group() {
@@ -1413,9 +1443,9 @@ nonisolated enum ContainerProvisioner {
             fi
         done
         if have groupadd; then
-            groupadd --system wheel
+            groupadd --system wheel || return
         else
-            addgroup -S wheel
+            addgroup -S wheel || return
         fi
         printf 'wheel\n'
     }
@@ -1501,10 +1531,11 @@ nonisolated enum ContainerProvisioner {
         printf '%s ALL=(ALL:ALL) NOPASSWD: ALL\n' "$user" > /etc/sudoers.d/swipterm
         chown 0:0 /etc/sudoers.d/swipterm
         chmod 0440 /etc/sudoers.d/swipterm
-        if ! visudo -cf "$sudoers"; then
+        visudo -cf "$sudoers" || {
+            status=$?
             rm -f /etc/sudoers.d/swipterm
-            fail rejected_configuration sudo
-        fi
+            exit "$status"
+        }
     }
 
     configure_doas() {
@@ -1521,10 +1552,11 @@ nonisolated enum ContainerProvisioner {
         printf 'permit nopass %s\n' "$user" > /etc/doas.d/swipterm.conf
         chown 0:0 /etc/doas.d/swipterm.conf
         chmod 0400 /etc/doas.d/swipterm.conf
-        if ! doas -C /etc/doas.d/swipterm.conf; then
+        doas -C /etc/doas.d/swipterm.conf || {
+            status=$?
             rm -f /etc/doas.d/swipterm.conf
-            fail rejected_configuration doas
-        fi
+            exit "$status"
+        }
     }
 
     configure_polkit() {
@@ -1567,8 +1599,13 @@ nonisolated enum ContainerProvisioner {
     }
 
     load_user() {
-        user_home=$(grep "^$user:" /etc/passwd | cut -d : -f 6)
         user_group=$(id -gn "$user")
+        while IFS=: read -r account _ _ _ _ user_home user_shell; do
+            [ "$account" = "$user" ] || continue
+            [ -n "$user_home" ] && return 0
+            break
+        done < /etc/passwd
+        diagnostic "/etc/passwd: missing home directory for the container user"
     }
 
     create_shell_config() {
@@ -1667,7 +1704,7 @@ nonisolated enum ContainerProvisioner {
         if [ -f /etc/shells ] && ! grep -qx "$shell" /etc/shells; then
             printf '%s\n' "$shell" >> /etc/shells
         fi
-        if [ "$(grep "^$user:" /etc/passwd | cut -d : -f 7)" != "$shell" ]; then
+        if [ "$user_shell" != "$shell" ]; then
             if have usermod; then
                 usermod -s "$shell" "$user"
             else
@@ -1744,7 +1781,7 @@ nonisolated enum ContainerProvisioner {
         fi
         mkdir -p /run/sshd
         ssh-keygen -A
-        sshd_bin=$(command -v sshd)
+        sshd_bin=$(command -v sshd) || fail not_installed sshd
         {
             printf 'Port %s\n' "$SWIPTERM_SSH_PORT"
             printf 'PasswordAuthentication %s\n' "$password"
@@ -1773,9 +1810,7 @@ nonisolated enum ContainerProvisioner {
             mkdir -p /etc/ssh/sshd_config.d
             cat "$work/sshd_swipterm" > /etc/ssh/sshd_config.d/10-swipterm.conf
         fi
-        if ! "$sshd_bin" -t; then
-            fail rejected_configuration sshd
-        fi
+        "$sshd_bin" -t
         enable_service "$ssh_service"
     }
 
@@ -1863,6 +1898,7 @@ nonisolated enum ContainerProvisioner {
         rustup_init=https://static.rust-lang.org/rustup/dist/$target/rustup-init
         swipterm-fetch "$rustup_init.sha256" > "$work/rustup-init.sha256"
         checksum=$(cut -d ' ' -f 1 < "$work/rustup-init.sha256")
+        require_sha256 "$checksum" "$rustup_init.sha256"
         download "$rustup_init" "$work/rustup-init" --sha256 "$checksum"
         rustup_dir=$(mktemp -d /tmp/swipterm-rustup.XXXXXX)
         chown "$user:$user_group" "$rustup_dir"
@@ -1882,7 +1918,8 @@ nonisolated enum ContainerProvisioner {
             platform=linux_arm64_musl
         fi
         swipterm-fetch "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/$platform.json" > "$work/antigravity.json"
-        download "$(json_value url < "$work/antigravity.json")" "$work/antigravity.tar" --decompress
+        url=$(json_value url "Antigravity manifests/$platform.json" < "$work/antigravity.json")
+        download "$url" "$work/antigravity.tar" --decompress
         mkdir "$work/antigravity"
         tar -xf "$work/antigravity.tar" -C "$work/antigravity"
         as_user 'mkdir -p "$HOME/.local/bin"'
@@ -1898,8 +1935,7 @@ nonisolated enum ContainerProvisioner {
         fi
         step codex
         swipterm-fetch "$npm_registry/@openai/codex/latest" > "$work/codex.json"
-        version=$(json_value version < "$work/codex.json")
-        [ -n "$version" ] || fail latest_version Codex
+        version=$(json_value version "$npm_registry/@openai/codex/latest" < "$work/codex.json")
         npm_tarball @openai/codex "$version-linux-arm64" "$work/codex.tar"
         standalone=$user_home/.codex/packages/standalone
         release=$standalone/releases/$version-aarch64-unknown-linux-musl
@@ -1926,11 +1962,12 @@ nonisolated enum ContainerProvisioner {
         version=$(swipterm-fetch "$base/latest")
         case "$version" in
         [0-9]*.[0-9]*.[0-9]*) ;;
-        *) fail latest_version "Claude Code" ;;
+        *) diagnostic "$base/latest: expected a major.minor.patch version" ;;
         esac
-        checksum=$(swipterm-fetch "$base/$version/manifest.zst.json" | tr -d ' \t\r\n' |
-            sed -n "s/.*\"$platform\":{[^{}]*\"checksum\":\"\([0-9a-f]\{64\}\)\".*/\1/p")
-        [ -n "$checksum" ] || fail latest_version "Claude Code"
+        swipterm-fetch "$base/$version/manifest.zst.json" > "$work/manifest.zst.json"
+        checksum=$(tr -d ' \t\r\n' < "$work/manifest.zst.json" |
+            sed -n "s/.*\"$platform\":{[^{}]*\"checksum\":\"\([^\"]*\)\".*/\1/p")
+        require_sha256 "$checksum" "Claude Code manifest.zst.json for $platform"
         downloads=$user_home/.claude/downloads
         as_user "mkdir -p \"$downloads\""
         download "$base/$version/$platform/claude.zst" "$downloads/claude-$version" --decompress --sha256 "$checksum"
@@ -1970,7 +2007,8 @@ nonisolated enum ContainerProvisioner {
         printf '%s' "$SWIPTERM_NIXOS_MODULE" > /etc/nixos/swipterm.nix
         NIX_PATH=nixpkgs=/nix/var/nix/profiles/per-user/root/channels/nixos:nixos-config=/etc/nixos/configuration.nix \
             nixos-rebuild boot
-        nixos_activate "$(readlink -f /nix/var/nix/profiles/system)"
+        system=$(readlink -f /nix/var/nix/profiles/system)
+        nixos_activate "$system"
     }
 
     configure_nixos_account() {
@@ -2051,7 +2089,8 @@ nonisolated enum ContainerProvisioner {
     if [ -n "$SWIPTERM_DISTRIBUTION" ]; then
         if [ "$SWIPTERM_DISTRIBUTION" = openWrt ] && want_tool go; then
             sync_packages
-            golang_package=$(apk search 'golang1.*' | sed -n 's/^\(golang1\.[0-9]*\)-[0-9].*/\1/p' | sort -t . -k 2 -n | tail -n 1)
+            apk search 'golang1.*' > "$work/golang-packages"
+            golang_package=$(sed -n 's/^\(golang1\.[0-9]*\)-[0-9].*/\1/p' "$work/golang-packages" | sort -t . -k 2 -n | tail -n 1)
         fi
         stage install_system_packages
         stage install_opensuse_node

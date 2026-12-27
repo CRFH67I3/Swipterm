@@ -17,20 +17,25 @@ final class AppServices {
     #if DEBUG || SIDELOAD
         let jit: JITController
         let xcode: XcodeStore
-        let certificates = DeveloperCertificateStore()
+        let certificates: DeveloperCertificateStore
     #endif
 
-    init() {
-        let database = AppDatabase.queue
-        let preferences = AppDatabase.preferences
+    #if JAILBREAK
+        private var commandLine: CommandLineServer?
+    #endif
+
+    init() throws {
+        let database = try AppDatabase.queue
+        let preferences = PreferenceStore(database: database)
         settings = AppSettings(store: preferences)
         location = HostLocation(settings: settings)
         fonts = ImportedFontStore(settings: settings)
         containers = ContainerStore(preferences: preferences, database: database)
         powerUsage = PowerUsageStore(database: database)
         portForwarding = PortForwardingStore(database: database)
-        hostMounts = HostMountStore(database: database)
+        hostMounts = try HostMountStore(database: database)
         #if DEBUG || SIDELOAD
+            certificates = DeveloperCertificateStore()
             jit = JITController(store: preferences)
             xcode = XcodeStore(containers: containers)
         #endif
@@ -64,25 +69,42 @@ final class AppServices {
                 powerUsage: powerUsage
             )
         #endif
-        system = ContainerSystem(store: containers, location: location, powerUsage: powerUsage, portForwarding: portForwarding, usb: USBStore(database: database, preferences: preferences), host: host)
+        system = try ContainerSystem(store: containers, location: location, powerUsage: powerUsage, portForwarding: portForwarding, usb: USBStore(database: database, preferences: preferences), host: host)
         let sessionManager = TerminalSessionManager(services: self)
         self.sessionManager = sessionManager
         host.sessionManager = sessionManager
+        #if JAILBREAK
+            commandLine = CommandLineServer(services: self)
+        #endif
     }
 
     #if !SWIPTERM_STORE_SCREENSHOTS || !targetEnvironment(simulator)
-        private lazy var bootstrapping = Task { @MainActor in
-            async let jobs = containers.load()
-            #if DEBUG || SIDELOAD
-                system.onWillBoot = jit.willBoot
-            #endif
-            await fonts.bootstrap()
-            system.bootstrap(jobs: await jobs)
-            await system.waitWhile { system.state == .checking }
-        }
+        private var bootstrapping: Task<Void, any Error>?
 
-        func bootstrap() async {
-            await bootstrapping.value
+        func bootstrap() async throws {
+            if let bootstrapping {
+                return try await bootstrapping.value
+            }
+            let task = Task {
+                async let jobs = containers.load()
+                #if DEBUG || SIDELOAD
+                    system.onWillBoot = jit.willBoot
+                #endif
+                do {
+                    try await fonts.bootstrap()
+                } catch {
+                    AlertState.report(String(localized: "Couldn’t Update Fonts"), error: error)
+                }
+                try await system.bootstrap(jobs: jobs)
+                await system.waitWhile { system.state == .checking }
+            }
+            bootstrapping = task
+            do {
+                try await task.value
+            } catch {
+                bootstrapping = nil
+                throw error
+            }
         }
     #endif
 }

@@ -19,7 +19,11 @@ struct TerminalSurfaceView: View {
             isVisible: isVisible
         )
         .onChangeCompat(of: colorScheme, initial: true) { colorScheme in
+            let previousIssue = state.controller.lastConfigurationIssue
             state.adopt(colorScheme: colorScheme)
+            if let issue = state.controller.lastConfigurationIssue, issue != previousIssue {
+                AlertState.report(String(localized: "Ghostty Configuration"), error: TerminalFailure(errorDescription: issue))
+            }
         }
     }
 
@@ -112,8 +116,11 @@ struct TerminalSurfaceView: View {
             (TerminalInputAccessoryItem.arrowRight.title, TerminalKey.arrowRight),
         ].compactMap { title, key in title.map { ($0, key) } })
 
-        var pasteStaging: HostPasteStaging!
-        var onPasteFailure: ((any Error) -> Void)?
+        var pasteStaging: HostPasteStaging?
+
+        fileprivate var acceptsPaste: Bool {
+            isInputActive && pasteStaging != nil
+        }
 
         private var interceptedPresses: Set<UIPress> = []
         private var isInputActive = false
@@ -315,12 +322,13 @@ struct TerminalSurfaceView: View {
 
         override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
             if action == #selector(paste(_:)) {
-                return HostPasteStaging.hasPasteboardContent()
+                return acceptsPaste && HostPasteStaging.hasPasteboardContent()
             }
             return super.canPerformAction(action, withSender: sender)
         }
 
         override func paste(_: Any?) {
+            guard acceptsPaste else { return }
             if markedTextRange != nil {
                 unmarkText()
             }
@@ -332,9 +340,14 @@ struct TerminalSurfaceView: View {
                 return
             }
 
-            let fileURLs = HostPasteStaging.fileURLs(in: pasteboard)
-            if !fileURLs.isEmpty {
-                receive(fileURLs.map(HostPasteStaging.Source.file))
+            do {
+                let fileURLs = try HostPasteStaging.fileURLs(in: pasteboard)
+                if !fileURLs.isEmpty {
+                    receive(fileURLs.map(HostPasteStaging.Source.file))
+                    return
+                }
+            } catch {
+                AlertState.report(String(localized: "Couldn’t Paste"), error: error)
                 return
             }
 
@@ -342,24 +355,35 @@ struct TerminalSurfaceView: View {
                 string: pasteboard.hasStrings ? pasteboard.string : nil,
                 urls: pasteboard.hasURLs ? (pasteboard.urls ?? []) : []
             ) {
-                _ = pasteWithProtection(text: text)
+                receive(text: text)
+            }
+        }
+
+        fileprivate func receive(text: String, protected: Bool = true) {
+            guard pasteStaging != nil else { return }
+            forgetTypedText()
+            let accepted = protected ? pasteWithProtection(text: text) : paste(text: text)
+            if !accepted {
+                AlertState.report(String(localized: "Couldn’t Paste"), error: TerminalFailure(errorDescription: "No terminal surface is attached."))
             }
         }
 
         fileprivate func receive(_ sources: [HostPasteStaging.Source]) {
+            guard let pasteStaging else { return }
             let progress = Progress()
             let alert = TransferProgressAlert(progress: progress)
             alert.present(from: self)
             pasteStaging.stage(sources, progress: progress) { [weak self] result in
                 Task {
                     await alert.dismiss()
-                    guard let self, !progress.isCancelled else { return }
                     do {
-                        guard let paths = try result.get() else { return }
-                        self.forgetTypedText()
-                        _ = self.paste(text: paths)
+                        let paths = try result.get()
+                        if !progress.isCancelled {
+                            self?.receive(text: paths, protected: false)
+                        }
+                    } catch CocoaError.userCancelled {
                     } catch {
-                        self.onPasteFailure?(error)
+                        AlertState.report(String(localized: "Couldn’t Paste"), error: error)
                     }
                 }
             }
@@ -1092,7 +1116,8 @@ struct TerminalSurfaceView: View {
         }
 
         func dropInteraction(_: UIDropInteraction, canHandle session: any UIDropSession) -> Bool {
-            session.items.contains { HostPasteStaging.stageableType(of: $0.itemProvider) != nil }
+            guard surfaceView?.acceptsPaste == true else { return false }
+            return session.items.contains { HostPasteStaging.stageableType(of: $0.itemProvider) != nil }
                 || session.canLoadObjects(ofClass: NSURL.self)
                 || session.canLoadObjects(ofClass: NSString.self)
         }
@@ -1110,45 +1135,42 @@ struct TerminalSurfaceView: View {
                 return
             }
 
-            if session.canLoadObjects(ofClass: NSURL.self) {
-                let hasText = session.canLoadObjects(ofClass: NSString.self)
-                _ = session.loadObjects(ofClass: NSURL.self) { [weak surfaceView] objects in
-                    let urls = objects.compactMap { ($0 as? NSURL).map { $0 as URL } }
-                    let fileURLs = urls.filter(\.isFileURL)
-                    if !fileURLs.isEmpty {
-                        surfaceView?.receive(fileURLs.map(HostPasteStaging.Source.file))
-                        return
-                    }
-                    let deliver: @Sendable (String?) -> Void = { string in
-                        Task { @MainActor in
-                            guard let surfaceView,
-                                  let text = HostPasteStaging.plainText(string: string, urls: urls)
-                            else { return }
-                            surfaceView.forgetTypedText()
-                            _ = surfaceView.pasteWithProtection(text: text)
-                        }
-                    }
-                    guard hasText else {
-                        deliver(nil)
-                        return
-                    }
-                    _ = session.loadObjects(ofClass: NSString.self) { strings in
-                        let joined = strings.compactMap { ($0 as? NSString).map { $0 as String } }.joined()
-                        deliver(joined)
-                    }
+            let providers = session.items.map(\.itemProvider)
+            let urlProviders = providers.filter { $0.canLoadObject(ofClass: URL.self) }
+            let textProviders = providers.filter { $0.canLoadObject(ofClass: String.self) }
+            var urls = [URL?](repeating: nil, count: urlProviders.count)
+            var strings = [String?](repeating: nil, count: textProviders.count)
+            var pending = urls.count + strings.count
+            let receive: @MainActor @Sendable (Int, URL?, String?, (any Error)?) -> Void = { [weak surfaceView] index, url, text, error in
+                if let error {
+                    AlertState.report(String(localized: "Couldn’t Paste"), error: error)
+                    return
+                } else if let url {
+                    urls[index] = url
+                } else if let text {
+                    strings[index] = text
+                } else {
+                    AlertState.report(String(localized: "Couldn’t Paste"), error: CocoaError(.fileReadUnknown))
+                    return
                 }
-                return
+                pending -= 1
+                guard pending == 0, let surfaceView else { return }
+                let allURLs = urls.compactMap(\.self)
+                let files = allURLs.filter(\.isFileURL)
+                if !files.isEmpty {
+                    surfaceView.receive(files.map(HostPasteStaging.Source.file))
+                } else if let text = HostPasteStaging.plainText(string: strings.compactMap(\.self).joined(), urls: allURLs) {
+                    surfaceView.receive(text: text)
+                }
             }
-
-            if session.canLoadObjects(ofClass: NSString.self) {
-                _ = session.loadObjects(ofClass: NSString.self) { [weak surfaceView] objects in
-                    let text = objects.compactMap { ($0 as? NSString).map { $0 as String } }.joined()
-                    guard !text.isEmpty else { return }
-                    Task { @MainActor in
-                        guard let surfaceView else { return }
-                        surfaceView.forgetTypedText()
-                        _ = surfaceView.pasteWithProtection(text: text)
-                    }
+            for (index, provider) in urlProviders.enumerated() {
+                _ = provider.loadObject(ofClass: URL.self) { url, error in
+                    Task { @MainActor in receive(index, url, nil, error) }
+                }
+            }
+            for (index, provider) in textProviders.enumerated() {
+                _ = provider.loadObject(ofClass: String.self) { text, error in
+                    Task { @MainActor in receive(index, nil, text, error) }
                 }
             }
         }

@@ -232,7 +232,7 @@
             case MacCertificateError.keychainLocked:
                 String(localized: "The keychain on this Mac couldn’t be unlocked.")
             default:
-                error.localizedDescription
+                error.diagnosticMessage
             }
         }
     }

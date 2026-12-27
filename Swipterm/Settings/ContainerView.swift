@@ -9,7 +9,7 @@ struct ContainerView: View {
     @Environment(ContainerStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var dataSize: Result<Int64, any Error>?
-    @State private var installedKernels: [String]?
+    @State private var installedKernels: Result<[String], any Error>?
     @State private var isConfirmingExport = false
     @State private var isConfirmingDelete = false
     @State private var exportTask: Task<Void, Never>?
@@ -65,32 +65,43 @@ struct ContainerView: View {
                 }
                 if let linux = container.metadata.linux {
                     Section("Configuration") {
-                        let selectedKernel = installedKernels.map { linux.effectiveKernel.resolved(in: $0) } ?? linux.effectiveKernel
-                        Picker("Kernel", selection: Binding {
-                            selectedKernel
-                        } set: { kernel in
-                            updateKernel(kernel)
-                        }) {
-                            Text(verbatim: "Swipterm").tag(ContainerKernel.swipterm)
-                            Text("Container").tag(ContainerKernel.container)
-                            if let installedKernels, !installedKernels.isEmpty {
-                                Section {
-                                    ForEach(installedKernels, id: \.self) { release in
-                                        Text(verbatim: release).tag(ContainerKernel.release(release))
+                        switch installedKernels {
+                        case nil:
+                            LabeledContentCompat("Kernel") {
+                                ProgressView().task { await loadKernels() }
+                            }
+                        case .failure:
+                            LabeledContentCompat("Kernel") {
+                                Button("Retry") { installedKernels = nil }
+                            }
+                        case let .success(releases):
+                            Picker("Kernel", selection: Binding {
+                                linux.effectiveKernel.resolved(in: releases)
+                            } set: { kernel in
+                                updateKernel(kernel, releases: releases)
+                            }) {
+                                Text(verbatim: "Swipterm").tag(ContainerKernel.swipterm)
+                                Text("Container").tag(ContainerKernel.container)
+                                if !releases.isEmpty {
+                                    Section {
+                                        ForEach(releases, id: \.self) { release in
+                                            Text(verbatim: release).tag(ContainerKernel.release(release))
+                                        }
                                     }
                                 }
-                            } else if case let .release(release) = selectedKernel {
-                                Text(verbatim: release).tag(selectedKernel)
                             }
                         }
-                        .disabled(installedKernels == nil)
                     }
                 }
                 Section("Actions") {
                     if !isActive {
                         Button("Activate") {
-                            dismissSettings()
-                            system.activate(container)
+                            do {
+                                try system.activate(container)
+                                dismissSettings()
+                            } catch {
+                                alert = AlertState(String(localized: "Couldn’t Activate Container"), errorMessage: error.diagnosticMessage)
+                            }
                         }
                         .disabled(occupancy != nil)
                     }
@@ -108,7 +119,7 @@ struct ContainerView: View {
                                 try system.delete(container)
                                 dismiss()
                             } catch {
-                                alert = AlertState(String(localized: "Couldn’t Delete Container"), errorMessage: error.localizedDescription)
+                                alert = AlertState(String(localized: "Couldn’t Delete Container"), errorMessage: error.diagnosticMessage)
                             }
                         }
                     }
@@ -143,27 +154,21 @@ struct ContainerView: View {
             }
             .interactiveDismissDisabled(store.exportProgress[container.id] != nil || isPresentingExportAlert)
             .fileMoverCompat(isPresented: $isSavingArchive, file: exportedArchiveURL) { result in
-                if case let .failure(error) = result {
-                    try! FileManager.default.removeItem(at: exportedArchiveURL!)
-                    alert = AlertState(String(localized: "Couldn’t Export Container"), errorMessage: error.localizedDescription)
+                switch result {
+                case .success:
+                    exportedArchiveURL = nil
+                case let .failure(error):
+                    alert = AlertState(String(localized: "Couldn’t Export Container"), errorMessage: error.diagnosticMessage, recoveryActions: [
+                        .init(label: String(localized: "Retry"), role: nil) { isSavingArchive = true },
+                        .init(label: String(localized: "Discard"), role: .destructive, perform: discardArchive),
+                    ])
                 }
-            } onCancellation: {
-                try! FileManager.default.removeItem(at: exportedArchiveURL!)
-            }
+            } onCancellation: { discardArchive() }
             .restartRequiredAlert(isPresented: $isPromptingRestart) {
                 dismissSettings()
                 system.restart()
             }
             .alert(isPresentingExportAlert || isSavingArchive ? .constant(nil) : $alert)
-            .task {
-                guard container.metadata.linux != nil else { return }
-                do {
-                    installedKernels = try await ContainerStore.installedKernels(for: container.id)
-                } catch {
-                    guard !Task.isCancelled else { return }
-                    alert = AlertState(String(localized: "Kernel"), errorMessage: error.localizedDescription)
-                }
-            }
         }
     }
 
@@ -174,23 +179,40 @@ struct ContainerView: View {
         guard !Task.isCancelled else { return }
         dataSize = result
         if case let .failure(error) = result {
-            alert = AlertState(String(localized: "Data Size"), errorMessage: error.localizedDescription)
+            AlertState.report(String(localized: "Data Size"), error: error)
         }
     }
 
-    private func updateKernel(_ kernel: ContainerKernel) {
-        guard let installedKernels, var linux = container.metadata.linux else { return }
-        guard kernel.isInstalled(in: installedKernels) else {
+    private func loadKernels() async {
+        do {
+            let releases = try await ContainerStore.installedKernels(for: container.id)
+            guard !Task.isCancelled else { return }
+            installedKernels = .success(releases)
+        } catch {
+            guard !Task.isCancelled else { return }
+            installedKernels = .failure(error)
+            AlertState.report(String(localized: "Kernel"), error: error)
+        }
+    }
+
+    private func updateKernel(_ kernel: ContainerKernel, releases: [String]) {
+        guard var linux = container.metadata.linux else { return }
+        guard kernel.isInstalled(in: releases) else {
             alert = AlertState(
-                title: String(localized: "Missing Kernel in Container"),
-                message: String(localized: "No Linux kernel is installed in this container. Install one and try again.")
+                String(localized: "Missing Kernel in Container"),
+                errorMessage: String(localized: "No Linux kernel is installed in this container. Install one and try again.")
             )
             return
         }
         linux.kernel = kernel
         var container = container
         container.metadata.configuration = .linux(linux)
-        store.update(container)
+        do {
+            try store.update(container)
+        } catch {
+            alert = AlertState(String(localized: "Kernel"), errorMessage: error.diagnosticMessage)
+            return
+        }
         if container.id == store.activeContainerID, system.state == .running {
             isPromptingRestart = true
         }
@@ -201,10 +223,24 @@ struct ContainerView: View {
         exportTask = Task {
             do {
                 exportedArchiveURL = try await system.export(container)
+                if !isPresentingExportAlert {
+                    isSavingArchive = true
+                }
             } catch is CancellationError {
             } catch {
-                alert = AlertState(String(localized: "Couldn’t Export Container"), errorMessage: error.localizedDescription)
+                alert = AlertState(String(localized: "Couldn’t Export Container"), errorMessage: error.diagnosticMessage)
             }
+        }
+    }
+
+    private func discardArchive() {
+        guard let exportedArchiveURL else { return }
+        self.exportedArchiveURL = nil
+        do {
+            try FileManager.default.removeItem(at: exportedArchiveURL)
+        } catch CocoaError.fileNoSuchFile {
+        } catch {
+            AlertState.report(String(localized: "Couldn’t Delete Archive"), error: error)
         }
     }
 }

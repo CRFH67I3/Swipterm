@@ -5,32 +5,57 @@ struct SymbolPickerView: View {
     @Binding var selection: String
 
     @Environment(\.dismiss) private var dismiss
+    @State private var catalog: SymbolCatalog?
+    @State private var alert: AlertState?
     @State private var query = ""
     @State private var category = "all"
 
     var body: some View {
+        Group {
+            if let catalog {
+                grid(catalog)
+            } else {
+                ProgressView().task { await loadCatalog() }
+            }
+        }
+        .searchable(text: $query)
+        .navigationTitle("Icon")
+        .navigationBarTitleDisplayMode(.inline)
+        .alert($alert)
+    }
+
+    private func loadCatalog() async {
+        do {
+            catalog = try await Task.detached { try SymbolCatalog() }.value
+        } catch {
+            guard !Task.isCancelled else { return }
+            alert = AlertState(String(localized: "Couldn’t Load Icons"), errorMessage: error.diagnosticMessage, recoveryActions: [
+                .init(label: String(localized: "Retry"), role: nil) { Task { await loadCatalog() } },
+                .init(label: String(localized: "Close"), role: nil) { dismiss() },
+            ])
+        }
+    }
+
+    private func grid(_ catalog: SymbolCatalog) -> some View {
         let query = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let symbols = SymbolCatalog.all.filter { symbol in
+        let symbols = catalog.all.filter { symbol in
             (category == "all" || symbol.categories.contains(category))
                 && (query.isEmpty || symbol.name.contains(query) || symbol.keywords.contains { $0.contains(query) })
         }
-        SymbolGrid(names: symbols.map(\.name), selection: selection) { name in
+        return SymbolGrid(names: symbols.map(\.name), selection: selection) { name in
             selection = name
             dismiss()
         }
         .ignoresSafeArea(edges: .bottom)
         .safeAreaInset(edge: .top, spacing: 0) {
-            categoryBar
+            categoryBar(catalog.categories)
         }
-        .searchable(text: $query)
-        .navigationTitle("Icon")
-        .navigationBarTitleDisplayMode(.inline)
     }
 
-    private var categoryBar: some View {
+    private func categoryBar(_ categories: [SymbolCatalog.Category]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(SymbolCatalog.categories) { item in
+                ForEach(categories) { item in
                     let isSelected = category == item.key
                     Button {
                         category = item.key
@@ -59,7 +84,7 @@ struct SymbolPickerView: View {
     }
 }
 
-private nonisolated enum SymbolCatalog {
+private nonisolated struct SymbolCatalog: Sendable {
     struct Symbol: Identifiable, Sendable {
         let name: String
         let keywords: [String]
@@ -80,7 +105,8 @@ private nonisolated enum SymbolCatalog {
         }
     }
 
-    private static let bundle = Bundle(identifier: "com.apple.CoreGlyphs")!
+    let all: [Symbol]
+    let categories: [Category]
 
     private static let categoryNames: [String: String.LocalizationValue] = [
         "all": "All",
@@ -114,28 +140,41 @@ private nonisolated enum SymbolCatalog {
         "math": "Math",
     ]
 
-    static let categories: [Category] = {
-        let entries = NSArray(contentsOf: bundle.url(forResource: "categories", withExtension: "plist")!) as! [[String: String]]
-        return entries.compactMap { entry in
-            let key = entry["key"]!
-            guard let name = categoryNames[key] else { return nil }
-            return Category(key: key, icon: entry["icon"]!, name: name)
-        }
-    }()
-
     private static let localizedVariants: Set<Substring> = [
         "ar", "bn", "el", "gu", "he", "hi", "ja", "km", "kn", "ko", "ml", "mni", "mr",
         "my", "or", "pa", "rtl", "ru", "sat", "si", "ta", "te", "th", "zh",
     ]
 
-    static let all: [Symbol] = {
-        let names = NSArray(contentsOf: bundle.url(forResource: "symbol_order", withExtension: "plist")!) as! [String]
-        let keywords = NSDictionary(contentsOf: bundle.url(forResource: "symbol_search", withExtension: "plist")!) as! [String: [String]]
-        let categories = NSDictionary(contentsOf: bundle.url(forResource: "symbol_categories", withExtension: "plist")!) as! [String: [String]]
-        return names
-            .filter { !localizedVariants.contains($0.split(separator: ".").last!) }
-            .map { Symbol(name: $0, keywords: keywords[$0] ?? [], categories: categories[$0] ?? []) }
-    }()
+    init() throws {
+        struct CategoryEntry: Decodable {
+            let key: String
+            let icon: String
+        }
+
+        let identifier = "com.apple.CoreGlyphs"
+        guard let bundle = Bundle(identifier: identifier) else {
+            throw CocoaError(.fileReadNoSuchFile, userInfo: [NSFilePathErrorKey: identifier])
+        }
+        func read<Value: Decodable>(_ name: String) throws -> Value {
+            guard let url = bundle.url(forResource: name, withExtension: "plist") else {
+                throw CocoaError(.fileReadNoSuchFile, userInfo: [NSFilePathErrorKey: "\(bundle.bundlePath)/\(name).plist"])
+            }
+            return try PropertyListDecoder().decode(Value.self, from: Data(contentsOf: url))
+        }
+
+        let entries: [CategoryEntry] = try read("categories")
+        categories = entries.compactMap { entry in
+            guard let name = Self.categoryNames[entry.key] else { return nil }
+            return Category(key: entry.key, icon: entry.icon, name: name)
+        }
+        let names: [String] = try read("symbol_order")
+        let keywords: [String: [String]] = try read("symbol_search")
+        let memberships: [String: [String]] = try read("symbol_categories")
+        all = names.compactMap { name in
+            guard let suffix = name.split(separator: ".").last, !Self.localizedVariants.contains(suffix) else { return nil }
+            return Symbol(name: name, keywords: keywords[name] ?? [], categories: memberships[name] ?? [])
+        }
+    }
 }
 
 private struct SymbolGrid: UIViewRepresentable {

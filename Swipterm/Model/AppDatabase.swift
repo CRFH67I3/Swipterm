@@ -1,44 +1,34 @@
 import Foundation
 import GRDB
-import os
 
 nonisolated enum AppDatabase {
-    static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "storage")
-    static let queue = open()
-    static let preferences = PreferenceStore(database: queue)
-
+    private static let lock = NSLock()
+    private nonisolated(unsafe) static var connection: DatabaseQueue?
     private static let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Swipterm.sqlite")
 
-    private static func open() -> DatabaseQueue {
-        do {
-            do {
-                return try load()
-            } catch let error as DatabaseError where error.resultCode == .SQLITE_CORRUPT || error.resultCode == .SQLITE_NOTADB {
-                logger.error("reset \(url.lastPathComponent, privacy: .public): \(error, privacy: .public)")
-                try remove()
-                return try load()
+    static var queue: DatabaseQueue {
+        get throws {
+            try lock.withLock {
+                if let connection { return connection }
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                let database = try DatabaseQueue(path: url.path)
+                try migrator.migrate(database)
+                connection = database
+                return database
             }
-        } catch {
-            fatalError("cannot open \(url.lastPathComponent): \(error)")
         }
     }
 
-    private static func load() throws -> DatabaseQueue {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let database = try DatabaseQueue(path: url.path)
-        try migrator.migrate(database)
-        return database
+    static var preferences: PreferenceStore {
+        get throws { try PreferenceStore(database: queue) }
     }
 
-    private static func remove() throws {
-        for path in [url.path, url.path + "-journal", url.path + "-wal", url.path + "-shm"] where FileManager.default.fileExists(atPath: path) {
-            try FileManager.default.removeItem(atPath: path)
-        }
+    static func report(_ error: any Error) {
+        AlertState.report(String(localized: "Couldn’t Access App Data"), error: error)
     }
 
     private static let migrator: DatabaseMigrator = {
         var migrator = DatabaseMigrator()
-        migrator.eraseDatabaseOnSchemaChange = true
         migrator.registerMigration("0.1.0", migrate: createTables)
         migrator.registerMigration("0.1.1", migrate: createContainerTables)
         migrator.registerMigration("0.1.2", migrate: createHostMountTables)
@@ -140,11 +130,12 @@ nonisolated enum AppDatabase {
 
     nonisolated static func legacyCatalogSource(_ source: Any) -> [String: Any]? {
         guard let release = ((source as? [String: Any])?["catalog"] as? [String: Any])?["_0"] as? [String: Any],
-              let path = release["artifactPath"] as? String
+              let path = release["artifactPath"] as? String,
+              let distribution = release["distribution"] as? String
         else {
             return nil
         }
-        let server = release["distribution"] as! String == "void" ? "https://repo-fastly.voidlinux.org" : "https://images.linuxcontainers.org"
+        let server = distribution == "void" ? "https://repo-fastly.voidlinux.org" : "https://images.linuxcontainers.org"
         return ["remoteArchive": ["_0": URL(string: server)!.appendingPathComponent(path, isDirectory: false).absoluteString]]
     }
 }

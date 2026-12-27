@@ -27,6 +27,11 @@ nonisolated enum ContainerPlatform: String, Codable, Sendable {
                 return false
             }
         }
+
+        var supportsSwipDebug: Bool {
+            guard #available(iOS 17, *) else { return false }
+            return supportsJIT
+        }
     #endif
 
     static func requireMacOS() throws -> any MacOSSupport {

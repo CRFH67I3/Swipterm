@@ -15,7 +15,7 @@ nonisolated enum ContainerError: LocalizedError {
     case readOnly(String)
     case notMounted(String)
     case noMachine
-    case halted
+    case halted(LinuxRuntime.HaltReason, readinessError: LinuxError?)
 
     var errorDescription: String? {
         switch self {
@@ -29,9 +29,22 @@ nonisolated enum ContainerError: LocalizedError {
             String(localized: "\(name) isn’t mounted.")
         case .noMachine:
             String(localized: "No container is running.")
-        case .halted:
-            String(localized: "The container stopped unexpectedly.")
+        case let .halted(reason, readinessError):
+            Self.bootDiagnostic(reason, readinessError: readinessError)
         }
+    }
+
+    private static func bootDiagnostic(_ reason: LinuxRuntime.HaltReason, readinessError: LinuxError?) -> String {
+        let halt = switch reason {
+        case .reboot: "reboot limit reached"
+        case .powerOff: "powerOff"
+        case .exited(nil): "exited without a wait status"
+        case let .exited(.exited(code)): "exited with status \(code)"
+        case let .exited(.signaled(signal)): "terminated by signal \(signal.rawValue)"
+        }
+        let message = "LinuxRuntime: \(halt)"
+        guard let readinessError else { return message }
+        return "\(message)\nwaitReady: \(readinessError.diagnosticMessage) (errno \(readinessError.rawValue))"
     }
 }
 
@@ -239,15 +252,7 @@ final class ContainerStore {
 
     private(set) var containers: [Container] = []
     private(set) var creations: [ContainerCreation] = []
-    private(set) var activeContainerID: String? {
-        didSet {
-            if let activeContainerID {
-                preferences.set(activeContainerID, for: Self.activeContainerKey)
-            } else {
-                preferences.remove(Self.activeContainerKey)
-            }
-        }
-    }
+    private(set) var activeContainerID: String?
 
     private(set) var exportProgress: [String: Double] = [:]
     private var attachments: [String: Attachment] = [:]
@@ -279,16 +284,17 @@ final class ContainerStore {
         return .entered
     }
 
-    func load() async -> [ContainerCreation.Job] {
-        let legacy = await Task.detached {
+    func load() async throws -> [ContainerCreation.Job] {
+        let storedID = try preferences.read(String.self, for: Self.activeContainerKey)
+        let legacy = try await Task.detached {
             for directory in Self.containersDirectoryURLs {
-                try! FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             }
-            Self.moveToTrash(Self.exportDirectoryURL)
-            Self.migrateLegacyRoot()
-            return Self.legacyRecords()
+            try Self.moveToTrash(Self.exportDirectoryURL)
+            try Self.migrateLegacyRoot()
+            return try Self.legacyRecords()
         }.value
-        var (stored, jobs) = try! await database.write { db in
+        let (stored, jobs) = try await database.write { db in
             for container in legacy.containers {
                 try ContainerRecord(container).insert(db, onConflict: .ignore)
             }
@@ -297,31 +303,47 @@ final class ContainerStore {
             }
             let stored = try ContainerRecord.order(Column("installedAt")).fetchAll(db).map(\.container)
             _ = try ContainerCreation.Job.filter(keys: stored.map(\.id)).deleteAll(db)
-            return try (stored, ContainerCreation.Job.fetchAll(db))
+            let jobs = try ContainerCreation.Job.fetchAll(db)
+            for container in stored where !container.metadata.setupCompleted && container.metadata.setup == nil {
+                throw CocoaError(.coderReadCorrupt, userInfo: [NSDebugDescriptionErrorKey: "containers[\(container.id)]: missing setup"])
+            }
+            for job in jobs {
+                if let metadata = job.metadata {
+                    guard metadata.setupCompleted || metadata.setup != nil else {
+                        throw CocoaError(.coderReadCorrupt, userInfo: [NSDebugDescriptionErrorKey: "container_jobs[\(job.id)]: missing metadata.setup"])
+                    }
+                } else if case .localArchive = job.source {
+                    continue
+                } else {
+                    throw CocoaError(.coderReadCorrupt, userInfo: [NSDebugDescriptionErrorKey: "container_jobs[\(job.id)]: missing metadata"])
+                }
+            }
+            return (stored, jobs)
         }
         let migrated = legacy.containers.map(\.id) + legacy.jobs.map(\.id)
         if !migrated.isEmpty {
-            preferences.set(Array(Set(legacyGuestMetadata + migrated)), for: Self.legacyGuestMetadataKey)
+            try preferences.update(Array(Set(legacyGuestMetadata + migrated)), for: Self.legacyGuestMetadataKey)
         }
         let jobIDs = jobs.map(\.id)
-        let missing = await Task.detached { [stored] in
+        try await Task.detached {
             for url in legacy.files {
-                try! FileManager.default.removeItem(at: url)
+                try FileManager.default.removeItem(at: url)
             }
-            return Self.reconcile(containers: stored, jobs: jobIDs)
+            try Self.reconcile(containers: stored, jobs: jobIDs)
         }.value
-        if !missing.isEmpty {
-            _ = try! await database.write { try ContainerRecord.deleteAll($0, keys: missing) }
-            stored.removeAll { missing.contains($0.id) }
-        }
         emptyTrash()
-        containers = stored.filter(\.metadata.setupCompleted)
-        let storedID = preferences.value(String.self, for: Self.activeContainerKey)
-        activeContainerID = containers.contains { $0.id == storedID } ? storedID : containers.first?.id
+        let completed = stored.filter(\.metadata.setupCompleted)
+        let active = completed.contains { $0.id == storedID } ? storedID : completed.first?.id
+        if active != storedID {
+            try preferences.update(active, for: Self.activeContainerKey)
+        }
+        containers = completed
+        activeContainerID = active
         return jobs + stored.filter { !$0.metadata.setupCompleted }.map { ContainerCreation.Job(id: $0.id, source: nil, metadata: $0.metadata) }
     }
 
-    func activate(_ id: String?) {
+    func activate(_ id: String) throws {
+        try preferences.update(id, for: Self.activeContainerKey)
         activeContainerID = id
     }
 
@@ -337,49 +359,54 @@ final class ContainerStore {
         containers.append(container)
     }
 
-    func update(_ container: Container) {
-        try! database.write { try ContainerRecord(container).save($0) }
+    func update(_ container: Container) throws {
+        try database.write { try ContainerRecord(container).save($0) }
         containers = containers.map { $0.id == container.id ? container : $0 }
     }
 
-    func save(_ job: ContainerCreation.Job) {
-        try! database.write { try job.save($0) }
+    func save(_ job: ContainerCreation.Job) throws {
+        try database.write { try job.save($0) }
     }
 
-    func job(_ id: String) -> ContainerCreation.Job? {
-        try! database.read { try ContainerCreation.Job.fetchOne($0, key: id) }
-    }
-
-    func install(_ job: ContainerCreation.Job) {
-        try! database.write { db in
-            try ContainerRecord(Container(id: job.id, metadata: job.metadata!)).save(db)
+    func install(_ job: ContainerCreation.Job) throws {
+        guard let metadata = job.metadata else {
+            throw CocoaError(.coderReadCorrupt, userInfo: [NSDebugDescriptionErrorKey: "container_jobs[\(job.id)]: missing metadata"])
+        }
+        try database.write { db in
+            try ContainerRecord(Container(id: job.id, metadata: metadata)).save(db)
             _ = try ContainerCreation.Job.deleteOne(db, key: job.id)
         }
     }
 
-    func discard(_ id: String) {
-        try! database.write { db in
+    func discard(_ id: String) throws {
+        let wasActive = id == activeContainerID
+        let replacement = containers.first { $0.id != id }?.id
+        try database.write { db in
             _ = try ContainerCreation.Job.deleteOne(db, key: id)
             _ = try ContainerRecord.deleteOne(db, key: id)
+            if wasActive {
+                try PreferenceStore.update(replacement, for: Self.activeContainerKey, in: db)
+            }
         }
+        if wasActive { activeContainerID = replacement }
         didRemoveLegacyGuestMetadata(id)
     }
 
-    func hasLegacyGuestMetadata(_ id: String) -> Bool {
-        legacyGuestMetadata.contains(id)
+    func hasLegacyGuestMetadata(_ id: String) throws -> Bool {
+        try legacyGuestMetadata.contains(id)
     }
 
     func didRemoveLegacyGuestMetadata(_ id: String) {
-        let remaining = legacyGuestMetadata.filter { $0 != id }
-        if remaining.isEmpty {
-            preferences.remove(Self.legacyGuestMetadataKey)
-        } else {
-            preferences.set(remaining, for: Self.legacyGuestMetadataKey)
+        do {
+            let remaining = try legacyGuestMetadata.filter { $0 != id }
+            try preferences.update(remaining.isEmpty ? nil : remaining, for: Self.legacyGuestMetadataKey)
+        } catch {
+            AppDatabase.report(error)
         }
     }
 
     private var legacyGuestMetadata: [String] {
-        preferences.value([String].self, for: Self.legacyGuestMetadataKey) ?? []
+        get throws { try preferences.read([String].self, for: Self.legacyGuestMetadataKey) ?? [] }
     }
 
     func createBlank(name: String, user: String, kernel: ContainerKernel = .swipterm) async throws -> Container {
@@ -396,7 +423,7 @@ final class ContainerStore {
         try await Task.detached {
             try await LinuxRootImageBuilder(root: root).finish()
         }.value
-        update(container)
+        try update(container)
         containers.append(container)
         return container
     }
@@ -405,9 +432,21 @@ final class ContainerStore {
         guard occupancy(of: container.id) == nil else {
             throw ContainerError.busy(container.metadata.name)
         }
+        let root = Self.rootURL(for: container.id, platform: container.metadata.platform)
+        let trash = try Self.moveToTrash(root)
+        do {
+            try discard(container.id)
+        } catch {
+            if let trash {
+                do {
+                    try FileManager.default.moveItem(at: trash, to: root)
+                } catch {
+                    AppDatabase.report(error)
+                }
+            }
+            throw error
+        }
         containers.removeAll { $0.id == container.id }
-        discard(container.id)
-        Self.moveToTrash(Self.rootURL(for: container.id, platform: container.metadata.platform))
         emptyTrash()
     }
 
@@ -480,8 +519,8 @@ final class ContainerStore {
                 do {
                     try await disk.mount(at: path)
                 } catch {
-                    try? await disk.detach()
                     attachments[container.id] = nil
+                    try await Self.detach(disk, after: error)
                     throw error
                 }
             }
@@ -527,24 +566,37 @@ final class ContainerStore {
         }
         let disk = attachments[id]!.disk
         attachments[id]!.users += 1
+        let result: Result
         do {
-            let result = try await body(disk)
-            await release(disk, of: id)
-            return result
+            result = try await body(disk)
         } catch {
-            await release(disk, of: id)
+            try await release(disk, of: id, after: error)
             throw error
         }
+        try await release(disk, of: id)
+        return result
     }
 
-    private func release(_ disk: LinuxDisk, of id: String) async {
+    private func release(_ disk: LinuxDisk, of id: String, after error: (any Error)? = nil) async throws {
         guard attachments[id]?.disk === disk else { return }
         attachments[id]!.users -= 1
         guard attachments[id]!.users == 0, attachments[id]!.mountPath == nil else { return }
         attachments[id] = nil
         transitions.insert(id)
-        try? await disk.detach()
-        transitions.remove(id)
+        defer { transitions.remove(id) }
+        try await Self.detach(disk, after: error)
+    }
+
+    private static func detach(_ disk: LinuxDisk, after failure: (any Error)?) async throws {
+        do {
+            try await disk.detach()
+        } catch {
+            guard let failure else { throw error }
+            throw CocoaError(.fileWriteUnknown, userInfo: [
+                NSLocalizedDescriptionKey: failure.diagnosticMessage,
+                NSUnderlyingErrorKey: error,
+            ])
+        }
     }
 
     func runtimeDidStop() {
@@ -557,10 +609,14 @@ final class ContainerStore {
         pendingTrashRemoval = Task.detached(priority: .utility) {
             await teardown?.value
             await previous?.value
-            for directory in Self.containersDirectoryURLs + [FileManager.default.temporaryDirectory] {
-                for item in Self.items(in: directory, withPrefix: Self.trashPrefix) {
-                    try! FileManager.default.removeItem(at: item)
+            do {
+                for directory in Self.containersDirectoryURLs + [FileManager.default.temporaryDirectory] {
+                    for item in try Self.items(in: directory, withPrefix: Self.trashPrefix) {
+                        try FileManager.default.removeItem(at: item)
+                    }
                 }
+            } catch {
+                AppDatabase.report(error)
             }
         }
     }
@@ -629,23 +685,35 @@ final class ContainerStore {
         let root = rootURL(for: container.id, platform: container.metadata.platform)
         switch container.metadata.platform {
         case .linux:
-            let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.totalFileAllocatedSizeKey])!
+            var failure: (any Error)?
+            guard let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.totalFileAllocatedSizeKey], errorHandler: { _, error in
+                failure = error
+                return false
+            }) else {
+                throw CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: root.path])
+            }
             var size: Int64 = 0
             for case let url as URL in enumerator {
-                size += Int64((try? url.resourceValues(forKeys: [.totalFileAllocatedSizeKey]).totalFileAllocatedSize) ?? 0)
+                try size += Int64(url.resourceValues(forKeys: [.totalFileAllocatedSizeKey]).totalFileAllocatedSize ?? 0)
             }
+            if let failure { throw failure }
             return size
         case .macOS:
             return try ContainerPlatform.requireMacOS().volumeSize(at: root)
         }
     }
 
-    nonisolated static func moveToTrash(_ url: URL) {
+    @discardableResult
+    nonisolated static func moveToTrash(_ url: URL) throws -> URL? {
         let fm = FileManager.default
-        guard fm.fileExists(atPath: url.path) else { return }
         let trashURL = url.deletingLastPathComponent()
             .appendingPathComponent(trashPrefix + UUID().uuidString, isDirectory: true)
-        try! fm.moveItem(at: url, to: trashURL)
+        do {
+            try fm.moveItem(at: url, to: trashURL)
+            return trashURL
+        } catch CocoaError.fileNoSuchFile {
+            return nil
+        }
     }
 
     nonisolated static func osRelease(read: (String) throws -> Data?) throws -> OSRelease? {
@@ -667,38 +735,62 @@ final class ContainerStore {
         return true
     }
 
-    private nonisolated static func migrateLegacyRoot() {
+    private nonisolated static func migrateLegacyRoot() throws {
         let fm = FileManager.default
-        for item in items(in: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0], withPrefix: ".Root.") {
-            try! fm.removeItem(at: item)
+        for item in try items(in: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0], withPrefix: ".Root.") {
+            try fm.removeItem(at: item)
         }
         let legacyRootURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Root", isDirectory: true)
-        guard fm.fileExists(atPath: legacyRootURL.path) else { return }
-        try! fm.moveItem(at: legacyRootURL, to: rootURL(for: UUID().uuidString, platform: .linux))
+        do {
+            try fm.moveItem(at: legacyRootURL, to: rootURL(for: UUID().uuidString, platform: .linux))
+        } catch CocoaError.fileNoSuchFile {}
     }
 
-    private nonisolated static func legacyRecords() -> (containers: [Container], jobs: [ContainerCreation.Job], files: [URL]) {
+    private nonisolated static func legacyRecords() throws -> (containers: [Container], jobs: [ContainerCreation.Job], files: [URL]) {
+        func read<Value>(_ url: URL, decode: (Data) throws -> Value) throws -> Value? {
+            let data: Data
+            do {
+                data = try Data(contentsOf: url)
+            } catch CocoaError.fileReadNoSuchFile {
+                return nil
+            }
+            do {
+                return try decode(data)
+            } catch {
+                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: url.path, NSUnderlyingErrorKey: error])
+            }
+        }
+
+        func readJob(_ data: Data) throws -> ContainerCreation.Job {
+            guard var object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw CocoaError(.coderReadCorrupt, userInfo: [NSDebugDescriptionErrorKey: "Expected a JSON object"])
+            }
+            if let source = object["source"].flatMap(AppDatabase.legacyCatalogSource) {
+                object["source"] = source
+            }
+            return try JSONDecoder().decode(ContainerCreation.Job.self, from: JSONSerialization.data(withJSONObject: object))
+        }
+
+        func readMetadata(_ data: Data) throws -> ContainerMetadata {
+            try JSONDecoder().decode(ContainerMetadata.self, from: data)
+        }
+
         var containers: [Container] = []
         var jobs: [ContainerCreation.Job] = []
         var files: [URL] = []
-        for url in items(in: containersDirectoryURL, withPrefix: "") where !url.lastPathComponent.hasPrefix(trashPrefix) {
+        for url in try items(in: containersDirectoryURL, withPrefix: "") where !url.lastPathComponent.hasPrefix(trashPrefix) {
+            guard try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else { continue }
             if url.lastPathComponent.hasPrefix(installPrefix) {
                 let jobURL = url.appendingPathComponent("job.json")
                 let metadataURL = url.appendingPathComponent("metadata.json")
-                guard FileManager.default.fileExists(atPath: jobURL.path) else { continue }
-                var object = try! JSONSerialization.jsonObject(with: Data(contentsOf: jobURL)) as! [String: Any]
-                if let source = object["source"].flatMap(AppDatabase.legacyCatalogSource) {
-                    object["source"] = source
-                }
-                let job = try! JSONDecoder().decode(ContainerCreation.Job.self, from: JSONSerialization.data(withJSONObject: object))
-                let metadata = (try? Data(contentsOf: metadataURL)).flatMap { try? JSONDecoder().decode(ContainerMetadata.self, from: $0) }
+                guard let job = try read(jobURL, decode: readJob) else { continue }
+                let metadata = try read(metadataURL, decode: readMetadata)
                 jobs.append(ContainerCreation.Job(id: job.id, source: job.source, metadata: metadata ?? job.metadata))
-                files += [jobURL, metadataURL].filter { FileManager.default.fileExists(atPath: $0.path) }
+                files.append(jobURL)
+                if metadata != nil { files.append(metadataURL) }
             } else {
                 let metadataURL = url.appendingPathComponent("swipterm-machine.json")
-                guard let data = try? Data(contentsOf: metadataURL),
-                      let metadata = try? JSONDecoder().decode(ContainerMetadata.self, from: data)
-                else { continue }
+                guard let metadata = try read(metadataURL, decode: readMetadata) else { continue }
                 containers.append(Container(id: url.lastPathComponent, metadata: metadata))
                 files.append(metadataURL)
             }
@@ -706,27 +798,21 @@ final class ContainerStore {
         return (containers, jobs, files)
     }
 
-    private nonisolated static func reconcile(containers: [Container], jobs: [String]) -> [String] {
-        let ids = containers.map(\.id)
-        for url in containersDirectoryURLs.flatMap({ items(in: $0, withPrefix: "") }) where !url.lastPathComponent.hasPrefix(trashPrefix) {
+    private nonisolated static func reconcile(containers: [Container], jobs: [String]) throws {
+        let ids = Set(containers.map(\.id) + jobs)
+        for url in try containersDirectoryURLs.flatMap({ try items(in: $0, withPrefix: "") }) where !url.lastPathComponent.hasPrefix(trashPrefix) {
             let name = url.lastPathComponent
-            let id = name.hasPrefix(installPrefix) ? String(name.dropFirst(installPrefix.count)) : name
-            if !jobs.contains(id), name.hasPrefix(installPrefix) || !ids.contains(id) {
-                moveToTrash(url)
+            if name.hasPrefix(installPrefix) {
+                if !jobs.contains(String(name.dropFirst(installPrefix.count))) {
+                    try moveToTrash(url)
+                }
+            } else if !ids.contains(name), UUID(uuidString: name) != nil {
+                AppDatabase.report(CocoaError(.coderValueNotFound, userInfo: [
+                    NSFilePathErrorKey: url.path,
+                    NSDebugDescriptionErrorKey: "Missing container record for \(name)",
+                ]))
             }
         }
-        let missing = containers.filter { container in
-            let platform = container.metadata.platform
-            // An installation signed differently may not have access to them.
-            if platform == .macOS, macOSContainersDirectoryURL == nil {
-                return false
-            }
-            return !isInstalled(at: rootURL(for: container.id, platform: platform), platform: platform)
-        }
-        for container in missing {
-            moveToTrash(rootURL(for: container.id, platform: container.metadata.platform))
-        }
-        return missing.map(\.id)
     }
 
     nonisolated static func isInstalled(at root: URL, platform: ContainerPlatform) -> Bool {
@@ -738,8 +824,8 @@ final class ContainerStore {
         }
     }
 
-    private nonisolated static func items(in directory: URL, withPrefix prefix: String) -> [URL] {
-        try! FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+    private nonisolated static func items(in directory: URL, withPrefix prefix: String) throws -> [URL] {
+        try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
             .filter { $0.lastPathComponent.hasPrefix(prefix) }
     }
 }

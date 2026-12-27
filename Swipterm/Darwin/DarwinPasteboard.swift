@@ -73,9 +73,9 @@
             case "write":
                 let value = try await PropertyListSerialization.propertyList(from: Self.input(of: invocation), format: nil)
                 guard let items = value as? [[String: Any]],
-                      items.allSatisfy({ !$0.isEmpty && $0.values.allSatisfy { $0 is String || $0 is Data } }),
-                      let count = clipboard.replaceItems(items)
+                      items.allSatisfy({ !$0.isEmpty && $0.values.allSatisfy { $0 is String || $0 is Data } })
                 else { return 1 }
+                let count = try clipboard.replaceItems(items)
                 response = Data(String(count).utf8)
             default:
                 return 2
@@ -101,7 +101,8 @@
             }
             if board == "general" {
                 let value: Any = format == .text ? String(decoding: data, as: UTF8.self) : data
-                return clipboard.replaceItems(data.isEmpty ? [] : [[format.type: value]]) == nil ? 1 : 0
+                try clipboard.replaceItems(data.isEmpty ? [] : [[format.type: value]])
+                return 0
             }
             lock.withLock {
                 namedBoards[board] = data.isEmpty ? nil : [format.type: data]

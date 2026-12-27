@@ -7,7 +7,7 @@ nonisolated struct HTTPStatusError: LocalizedError {
     var errorDescription: String? {
         let status = "HTTP \(statusCode) \(HTTPURLResponse.localizedString(forStatusCode: statusCode))"
         guard let url else { return status }
-        return "\(url.absoluteString): \(status)"
+        return "\(url.diagnosticLocation): \(status)"
     }
 }
 

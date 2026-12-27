@@ -16,12 +16,16 @@
             if let root {
                 return root
             }
-            guard let archive = Bundle.main.url(forResource: "darwin-system", withExtension: "aar"),
-                  let versionFile = Bundle.main.url(forResource: "darwin-system", withExtension: "version")
-            else {
-                throw POSIXError(.ENOENT)
+            guard let archive = Bundle.main.url(forResource: "darwin-system", withExtension: "aar") else {
+                throw CocoaError(.fileReadNoSuchFile, userInfo: [NSFilePathErrorKey: "darwin-system.aar"])
+            }
+            guard let versionFile = Bundle.main.url(forResource: "darwin-system", withExtension: "version") else {
+                throw CocoaError(.fileReadNoSuchFile, userInfo: [NSFilePathErrorKey: "darwin-system.version"])
             }
             let version = try String(contentsOf: versionFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !version.isEmpty else {
+                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: versionFile.path])
+            }
             let fileManager = FileManager.default
             try fileManager.createDirectoryExcludedFromBackup(at: directory)
             for item in try fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) where item.lastPathComponent != version {
@@ -39,33 +43,18 @@
         }
 
         private static func extract(_ archive: URL, to directory: URL) throws {
-            guard let file = ArchiveByteStream.fileStream(
-                path: FilePath(archive.path),
-                mode: .readOnly,
-                options: [],
-                permissions: []
-            ) else {
-                throw POSIXError(.EIO)
+            let file = try FileHandle(forReadingFrom: archive)
+            let descriptor = FileDescriptor(rawValue: file.fileDescriptor)
+            try ArchiveByteStream.withFileStream(fd: descriptor, automaticClose: false) { input in
+                try ArchiveByteStream.withDecompressionStream(readingFrom: input) { decompression in
+                    try ArchiveStream.withDecodeStream(readingFrom: decompression) { decoder in
+                        try ArchiveStream.withExtractStream(extractingTo: FilePath(directory.path)) { extraction in
+                            _ = try ArchiveStream.process(readingFrom: decoder, writingTo: extraction)
+                        }
+                    }
+                }
             }
-            defer { try? file.close() }
-            guard let decompression = ArchiveByteStream.decompressionStream(readingFrom: file) else {
-                throw POSIXError(.EIO)
-            }
-            defer { try? decompression.close() }
-            guard let decoder = ArchiveStream.decodeStream(readingFrom: decompression) else {
-                throw POSIXError(.EIO)
-            }
-            defer { try? decoder.close() }
-            guard let extraction = ArchiveStream.extractStream(extractingTo: FilePath(directory.path)) else {
-                throw POSIXError(.EIO)
-            }
-            do {
-                _ = try ArchiveStream.process(readingFrom: decoder, writingTo: extraction)
-            } catch {
-                try? extraction.close()
-                throw error
-            }
-            try extraction.close()
+            try file.close()
         }
     }
 

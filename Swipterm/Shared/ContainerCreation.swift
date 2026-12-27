@@ -69,6 +69,7 @@ final class ContainerCreation: Identifiable {
     enum State: Equatable {
         case running
         case failed(String)
+        case canceled
         case finished(Container)
     }
 
@@ -158,9 +159,17 @@ final class ContainerCreation: Identifiable {
             metadata = nil
         }
         let job = Job(id: UUID().uuidString, source: source, metadata: metadata)
-        store.save(job)
-        if case let .create(creation) = request, case let .linux(linux) = creation.system, let ssh = linux.software.ssh {
-            system.portForwarding.setForwarding(true, for: ContainerPort(.tcp, UInt16(ssh.port)), in: job.id)
+        let ssh = metadata?.linux == nil ? nil : metadata?.setup?.software.ssh
+        if let ssh {
+            try system.portForwarding.setForwarding(true, for: ContainerPort(.tcp, UInt16(ssh.port)), in: job.id)
+        }
+        do {
+            try store.save(job)
+        } catch {
+            if ssh != nil {
+                system.portForwarding.removeAll(in: job.id)
+            }
+            throw error
         }
         self.init(job: job, name: name, store: store, system: system)
     }
@@ -180,31 +189,52 @@ final class ContainerCreation: Identifiable {
                 store.register(container)
                 store.remove(self)
                 if activatesWhenFinished {
-                    system.activate(container)
+                    do {
+                        try system.activate(container)
+                    } catch {
+                        AppDatabase.report(error)
+                    }
                 }
             } catch {
                 guard !Task.isCancelled else { return }
-                console.appendError(error.localizedDescription)
+                console.appendError(error)
                 console.close()
-                state = .failed(error.localizedDescription)
+                state = .failed(error.diagnosticMessage)
             }
             system.guestActivityDidChange()
         }
     }
 
     func cancel() {
+        switch state {
+        case .canceled, .finished:
+            return
+        case .running, .failed:
+            break
+        }
         let task = task
         task?.cancel()
         console.close()
+        state = .canceled
         store.remove(self)
-        store.discard(id)
-        system.portForwarding.removeAll(in: id)
         system.guestActivityDidChange()
+        do {
+            try store.discard(id)
+        } catch {
+            AppDatabase.report(error)
+            return
+        }
+        system.portForwarding.removeAll(in: id)
         let id = id
         store.emptyTrash(after: Task {
             await task?.value
-            ContainerStore.moveToTrash(ContainerStore.installDirectoryURL(for: id))
-            ContainerStore.moveToTrash(self.rootURL)
+            for url in [ContainerStore.installDirectoryURL(for: id), self.rootURL] {
+                do {
+                    try ContainerStore.moveToTrash(url)
+                } catch {
+                    AppDatabase.report(error)
+                }
+            }
         })
     }
 
@@ -227,14 +257,14 @@ final class ContainerCreation: Identifiable {
             }
             try Task.checkCancellation()
             metadata = metadata.completed
-            store.update(Container(id: id, metadata: metadata))
+            try store.update(Container(id: id, metadata: metadata))
         }
         return Container(id: id, metadata: metadata)
     }
 
     private func install(from source: Job.Source, console: ConsoleBuffer) async throws {
+        let directory = ContainerStore.installDirectoryURL(for: id)
         if !isInstalled(at: rootURL) {
-            let directory = ContainerStore.installDirectoryURL(for: id)
             let imageURL = directory.appendingPathComponent("root", isDirectory: true)
             if !isInstalled(at: imageURL) {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -251,11 +281,11 @@ final class ContainerCreation: Identifiable {
                 }
             }
             try FileManager.default.moveItem(at: imageURL, to: rootURL)
-            ContainerStore.moveToTrash(directory)
-            store.emptyTrash()
         }
+        try ContainerStore.moveToTrash(directory)
+        store.emptyTrash()
         try Task.checkCancellation()
-        store.install(job)
+        try store.install(job)
         job = Job(id: id, source: nil, metadata: job.metadata)
     }
 
@@ -279,13 +309,13 @@ final class ContainerCreation: Identifiable {
         let macOS = try ContainerPlatform.requireMacOS()
         console.appendStep(String(localized: "Extracting Archive"))
         let partial = imageURL.appendingPathExtension("partial")
-        ContainerStore.moveToTrash(partial)
+        try ContainerStore.moveToTrash(partial)
         try await unpack(nil, console: console) { progress in
             try await macOS.importVolume(from: archive, to: partial, progress: progress)
         }
         try FileManager.default.removeItem(at: partial.appendingPathComponent(ContainerStore.macOSArchiveMetadataPath))
         try Task.checkCancellation()
-        save(metadata)
+        try save(metadata)
         try FileManager.default.moveItem(at: partial, to: imageURL)
     }
 
@@ -296,10 +326,11 @@ final class ContainerCreation: Identifiable {
         return try JSONDecoder().decode(ContainerMetadata.self, from: reader.readToEnd())
     }
 
-    func save(_ metadata: ContainerMetadata) {
+    func save(_ metadata: ContainerMetadata) throws {
+        let updated = Job(id: id, source: job.source, metadata: metadata)
+        try store.save(updated)
         name = metadata.name
-        job = Job(id: id, source: job.source, metadata: metadata)
-        store.save(job)
+        job = updated
     }
 
     func fetchArchive(named name: String, into directory: URL, _ fetch: (URL) async throws -> Void) async throws -> URL {
@@ -317,7 +348,9 @@ final class ContainerCreation: Identifiable {
                 var isStale = false
                 let url = try URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &isStale)
                 let partial = destination.appendingPathExtension("partial")
-                try? FileManager.default.removeItem(at: partial)
+                do {
+                    try FileManager.default.removeItem(at: partial)
+                } catch CocoaError.fileNoSuchFile {}
                 try url.withSecurityScopedAccess {
                     try FileManager.default.copyItem(at: url, to: partial)
                 }
@@ -348,6 +381,7 @@ final class ContainerCreation: Identifiable {
     ) async throws -> Result {
         let epoch = console.progressEpoch
         let start = ProcessInfo.processInfo.systemUptime
+        defer { console.endProgress() }
         let result = try await body { fraction in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
@@ -356,7 +390,6 @@ final class ContainerCreation: Identifiable {
             }
         }
         console.updateProgress(.extraction(name: name, fraction: 1, elapsed: ProcessInfo.processInfo.systemUptime - start), epoch: epoch)
-        console.endProgress()
         return result
     }
 

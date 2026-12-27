@@ -3,6 +3,10 @@ import SwiptermKit
 import UIKit
 import UniformTypeIdentifiers
 
+private nonisolated struct ClipboardError: LocalizedError {
+    let errorDescription: String?
+}
+
 final nonisolated class HostClipboard: LinuxClipboard, @unchecked Sendable {
     private static let plainTextMIMEs = [
         "text/plain;charset=utf-8",
@@ -50,9 +54,9 @@ final nonisolated class HostClipboard: LinuxClipboard, @unchecked Sendable {
 
     func syncOffers(force: Bool) {
         let pasteboard = UIPasteboard.general
+        let changeCount = pasteboard.changeCount
         let target: LinuxRuntime? = lock.withLock {
             guard !isWritingFromGuest, let runtime else { return nil }
-            let changeCount = pasteboard.changeCount
             if !force, changeCount == lastObservedChangeCount {
                 return nil
             }
@@ -61,10 +65,32 @@ final nonisolated class HostClipboard: LinuxClipboard, @unchecked Sendable {
         }
         guard let target else { return }
         let mimes = Self.offeredMIMETypes(from: pasteboard)
-        try? target.setClipboardOffers(mimes)
+        do {
+            try target.setClipboardOffers(mimes)
+        } catch {
+            let isCurrent = lock.withLock {
+                guard runtime === target, lastObservedChangeCount == changeCount else { return false }
+                lastObservedChangeCount = -1
+                return true
+            }
+            if isCurrent {
+                AlertState.report(String(localized: "Couldn’t Sync Clipboard"), error: error)
+            }
+        }
     }
 
     func read(mime: String) throws -> Data? {
+        do {
+            return try Self.data(for: mime)
+        } catch {
+            if lock.withLock({ runtime != nil }) {
+                AlertState.report(String(localized: "Couldn’t Read Clipboard"), error: error)
+            }
+            throw error
+        }
+    }
+
+    private static func data(for mime: String) throws -> Data? {
         let pasteboard = UIPasteboard.general
         if Self.plainTextMIMEs.contains(mime) || mime.hasPrefix("text/plain") {
             if pasteboard.hasStrings, let string = pasteboard.string {
@@ -100,13 +126,15 @@ final nonisolated class HostClipboard: LinuxClipboard, @unchecked Sendable {
             if let png = pasteboard.data(forPasteboardType: UTType.png.identifier) {
                 return png
             }
-            if let rawImage = try Self.loadProviderData(from: providers, conformingTo: .image),
-               let image = UIImage(data: rawImage)
-            {
-                return HostPasteStaging.normalizedPNGData(for: image)
+            let rawImage = try Self.loadProviderData(from: providers, conformingTo: .image)
+            if let rawImage, let image = UIImage(data: rawImage) {
+                return try HostPasteStaging.normalizedPNGData(for: image)
             }
             if let image = pasteboard.image {
-                return HostPasteStaging.normalizedPNGData(for: image)
+                return try HostPasteStaging.normalizedPNGData(for: image)
+            }
+            if rawImage != nil {
+                throw CocoaError(.fileReadCorruptFile)
             }
             return nil
         }
@@ -154,10 +182,15 @@ final nonisolated class HostClipboard: LinuxClipboard, @unchecked Sendable {
         if representation.isEmpty, !items.isEmpty {
             return
         }
-        _ = replaceItems(representation.isEmpty ? [] : [representation])
+        do {
+            try replaceItems(representation.isEmpty ? [] : [representation])
+        } catch {
+            AlertState.report(String(localized: "Couldn’t Update Clipboard"), error: error)
+        }
     }
 
-    func replaceItems(_ items: [[String: Any]]) -> Int? {
+    @discardableResult
+    func replaceItems(_ items: [[String: Any]]) throws -> Int {
         let pasteboard = UIPasteboard.general
         let previousCount = pasteboard.changeCount
         lock.withLock {
@@ -165,18 +198,25 @@ final nonisolated class HostClipboard: LinuxClipboard, @unchecked Sendable {
         }
         pasteboard.items = items
         let updatedCount = pasteboard.changeCount
+        let actualCount = pasteboard.numberOfItems
+        let succeeded = actualCount == items.count && (items.isEmpty || updatedCount != previousCount)
         lock.withLock {
             isWritingFromGuest = false
-            lastObservedChangeCount = updatedCount
+            lastObservedChangeCount = succeeded ? updatedCount : -1
         }
-        guard updatedCount != previousCount, pasteboard.numberOfItems == items.count else { return nil }
+        guard succeeded else {
+            throw ClipboardError(errorDescription: "UIPasteboard.changeCount: \(previousCount) → \(updatedCount)\nUIPasteboard.numberOfItems: \(actualCount) (expected \(items.count))")
+        }
         return updatedCount
     }
 
     func writePlainTextFromDevice(_ text: String) {
-        write([LinuxClipboardItem(mime: "text/plain;charset=utf-8", data: Data(text.utf8))])
-        let target = lock.withLock { runtime }
-        try? target?.setClipboardOffers(Self.plainTextMIMEs)
+        do {
+            try replaceItems([[UTType.utf8PlainText.identifier: text]])
+            syncOffers(force: true)
+        } catch {
+            AlertState.report(String(localized: "Couldn’t Update Clipboard"), error: error)
+        }
     }
 
     static func offeredMIMETypes(from pasteboard: UIPasteboard) -> [String] {
@@ -234,7 +274,11 @@ final nonisolated class HostClipboard: LinuxClipboard, @unchecked Sendable {
         let box = Box()
         let semaphore = DispatchSemaphore(value: 0)
         _ = provider.loadDataRepresentation(forTypeIdentifier: typeIdentifier) { data, error in
-            box.result = data.map(Result.success) ?? .failure(error ?? CocoaError(.fileReadUnknown))
+            box.result = Result {
+                if let error { throw error }
+                guard let data else { throw CocoaError(.fileReadUnknown) }
+                return data
+            }
             semaphore.signal()
         }
         semaphore.wait()
@@ -284,6 +328,7 @@ final nonisolated class HostPasteStaging: @unchecked Sendable {
         lock.withLock {
             if self.runtime === runtime {
                 self.runtime = nil
+                usesVirtioFS = true
             }
         }
     }
@@ -297,7 +342,7 @@ final nonisolated class HostPasteStaging: @unchecked Sendable {
         )
         let cutoff = Date().addingTimeInterval(-staleFileAge)
         for url in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey]) {
-            if try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate! < cutoff {
+            if let date = try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, date < cutoff {
                 try FileManager.default.removeItem(at: url)
             }
         }
@@ -349,7 +394,7 @@ final nonisolated class HostPasteStaging: @unchecked Sendable {
         return string
     }
 
-    static func fileURLs(in pasteboard: UIPasteboard) -> [URL] {
+    static func fileURLs(in pasteboard: UIPasteboard) throws -> [URL] {
         var result: [URL] = []
         if pasteboard.hasURLs, let urls = pasteboard.urls {
             result.append(contentsOf: urls.filter(\.isFileURL))
@@ -363,13 +408,15 @@ final nonisolated class HostPasteStaging: @unchecked Sendable {
                     result.append(url)
                 } else if let str = raw as? String, let url = URL(string: str), url.isFileURL {
                     result.append(url)
+                } else {
+                    throw CocoaError(.fileReadCorruptFile, userInfo: [NSDebugDescriptionErrorKey: UTType.fileURL.identifier])
                 }
             }
         }
         return result
     }
 
-    static func normalizedPNGData(for image: UIImage) -> Data {
+    static func normalizedPNGData(for image: UIImage) throws -> Data {
         if image.imageOrientation == .up, let data = image.pngData() {
             return data
         }
@@ -379,96 +426,127 @@ final nonisolated class HostPasteStaging: @unchecked Sendable {
         let rendered = UIGraphicsImageRenderer(size: image.size, format: format).image { _ in
             image.draw(in: CGRect(origin: .zero, size: image.size))
         }
-        return rendered.pngData()!
+        guard let data = rendered.pngData() else {
+            throw ClipboardError(errorDescription: "UIImage.pngData() returned nil")
+        }
+        return data
     }
 
     @MainActor
-    func stage(_ sources: [Source], progress: Progress, completion: @escaping @MainActor (Result<String?, any Error>) -> Void) {
+    func stage(_ sources: [Source], progress: Progress, completion: @escaping @MainActor (Result<String, any Error>) -> Void) {
         do {
             try Self.prepareHostDirectory()
         } catch {
             completion(.failure(error))
             return
         }
-        final class OrderedPaths: @unchecked Sendable {
-            private let lock = NSLock()
-            private var values: [Result<String?, any Error>]
-            init(count: Int) {
-                values = Array(repeating: .success(nil), count: count)
+        let expectedRuntime = lock.withLock { runtime }
+        progress.totalUnitCount = Int64(sources.count)
+        var paths = [String?](repeating: nil, count: sources.count)
+        var errors: [any Error] = []
+        var pending = sources.count
+        let receive: @MainActor @Sendable (Int, Result<String, any Error>) -> Void = { [self] index, result in
+            switch result {
+            case let .success(path): paths[index] = path
+            case let .failure(error): errors.append(error)
             }
-
-            func set(_ value: Result<String?, any Error>, at index: Int) {
-                lock.withLock { values[index] = value }
-            }
-
-            func compacted() throws -> [String] {
-                try lock.withLock { try values.compactMap { try $0.get() } }
-            }
-
-            var stagedPaths: [String] {
-                lock.withLock {
-                    values.compactMap { try? $0.get() }
+            pending -= 1
+            guard pending == 0 else { return }
+            let staged = paths.compactMap(\.self)
+            let failures = errors
+            Task {
+                do {
+                    let text = try await publish(staged, errors: failures, expectedRuntime: expectedRuntime, progress: progress)
+                    completion(.success(text))
+                } catch {
+                    completion(.failure(error))
                 }
             }
         }
-        progress.totalUnitCount = Int64(sources.count)
-        let ordered = OrderedPaths(count: sources.count)
-        let group = DispatchGroup()
         for (index, source) in sources.enumerated() {
-            group.enter()
             let itemProgress = Progress(totalUnitCount: 100, parent: progress, pendingUnitCount: 1)
             switch source {
             case let .file(url):
                 DispatchQueue.global(qos: .userInitiated).async { [self] in
-                    defer { group.leave() }
-                    let copyProgress = Progress(totalUnitCount: 0, parent: itemProgress, pendingUnitCount: 100)
-                    ordered.set(Result {
+                    let result = Result {
                         try url.withSecurityScopedAccess {
-                            try stageSingleSourceFile(at: url, suggestedName: url.lastPathComponent, type: nil, progress: copyProgress)
+                            try stageSingleSourceFile(at: url, suggestedName: url.lastPathComponent, type: nil, progress: itemProgress)
                         }
-                    }, at: index)
+                    }
+                    Task { @MainActor in receive(index, result) }
                 }
             case let .provider(provider, type):
                 let suggestedName = provider.suggestedName
                 let loadProgress = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { [self] url, error in
-                    defer { group.leave() }
                     let copyProgress = Progress(totalUnitCount: 0, parent: itemProgress, pendingUnitCount: 10)
-                    ordered.set(Result {
-                        guard let url else {
-                            throw error ?? CocoaError(.fileReadUnknown)
-                        }
+                    let result = Result {
+                        if let error { throw error }
+                        guard let url else { throw CocoaError(.fileReadUnknown) }
                         return try stageSingleSourceFile(at: url, suggestedName: suggestedName, type: type, progress: copyProgress)
-                    }, at: index)
+                    }
+                    Task { @MainActor in receive(index, result) }
                 }
                 itemProgress.addChild(loadProgress, withPendingUnitCount: 90)
             }
         }
-        group.notify(queue: .global(qos: .userInitiated)) { @Sendable [self] in
-            if progress.isCancelled {
-                Self.removeStagedFiles(ordered.stagedPaths)
-                DispatchQueue.main.async { completion(.failure(CocoaError(.userCancelled))) }
-                return
+    }
+
+    @concurrent
+    private func publish(_ staged: [String], errors: [any Error], expectedRuntime: LinuxRuntime?, progress: Progress) async throws -> String {
+        let target = lock.withLock { usesVirtioFS ? nil : expectedRuntime }
+        var published: [String] = []
+        do {
+            guard !progress.isCancelled else { throw CocoaError(.userCancelled) }
+            if let first = errors.first {
+                if errors.count == 1 { throw first }
+                throw ClipboardError(errorDescription: errors.map(\.diagnosticMessage).joined(separator: "\n"))
             }
-            do {
-                try publishAndComplete(ordered.compacted(), completion: completion)
-            } catch {
-                Self.removeStagedFiles(ordered.stagedPaths)
-                DispatchQueue.main.async { completion(.failure(error)) }
+            guard lock.withLock({ runtime === expectedRuntime }) else { throw ContainerError.noMachine }
+            if let target {
+                for path in staged {
+                    guard !progress.isCancelled else { throw CocoaError(.userCancelled) }
+                    let file = Self.hostDirectory.appendingPathComponent((path as NSString).lastPathComponent)
+                    try await target.fileSystem.writeFile(path, contents: Data(contentsOf: file), permissions: 0o644)
+                    published.append(path)
+                }
             }
+            guard !progress.isCancelled else { throw CocoaError(.userCancelled) }
+            guard lock.withLock({ runtime === expectedRuntime }) else { throw ContainerError.noMachine }
+            return staged.joined(separator: " ")
+        } catch {
+            if let target {
+                for path in published {
+                    do {
+                        try await target.fileSystem.removeFile(path)
+                    } catch let error as LinuxError where error == .ENOENT {
+                    } catch {
+                        AlertState.report(String(localized: "Couldn’t Delete File"), error: error)
+                    }
+                }
+            }
+            for path in staged {
+                Self.removeStagedFile(at: Self.hostDirectory.appendingPathComponent((path as NSString).lastPathComponent))
+            }
+            throw error
         }
     }
 
-    private static func removeStagedFiles(_ guestPaths: [String]) {
-        let hostDir = hostDirectory
-        for guestPath in guestPaths {
-            try? FileManager.default.removeItem(at: hostDir.appendingPathComponent((guestPath as NSString).lastPathComponent))
+    private static func removeStagedFile(at url: URL) {
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch CocoaError.fileNoSuchFile {
+        } catch {
+            AlertState.report(String(localized: "Couldn’t Delete File"), error: error)
         }
     }
 
-    private func stageSingleSourceFile(at sourceURL: URL, suggestedName: String?, type: UTType?, progress: Progress) throws -> String? {
+    private func stageSingleSourceFile(at sourceURL: URL, suggestedName: String?, type: UTType?, progress: Progress) throws -> String {
         let resourceValues = try sourceURL.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
-        if resourceValues.isDirectory! {
-            return nil
+        if resourceValues.isDirectory == true {
+            throw POSIXError(.EISDIR, userInfo: [NSFilePathErrorKey: sourceURL.path])
+        }
+        guard let size = resourceValues.fileSize else {
+            throw CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: sourceURL.path])
         }
         var resolvedType = type
         if resolvedType == nil, !sourceURL.pathExtension.isEmpty {
@@ -478,12 +556,12 @@ final nonisolated class HostPasteStaging: @unchecked Sendable {
         let lowerExt = rawExtension.lowercased()
         let isImage = (resolvedType?.conforms(to: .image) ?? false)
             || UTType(filenameExtension: lowerExt)?.conforms(to: .image) == true
-        progress.totalUnitCount = Int64(resourceValues.fileSize!)
+        progress.totalUnitCount = Int64(size)
         if isImage, !Self.linuxNativeImageExtensions.contains(lowerExt) {
             guard let image = try UIImage(data: Data(contentsOf: sourceURL)) else {
-                throw CocoaError(.fileReadCorruptFile, userInfo: [NSURLErrorKey: sourceURL])
+                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: sourceURL.path])
             }
-            let png = Self.normalizedPNGData(for: image)
+            let png = try Self.normalizedPNGData(for: image)
             return try storeFile(name: baseName, extension: "png") { destination in
                 try png.write(to: destination, options: .atomic)
                 progress.completedUnitCount = progress.totalUnitCount
@@ -503,13 +581,10 @@ final nonisolated class HostPasteStaging: @unchecked Sendable {
             return
         }
         let input = try FileHandle(forReadingFrom: source)
-        FileManager.default.createFile(atPath: destination.path, contents: nil)
+        try Data().write(to: destination, options: .withoutOverwriting)
         let output = try FileHandle(forWritingTo: destination)
         while let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty {
             if progress.isCancelled {
-                try? output.close()
-                try? input.close()
-                try FileManager.default.removeItem(at: destination)
                 throw CocoaError(.userCancelled)
             }
             try output.write(contentsOf: chunk)
@@ -540,42 +615,16 @@ final nonisolated class HostPasteStaging: @unchecked Sendable {
             lock.withLock { _ = reservedNames.remove(fileName) }
         }
         let destination = directory.appendingPathComponent(fileName)
-        try write(destination)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: 0o644, .modificationDate: Date()],
-            ofItemAtPath: destination.path
-        )
-        return Self.guestDirectory + "/" + fileName
-    }
-
-    private func publishAndComplete(_ guestPaths: [String], completion: @escaping @MainActor (Result<String?, any Error>) -> Void) {
-        guard !guestPaths.isEmpty else {
-            DispatchQueue.main.async { completion(.success(nil)) }
-            return
-        }
-        let (targetRuntime, virtioFS) = lock.withLock { (runtime, usesVirtioFS) }
-        let joined = guestPaths.joined(separator: " ")
-        if !virtioFS, let targetRuntime {
-            let hostDir = Self.hostDirectory
-            Task.detached(priority: .userInitiated) {
-                let result: Result<String?, any Error>
-                do {
-                    for guestPath in guestPaths {
-                        let hostFile = hostDir.appendingPathComponent((guestPath as NSString).lastPathComponent)
-                        try await targetRuntime.fileSystem.writeFile(guestPath, contents: Data(contentsOf: hostFile), permissions: 0o644)
-                    }
-                    result = .success(joined)
-                } catch {
-                    result = .failure(error)
-                }
-                await MainActor.run {
-                    completion(result)
-                }
-            }
-            return
-        }
-        DispatchQueue.main.async {
-            completion(.success(joined))
+        do {
+            try write(destination)
+            try FileManager.default.setAttributes(
+                [.posixPermissions: 0o644, .modificationDate: Date()],
+                ofItemAtPath: destination.path
+            )
+            return Self.guestDirectory + "/" + fileName
+        } catch {
+            Self.removeStagedFile(at: destination)
+            throw error
         }
     }
 

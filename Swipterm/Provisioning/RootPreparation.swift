@@ -61,10 +61,11 @@ nonisolated extension LinuxDistribution {
         START=09
 
         start() {
-        \thostname=$(cat /etc/hostname 2>/dev/null)
+        \t[ -f /etc/hostname ] || return 0
+        \thostname=$(cat /etc/hostname) || return $?
         \t[ -n "$hostname" ] || return 0
         \t[ "$(uci -q get system.@system[0].hostname)" != "$hostname" ] || return 0
-        \tuci set system.@system[0].hostname="$hostname"
+        \tuci set system.@system[0].hostname="$hostname" || return $?
         \tuci commit system
         }
 

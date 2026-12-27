@@ -27,7 +27,7 @@ nonisolated enum HostFetchCommand {
     private static let chunkSize = 1 << 20
 
     static func register(on runtime: any HostCommandRegistry, store: ContainerStore) async throws {
-        try await runtime.registerCommand(named: name) { invocation in
+        try await runtime.registerHostCommand(named: name) { invocation in
             try await run(invocation, store: store)
         }
     }
@@ -72,38 +72,35 @@ nonisolated enum HostFetchCommand {
         } else {
             nil
         }
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer {
-            try? FileManager.default.removeItem(at: directory)
-        }
-        let file = directory.appendingPathComponent("download")
-        let name = url.lastPathComponent.isEmpty ? url.host! : url.lastPathComponent
-        try await withProgress(on: console) { start, epoch in
-            try await HTTPClient.download(for: URLRequest(url: url), to: file, digest: options.digest) { bytesWritten, totalBytes in
-                guard let console else { return }
-                DispatchQueue.main.async {
-                    MainActor.assumeIsolated {
-                        console.updateDownload(bytesWritten: bytesWritten, totalBytes: totalBytes, name: name, start: start, epoch: epoch)
+        try await HostCommands.withStagingDirectory(prefix: "SwiptermFetch") { directory in
+            let file = directory.appendingPathComponent("download")
+            let name = url.lastPathComponent.isEmpty ? url.host! : url.lastPathComponent
+            try await withProgress(on: console) { start, epoch in
+                try await HTTPClient.download(for: URLRequest(url: url), to: file, digest: options.digest) { bytesWritten, totalBytes in
+                    guard let console else { return }
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated {
+                            console.updateDownload(bytesWritten: bytesWritten, totalBytes: totalBytes, name: name, start: start, epoch: epoch)
+                        }
                     }
-                }
-            }.requireSuccess()
-        }
-
-        if options.decompresses {
-            let reader = try LinuxArchiveReader(decompressing: file)
-            while true {
-                let chunk = try reader.read(upToCount: chunkSize)
-                if chunk.isEmpty {
-                    break
-                }
-                try await invocation.standardOutput.write(chunk)
+                }.requireSuccess()
             }
-        } else {
-            let handle = try FileHandle(forReadingFrom: file)
-            defer { try? handle.close() }
-            while let chunk = try handle.read(upToCount: chunkSize), !chunk.isEmpty {
-                try await invocation.standardOutput.write(chunk)
+
+            if options.decompresses {
+                let reader = try LinuxArchiveReader(decompressing: file)
+                while true {
+                    let chunk = try reader.read(upToCount: chunkSize)
+                    if chunk.isEmpty {
+                        break
+                    }
+                    try await invocation.standardOutput.write(chunk)
+                }
+            } else {
+                let handle = try FileHandle(forReadingFrom: file)
+                while let chunk = try handle.read(upToCount: chunkSize), !chunk.isEmpty {
+                    try await invocation.standardOutput.write(chunk)
+                }
+                try handle.close()
             }
         }
         return 0

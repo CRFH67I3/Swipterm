@@ -21,69 +21,116 @@ final class AppSettings {
         static let shortcuts = "shortcuts"
     }
 
+    private var storedLightTheme: String
+    private var storedDarkTheme: String
+    private var storedLightConfig: String
+    private var storedDarkConfig: String
+    private var storedFontFamily: String
+    private var storedFontSize: Double
+
     var lightTheme: String {
-        didSet { saveTerminalAppearance(lightTheme, for: Key.lightTheme) }
+        get { storedLightTheme }
+        set { save { try saveTerminalAppearance(newValue, for: Key.lightTheme, at: \.storedLightTheme) } }
     }
 
     var darkTheme: String {
-        didSet { saveTerminalAppearance(darkTheme, for: Key.darkTheme) }
+        get { storedDarkTheme }
+        set { save { try saveTerminalAppearance(newValue, for: Key.darkTheme, at: \.storedDarkTheme) } }
     }
 
     var lightConfig: String {
-        didSet { saveTerminalAppearance(lightConfig, for: Key.lightConfig) }
+        get { storedLightConfig }
+        set { save { try saveTerminalAppearance(newValue, for: Key.lightConfig, at: \.storedLightConfig) } }
     }
 
     var darkConfig: String {
-        didSet { saveTerminalAppearance(darkConfig, for: Key.darkConfig) }
+        get { storedDarkConfig }
+        set { save { try saveTerminalAppearance(newValue, for: Key.darkConfig, at: \.storedDarkConfig) } }
     }
 
     var fontFamily: String {
-        didSet { saveTerminalAppearance(fontFamily, for: Key.fontFamily) }
+        get { storedFontFamily }
+        set { save { try setFontFamily(newValue) } }
     }
 
     var fontSize: Double {
-        didSet { saveTerminalAppearance(fontSize, for: Key.fontSize) }
+        get { storedFontSize }
+        set { save { try setFontSize(newValue) } }
+    }
+
+    func setFontFamily(_ family: String) throws {
+        try saveTerminalAppearance(family, for: Key.fontFamily, at: \.storedFontFamily)
+    }
+
+    func setFontSize(_ size: Double) throws {
+        try saveTerminalAppearance(size, for: Key.fontSize, at: \.storedFontSize)
     }
 
     #if DEBUG || SIDELOAD
         let isCaffeinateEnabled = true
     #else
-        var isCaffeinateEnabled: Bool {
-            didSet { store.set(!isCaffeinateEnabled, for: Key.caffeinateDisabled) }
+        private(set) var isCaffeinateEnabled: Bool
+
+        func setCaffeinateEnabled(_ enabled: Bool) throws {
+            try store.update(!enabled, for: Key.caffeinateDisabled)
+            isCaffeinateEnabled = enabled
         }
     #endif
 
+    private var storedShortcuts: [TerminalShortcut]
+
     var shortcuts: [TerminalShortcut] {
-        didSet { store.set(shortcuts, for: Key.shortcuts) }
+        get { storedShortcuts }
+        set {
+            save {
+                try store.update(newValue, for: Key.shortcuts)
+                storedShortcuts = newValue
+            }
+        }
     }
 
     private let store: PreferenceStore
 
     init(store: PreferenceStore) {
         self.store = store
-        lightTheme = Self.storedTheme(in: store, for: Key.lightTheme) ?? Self.defaultLightTheme
-        darkTheme = Self.storedTheme(in: store, for: Key.darkTheme) ?? Self.defaultDarkTheme
-        lightConfig = store.value(String.self, for: Key.lightConfig) ?? ""
-        darkConfig = store.value(String.self, for: Key.darkConfig) ?? ""
-        fontFamily = store.value(String.self, for: Key.fontFamily) ?? ""
-        fontSize = store.value(Double.self, for: Key.fontSize) ?? 10
+        storedLightTheme = Self.storedTheme(in: store, for: Key.lightTheme) ?? Self.defaultLightTheme
+        storedDarkTheme = Self.storedTheme(in: store, for: Key.darkTheme) ?? Self.defaultDarkTheme
+        storedLightConfig = store.value(String.self, for: Key.lightConfig) ?? ""
+        storedDarkConfig = store.value(String.self, for: Key.darkConfig) ?? ""
+        storedFontFamily = store.value(String.self, for: Key.fontFamily) ?? ""
+        let size = store.value(Double.self, for: Key.fontSize) ?? 10
+        if (8 ... 32).contains(size) {
+            storedFontSize = size
+        } else {
+            AppDatabase.report(CocoaError(.coderReadCorrupt, userInfo: [NSDebugDescriptionErrorKey: "fontSize: \(size) outside 8...32"]))
+            storedFontSize = 10
+        }
         #if !DEBUG && !SIDELOAD
             isCaffeinateEnabled = !(store.value(Bool.self, for: Key.caffeinateDisabled) ?? false)
         #endif
-        shortcuts = store.value([TerminalShortcut].self, for: Key.shortcuts) ?? []
+        storedShortcuts = store.value([TerminalShortcut].self, for: Key.shortcuts) ?? []
     }
 
     private static func storedTheme(in store: PreferenceStore, for name: String) -> String? {
         guard let theme = store.value(String.self, for: name) else { return nil }
         guard theme.isEmpty || GhosttyThemeCatalog.theme(named: theme) != nil else {
-            store.remove(name)
+            AppDatabase.report(CocoaError(.coderReadCorrupt, userInfo: [NSDebugDescriptionErrorKey: "\(name): unknown theme \(theme)"]))
             return nil
         }
         return theme
     }
 
-    private func saveTerminalAppearance(_ value: some Encodable, for name: String) {
-        store.set(value, for: name)
+    private func save(_ operation: () throws -> Void) {
+        do {
+            try operation()
+        } catch {
+            AppDatabase.report(error)
+        }
+    }
+
+    private func saveTerminalAppearance<Value: Encodable>(_ value: Value, for name: String, at keyPath: ReferenceWritableKeyPath<AppSettings, Value>) throws {
+        try store.update(value, for: name)
+        self[keyPath: keyPath] = value
         NotificationCenter.default.post(name: Self.terminalAppearanceDidChange, object: self)
     }
 }

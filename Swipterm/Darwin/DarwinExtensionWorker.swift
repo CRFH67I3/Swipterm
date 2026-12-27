@@ -1,6 +1,5 @@
 #if DEBUG || SIDELOAD
     import Foundation
-    import os
     import SwiptermDarwin
     import XPC
 
@@ -50,8 +49,6 @@
             extensionClass != nil && dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_objc_map_images") != nil
         }
 
-        private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Swipterm", category: "darwin-extension")
-
         private let identifier: String
 
         init?() {
@@ -72,7 +69,7 @@
                 service.run(message: message)
             } ended: { error in
                 if let error {
-                    Self.logger.error("Couldn’t start an extension: \(error, privacy: .public)")
+                    AlertState.report("DarwinWorker", error: error)
                 }
                 ended()
             }
@@ -90,7 +87,8 @@
             for try await groups in replies {
                 return groups
             }
-            throw DarwinExtensionError.stopped
+            try Task.checkCancellation()
+            throw DarwinExtensionError.missingAppGroupsReply
         }
     }
 
@@ -272,8 +270,11 @@
                 defer { self.started = nil }
                 return (self.started, self.connection)
             }
-            if let connection {
-                started?(connection.remoteObjectProxy as! any DarwinWorkerService)
+            if let started, let connection {
+                let proxy = connection.remoteObjectProxyWithErrorHandler { [weak self] error in
+                    self?.end(error)
+                }
+                started(proxy as! any DarwinWorkerService)
             }
         }
 

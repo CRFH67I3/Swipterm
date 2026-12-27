@@ -270,26 +270,13 @@ final class LinuxDistributionCatalogStore {
         loadStates[distribution.catalogSource] ?? .loading
     }
 
-    func loadIfNeeded(for distribution: LinuxDistribution? = nil) async {
-        let sources = distribution.map { [$0.catalogSource] } ?? LinuxDistributionCatalogSource.allCases
-        let pending = sources.compactMap { source -> Task<Void, Never>? in
-            switch loadStates[source] {
-            case nil, .failed: load(source)
-            case .loading: tasks[source]!
-            case .loaded: nil
-            }
-        }
-        for task in pending {
+    func loadIfNeeded(for distribution: LinuxDistribution) async {
+        let source = distribution.catalogSource
+        if let task = tasks[source] {
             await task.value
+            return
         }
-    }
-
-    func retry(_ distribution: LinuxDistribution) {
-        load(distribution.catalogSource)
-    }
-
-    @discardableResult
-    private func load(_ source: LinuxDistributionCatalogSource) -> Task<Void, Never> {
+        guard loadStates[source] != .loaded else { return }
         loadStates[source] = .loading
         let task = Task {
             do {
@@ -299,12 +286,12 @@ final class LinuxDistributionCatalogStore {
                 }
                 loadStates[source] = .loaded
             } catch {
-                loadStates[source] = .failed(error.localizedDescription)
+                loadStates[source] = .failed(error.diagnosticMessage)
             }
             tasks[source] = nil
         }
         tasks[source] = task
-        return task
+        await task.value
     }
 }
 
@@ -388,16 +375,40 @@ private nonisolated enum LinuxDistributionCatalogClient {
         }
     }
 
-    private static func fetch(_ path: String, from server: URL) async throws -> Data {
-        let (data, response) = try await HTTPClient.data(from: server.appendingPathComponent(path, isDirectory: false))
-        try response.requireSuccess()
-        return data
+    private struct Document {
+        let url: URL
+        let statusCode: Int
+        let data: Data
+
+        var text: String { String(decoding: data, as: UTF8.self) }
+
+        func invalid(_ detail: String, underlyingError: (any Error)? = nil) -> URLError {
+            var info: [String: Any] = [
+                NSURLErrorFailingURLErrorKey: url,
+                NSDebugDescriptionErrorKey: "HTTP \(statusCode): \(detail)",
+            ]
+            info[NSUnderlyingErrorKey] = underlyingError
+            return URLError(.cannotParseResponse, userInfo: info)
+        }
+    }
+
+    private static func fetch(_ path: String, from server: URL) async throws -> Document {
+        let url = server.appendingPathComponent(path, isDirectory: false)
+        do {
+            let (data, response) = try await HTTPClient.data(from: url)
+            try response.requireSuccess()
+            return Document(url: response.url ?? url, statusCode: response.statusCode, data: data)
+        } catch let error as URLError where error.failingURL == nil {
+            var info = (error as NSError).userInfo
+            info[NSURLErrorFailingURLErrorKey] = url
+            throw URLError(error.code, userInfo: info)
+        }
     }
 
     private static func fetchLXCIndex() async throws -> [LinuxReleaseImage] {
-        let index = try await String(decoding: fetch("meta/1.0/index-system", from: simplestreamsServerURL), as: UTF8.self)
+        let index = try await fetch("meta/1.0/index-system", from: simplestreamsServerURL)
         var latestByID: [String: LinuxReleaseImage] = [:]
-        for line in index.split(whereSeparator: \.isNewline) {
+        for line in index.text.split(whereSeparator: \.isNewline) {
             let fields = line.split(separator: ";", omittingEmptySubsequences: false)
             guard fields.count >= 6, fields[2] == "arm64" else {
                 continue
@@ -434,20 +445,26 @@ private nonisolated enum LinuxDistributionCatalogClient {
             )
         }
         if latestByID.isEmpty {
-            throw URLError(.cannotParseResponse)
+            throw index.invalid("No supported arm64 images in the system index")
         }
         return Array(latestByID.values)
     }
 
     private static func fetchAOSC() async throws -> [LinuxReleaseImage] {
-        let recipe = try await JSONDecoder().decode(AOSCRecipe.self, from: fetch("manifest/recipe.json", from: LinuxDistribution.aosc.imageServerURL))
+        let manifest = try await fetch("manifest/recipe.json", from: LinuxDistribution.aosc.imageServerURL)
+        let recipe: AOSCRecipe
+        do {
+            recipe = try JSONDecoder().decode(AOSCRecipe.self, from: manifest.data)
+        } catch {
+            throw manifest.invalid("Invalid AOSC recipe", underlyingError: error)
+        }
         guard let tarball = recipe.variants
             .first(where: { $0.name == "container-name" && !$0.retro })?
             .tarballs
             .filter({ $0.arch == "arm64" })
             .max(by: { $0.date < $1.date })
         else {
-            throw URLError(.cannotParseResponse)
+            throw manifest.invalid("No arm64 container tarball in the AOSC recipe")
         }
         return [LinuxReleaseImage(
             id: "aosc:container:arm64",
@@ -463,11 +480,12 @@ private nonisolated enum LinuxDistributionCatalogClient {
     }
 
     private static func fetchArtix() async throws -> [LinuxReleaseImage] {
-        let checksums = try await String(decoding: fetch("images/sha256sums", from: LinuxDistribution.artix.imageServerURL), as: UTF8.self)
+        let checksums = try await fetch("images/sha256sums", from: LinuxDistribution.artix.imageServerURL)
+        let files = checksumFiles(in: checksums.text)
         var images: [LinuxReleaseImage] = []
         for (rank, (variant, title)) in [("s6", "s6"), ("dinit", "dinit"), ("openrc", "OpenRC"), ("runit", "runit")].enumerated() {
             let prefix = "armtix-\(variant)-"
-            for file in checksumFiles(in: checksums) where file.hasPrefix(prefix) && file.hasSuffix(".tar.xz") {
+            for file in files where file.hasPrefix(prefix) && file.hasSuffix(".tar.xz") {
                 images.append(LinuxReleaseImage(
                     id: "artix:\(variant):arm64",
                     distribution: .artix,
@@ -481,17 +499,17 @@ private nonisolated enum LinuxDistributionCatalogClient {
             }
         }
         if images.isEmpty {
-            throw URLError(.cannotParseResponse)
+            throw checksums.invalid("No supported armtix images in the checksum list")
         }
         return images
     }
 
     private static func fetchChimera() async throws -> [LinuxReleaseImage] {
-        let checksums = try await String(decoding: fetch("live/latest/sha256sums.txt", from: LinuxDistribution.chimera.imageServerURL), as: UTF8.self)
+        let checksums = try await fetch("live/latest/sha256sums.txt", from: LinuxDistribution.chimera.imageServerURL)
         let prefix = "chimera-linux-aarch64-ROOTFS-"
         let suffix = "-full.tar.gz"
-        guard let file = checksumFiles(in: checksums).first(where: { $0.hasPrefix(prefix) && $0.hasSuffix(suffix) }) else {
-            throw URLError(.cannotParseResponse)
+        guard let file = checksumFiles(in: checksums.text).first(where: { $0.hasPrefix(prefix) && $0.hasSuffix(suffix) }) else {
+            throw checksums.invalid("No \(prefix)*\(suffix) in the checksum list")
         }
         let serial = String(file.dropFirst(prefix.count).dropLast(suffix.count))
         return [LinuxReleaseImage(
@@ -513,24 +531,30 @@ private nonisolated enum LinuxDistributionCatalogClient {
         let latest = date.month! >= 12 ? (year, 11) : date.month! >= 6 ? (year, 5) : (year - 1, 11)
         let previous = latest.1 == 11 ? (latest.0, 5) : (latest.0 - 1, 11)
         let releases = ["unstable"] + [latest, previous].map { String(format: "%02d.%02d", $0, $1) }
-        let builds = try await withThrowingTaskGroup(of: (String, Int)?.self) { group in
+        var builds: [String: Int] = [:]
+        var missing: [String: HTTPStatusError] = [:]
+        try await withThrowingTaskGroup(of: (String, Result<Int, HTTPStatusError>).self) { group in
             for release in releases {
                 group.addTask {
                     do {
-                        return try await (release, fetchNixOSBuild(jobset: release == "unstable" ? release : "release-\(release)"))
+                        let build = try await fetchNixOSBuild(jobset: release == "unstable" ? release : "release-\(release)")
+                        return (release, .success(build))
                     } catch let error as HTTPStatusError where error.statusCode == 404 {
-                        return nil
+                        return (release, .failure(error))
                     }
                 }
             }
-            return try await group.reduce(into: [String: Int]()) { builds, build in
-                if let build {
-                    builds[build.0] = build.1
+            for try await (release, result) in group {
+                switch result {
+                case let .success(build): builds[release] = build
+                case let .failure(error): missing[release] = error
                 }
             }
         }
-        guard let recommended = releases.dropFirst().first(where: { builds[$0] != nil }) else {
-            throw URLError(.cannotParseResponse)
+        let stable = releases.dropFirst()
+        let recommended = stable.first(where: { builds[$0] != nil })
+        if recommended == nil, let error = stable.compactMap({ missing[$0] }).first {
+            throw error
         }
         return releases.compactMap { release in
             builds[release].map { build in
@@ -551,21 +575,19 @@ private nonisolated enum LinuxDistributionCatalogClient {
     }
 
     private static func fetchNixOSBuild(jobset: String) async throws -> Int {
-        let job = LinuxDistribution.nixos.imageServerURL.appendingPathComponent("job/nixos/\(jobset)/nixos.containerTarball.aarch64-linux/latest")
-        let (_, response) = try await HTTPClient.data(from: job)
-        try response.requireSuccess()
-        guard let url = response.url, url.deletingLastPathComponent().lastPathComponent == "build", let build = Int(url.lastPathComponent) else {
-            throw URLError(.cannotParseResponse)
+        let job = try await fetch("job/nixos/\(jobset)/nixos.containerTarball.aarch64-linux/latest", from: LinuxDistribution.nixos.imageServerURL)
+        guard job.url.deletingLastPathComponent().lastPathComponent == "build", let build = Int(job.url.lastPathComponent) else {
+            throw job.invalid("Expected a Hydra build URL for \(jobset)")
         }
         return build
     }
 
     private static func fetchAmazon() async throws -> [LinuxReleaseImage] {
-        let checksums = try await String(decoding: fetch("latest/container-arm64/SHA256SUMS", from: LinuxDistribution.amazon.imageServerURL), as: UTF8.self)
+        let checksums = try await fetch("latest/container-arm64/SHA256SUMS", from: LinuxDistribution.amazon.imageServerURL)
         let prefix = "al2023-container-"
         let suffix = "-arm64.tar.xz"
-        guard let file = checksumFiles(in: checksums).first(where: { $0.hasPrefix(prefix) && $0.hasSuffix(suffix) }) else {
-            throw URLError(.cannotParseResponse)
+        guard let file = checksumFiles(in: checksums.text).first(where: { $0.hasPrefix(prefix) && $0.hasSuffix(suffix) }) else {
+            throw checksums.invalid("No \(prefix)*\(suffix) in the checksum list")
         }
         let version = String(file.dropFirst(prefix.count).dropLast(suffix.count))
         return [LinuxReleaseImage(
@@ -582,8 +604,8 @@ private nonisolated enum LinuxDistributionCatalogClient {
 
     private static func fetchMageia() async throws -> [LinuxReleaseImage] {
         let server = LinuxDistribution.mageia.imageServerURL
-        let library = try await String(decoding: fetch("docker-library/official-images/master/library/mageia", from: server), as: UTF8.self)
-        let stanzas = library.components(separatedBy: "\n\n").compactMap { stanza -> (tag: String, commit: String, directory: String)? in
+        let library = try await fetch("docker-library/official-images/master/library/mageia", from: server)
+        let stanzas = library.text.components(separatedBy: "\n\n").compactMap { stanza -> (tag: String, commit: String, directory: String)? in
             var fields: [String: String] = [:]
             for line in stanza.split(whereSeparator: \.isNewline) {
                 guard let colon = line.firstIndex(of: ":") else { continue }
@@ -613,7 +635,7 @@ private nonisolated enum LinuxDistributionCatalogClient {
             )
         }
         if images.isEmpty {
-            throw URLError(.cannotParseResponse)
+            throw library.invalid("No Mageia image with Tags, GitCommit and arm64v8-Directory")
         }
         return images
     }
@@ -622,7 +644,8 @@ private nonisolated enum LinuxDistributionCatalogClient {
         let server = LinuxDistribution.openWrt.imageServerURL
         async let releaseIndex = fetch("releases/", from: server)
         async let snapshotInfo = fetch("snapshots/targets/armsr/armv8/version.buildinfo", from: server)
-        let version = try await links(in: String(decoding: releaseIndex, as: UTF8.self))
+        let index = try await releaseIndex
+        let version = links(in: index.text)
             .filter { link in
                 let components = link.dropLast().split(separator: ".", omittingEmptySubsequences: false)
                 return link.hasSuffix("/") && components.count == 3 && components.allSatisfy { !$0.isEmpty && $0.allSatisfy(\.isNumber) }
@@ -630,7 +653,7 @@ private nonisolated enum LinuxDistributionCatalogClient {
             .map { String($0.dropLast()) }
             .max { $0.compare($1, options: .numeric) == .orderedAscending }
         guard let version else {
-            throw URLError(.cannotParseResponse)
+            throw index.invalid("No OpenWrt release directories in the index")
         }
         let series = version.split(separator: ".").prefix(2).joined(separator: ".")
         return try await [
@@ -652,7 +675,7 @@ private nonisolated enum LinuxDistributionCatalogClient {
                 distribution: .openWrt,
                 releaseKey: "snapshot",
                 displayTitle: "Snapshot",
-                buildSerial: String(decoding: snapshotInfo, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines),
+                buildSerial: snapshotInfo.text.trimmingCharacters(in: .whitespacesAndNewlines),
                 payload: .archive(server.appendingPathComponent("snapshots/targets/armsr/armv8/openwrt-armsr-armv8-rootfs.tar.gz", isDirectory: false)),
                 sortRank: 0,
                 isRecommended: false,
@@ -663,11 +686,11 @@ private nonisolated enum LinuxDistributionCatalogClient {
 
     private static func fetchSlackware() async throws -> [LinuxReleaseImage] {
         let server = LinuxDistribution.slackware.imageServerURL
-        let details = try await String(decoding: fetch("slackaarch64-current-miniroot_details.txt", from: server), as: UTF8.self)
+        let details = try await fetch("slackaarch64-current-miniroot_details.txt", from: server)
         let prefix = "slackaarch64-current-miniroot_"
         let suffix = ".tar.xz"
-        guard let file = checksumFiles(in: details).first(where: { $0.hasPrefix(prefix) && $0.hasSuffix(suffix) }) else {
-            throw URLError(.cannotParseResponse)
+        guard let file = checksumFiles(in: details.text).first(where: { $0.hasPrefix(prefix) && $0.hasSuffix(suffix) }) else {
+            throw details.invalid("No \(prefix)*\(suffix) in the miniroot details")
         }
         return [LinuxReleaseImage(
             id: "slackware:current:arm64",
@@ -734,7 +757,7 @@ private nonisolated enum LinuxDistributionCatalogClient {
             latest[major] = max(latest[major] ?? minor, minor)
         }
         if latest.isEmpty {
-            throw URLError(.cannotParseResponse)
+            throw URLError(.cannotParseResponse, userInfo: [NSDebugDescriptionErrorKey: "\(repository): no major.minor tags"])
         }
         return latest.sorted { $0.key > $1.key }.prefix(majors).map { major, minor in
             OCIRelease(

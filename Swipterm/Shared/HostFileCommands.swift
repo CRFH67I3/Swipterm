@@ -270,13 +270,22 @@ private final class PreviewCoordinator: NSObject, QLPreviewControllerDataSource,
         dismissal.finish()
         guard let directory = cleanupDirectory else { return }
         cleanupDirectory = nil
-        try? FileManager.default.removeItem(at: directory)
+        Self.removePreview(at: directory)
     }
 
     deinit {
         dismissal.finish()
         if let directory = cleanupDirectory {
-            try? FileManager.default.removeItem(at: directory)
+            Self.removePreview(at: directory)
+        }
+    }
+
+    private nonisolated static func removePreview(at directory: URL) {
+        do {
+            try FileManager.default.removeItem(at: directory)
+        } catch CocoaError.fileNoSuchFile {
+        } catch {
+            AlertState.report(String(localized: "Couldn’t Delete File"), error: error)
         }
     }
 
@@ -313,12 +322,36 @@ nonisolated extension HostCommands {
         ("options", pickOptions.map { ("-\($0.short), --\($0.long)", $0.description) }),
     ])
 
-    private static func makeStagingDirectory(prefix: String) throws -> URL {
+    static func withStagingDirectory<Value>(
+        prefix: String,
+        removeOnSuccess: Bool = true,
+        _ body: (URL) async throws -> Value
+    ) async throws -> Value {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(prefix, isDirectory: true)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
+        let value: Value
+        do {
+            value = try await body(directory)
+        } catch {
+            throw cleanup(directory, after: error)
+        }
+        if removeOnSuccess {
+            try FileManager.default.removeItem(at: directory)
+        }
+        return value
+    }
+
+    private static func cleanup(_ item: URL, after failure: any Error) -> any Error {
+        do {
+            try FileManager.default.removeItem(at: item)
+        } catch CocoaError.fileNoSuchFile {
+        } catch {
+            if failure is CancellationError { return error }
+            return Failure(message: "\(failure.diagnosticMessage)\n\(error.diagnosticMessage)", status: (failure as? Failure)?.status ?? 1)
+        }
+        return failure
     }
 
     func stageFile(
@@ -337,39 +370,27 @@ nonisolated extension HostCommands {
         let destination = slotDirectory.appendingPathComponent(fileName)
 
         let fileSystem = invocation.fileSystem
-        if let hostURL = try? await fileSystem.hostURL(for: path, writable: false, followingLast: true),
-           FileManager.default.fileExists(atPath: hostURL.path)
-        {
-            let values = try hostURL.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey])
-            if values.isDirectory == true {
-                throw Failure(message: "\(rawPath): Is a directory")
-            }
-            if clonefile(hostURL.path, destination.path, 0) != 0 {
-                try FileManager.default.copyItem(at: hostURL, to: destination)
+        do {
+            if let hostURL = try await fileSystem.hostURL(for: path, writable: false, followingLast: true) {
+                if try hostURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true {
+                    throw Failure(message: "Is a directory")
+                }
+                if clonefile(hostURL.path, destination.path, 0) != 0 {
+                    try FileManager.default.copyItem(at: hostURL, to: destination)
+                }
+            } else {
+                guard let type = try await fileSystem.fileType(at: path) else { throw POSIXError(.ENOENT) }
+                guard type != .directory else { throw Failure(message: "Is a directory") }
+                guard type == .regular || type == .symbolicLink else { throw Failure(message: "Not a regular file") }
+                let data = try await fileSystem.contents(of: path)
+                try data.write(to: destination, options: .atomic)
             }
             return destination
-        }
-        let type: GuestFileType
-        do {
-            guard let fileType = try await fileSystem.fileType(at: path) else { throw POSIXError(.ENOENT) }
-            type = fileType
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
-            throw Failure(message: "\(rawPath): \(error.localizedDescription)")
+            throw Failure(message: "\(rawPath): \(error.diagnosticMessage)")
         }
-        if type == .directory {
-            throw Failure(message: "\(rawPath): Is a directory")
-        }
-        guard type == .regular || type == .symbolicLink else {
-            throw Failure(message: "\(rawPath): Not a regular file")
-        }
-        let data: Data
-        do {
-            data = try await fileSystem.contents(of: path)
-        } catch {
-            throw Failure(message: "\(rawPath): \(error.localizedDescription)")
-        }
-        try data.write(to: destination, options: .atomic)
-        return destination
     }
 
     struct OpenRequest {
@@ -510,40 +531,35 @@ nonisolated extension HostCommands {
             return 0
         }
 
-        let batchDirectory = try Self.makeStagingDirectory(prefix: "SwiptermPreview")
         do {
-            var stagedURLs: [URL] = []
-            if standardInput {
-                let stdin = batchDirectory.appendingPathComponent("stdin.txt")
-                FileManager.default.createFile(atPath: stdin.path, contents: nil)
-                let writer = try FileHandle(forWritingTo: stdin)
-                defer { try? writer.close() }
-                while let chunk = try await invocation.standardInput.read() {
-                    try writer.write(contentsOf: chunk)
+            return try await Self.withStagingDirectory(prefix: "SwiptermPreview", removeOnSuccess: false) { batchDirectory in
+                var stagedURLs: [URL] = []
+                if standardInput {
+                    let stdin = batchDirectory.appendingPathComponent("stdin.txt")
+                    try Data().write(to: stdin)
+                    let writer = try FileHandle(forWritingTo: stdin)
+                    while let chunk = try await invocation.standardInput.read() {
+                        try writer.write(contentsOf: chunk)
+                    }
+                    try writer.close()
+                    stagedURLs.append(stdin)
                 }
-                stagedURLs.append(stdin)
-            }
-            for (index, target) in targets.enumerated() {
-                let path: String = if let url = URL(string: target), url.isFileURL {
-                    url.path
-                } else {
-                    target
+                for (index, target) in targets.enumerated() {
+                    let path: String = if let url = URL(string: target), url.isFileURL {
+                        url.path
+                    } else {
+                        target
+                    }
+                    try await stagedURLs.append(stageFile(path, invocation: invocation, in: batchDirectory, index: index))
                 }
-                try await stagedURLs.append(stageFile(path, invocation: invocation, in: batchDirectory, index: index))
+                let dismissed = try await HostModalPresenter.presentPreview(urls: stagedURLs, cleanupDirectory: batchDirectory)
+                if wait {
+                    for await _ in dismissed {}
+                }
+                return 0
             }
-            let dismissed = try await HostModalPresenter.presentPreview(urls: stagedURLs, cleanupDirectory: batchDirectory)
-            if wait {
-                for await _ in dismissed {}
-            }
-            return 0
-        } catch is CancellationError {
-            try? FileManager.default.removeItem(at: batchDirectory)
-            return 1
         } catch {
-            try? FileManager.default.removeItem(at: batchDirectory)
-            let message = (error as? Failure)?.message ?? error.localizedDescription
-            try await invocation.standardError.write(Data("\(commandName): \(message)\n".utf8))
-            return (error as? Failure)?.status ?? 1
+            return await invocation.standardError.report(error, for: commandName)
         }
     }
 
@@ -571,39 +587,33 @@ nonisolated extension HostCommands {
             return 2
         }
 
-        let batchDirectory = try Self.makeStagingDirectory(prefix: "SwiptermShare")
-        defer {
-            try? FileManager.default.removeItem(at: batchDirectory)
-        }
         do {
-            var items: [ShareItem] = []
-            for (index, target) in targets.enumerated() {
-                if let url = URL(string: target),
-                   let scheme = url.scheme,
-                   !scheme.isEmpty,
-                   scheme.lowercased() != "file"
-                {
-                    guard try await invocation.fileSystem.fileType(at: invocation.path(target)) != nil else {
-                        items.append(.url(url))
-                        continue
+            return try await Self.withStagingDirectory(prefix: "SwiptermShare") { batchDirectory in
+                var items: [ShareItem] = []
+                for (index, target) in targets.enumerated() {
+                    if let url = URL(string: target),
+                       let scheme = url.scheme,
+                       !scheme.isEmpty,
+                       scheme.lowercased() != "file"
+                    {
+                        guard try await invocation.fileSystem.fileType(at: invocation.path(target)) != nil else {
+                            items.append(.url(url))
+                            continue
+                        }
                     }
+                    let path = if let url = URL(string: target), url.isFileURL {
+                        url.path
+                    } else {
+                        target
+                    }
+                    let fileURL = try await stageFile(path, invocation: invocation, in: batchDirectory, index: index)
+                    items.append(.file(fileURL))
                 }
-                let path = if let url = URL(string: target), url.isFileURL {
-                    url.path
-                } else {
-                    target
-                }
-                let fileURL = try await stageFile(path, invocation: invocation, in: batchDirectory, index: index)
-                items.append(.file(fileURL))
+                try await HostModalPresenter.share(items)
+                return 0
             }
-            try await HostModalPresenter.share(items)
-            return 0
-        } catch is CancellationError {
-            return 1
         } catch {
-            let message = (error as? Failure)?.message ?? error.localizedDescription
-            try await invocation.standardError.write(Data("swipterm share: \(message)\n".utf8))
-            return (error as? Failure)?.status ?? 1
+            return await invocation.standardError.report(error, for: "swipterm share")
         }
     }
 
@@ -631,30 +641,24 @@ nonisolated extension HostCommands {
             return 2
         }
 
-        let batchDirectory = try Self.makeStagingDirectory(prefix: "SwiptermSave")
-        defer {
-            try? FileManager.default.removeItem(at: batchDirectory)
-        }
         do {
-            var stagedURLs: [URL] = []
-            for (index, target) in targets.enumerated() {
-                let path = if let url = URL(string: target), url.isFileURL {
-                    url.path
-                } else {
-                    target
+            return try await Self.withStagingDirectory(prefix: "SwiptermSave") { batchDirectory in
+                var stagedURLs: [URL] = []
+                for (index, target) in targets.enumerated() {
+                    let path = if let url = URL(string: target), url.isFileURL {
+                        url.path
+                    } else {
+                        target
+                    }
+                    try await stagedURLs.append(stageFile(path, invocation: invocation, in: batchDirectory, index: index))
                 }
-                try await stagedURLs.append(stageFile(path, invocation: invocation, in: batchDirectory, index: index))
+                guard try await HostModalPresenter.presentDocumentPicker(.export(stagedURLs)) != nil else {
+                    return 1
+                }
+                return 0
             }
-            guard try await HostModalPresenter.presentDocumentPicker(.export(stagedURLs)) != nil else {
-                return 1
-            }
-            return 0
-        } catch is CancellationError {
-            return 1
         } catch {
-            let message = (error as? Failure)?.message ?? error.localizedDescription
-            try await invocation.standardError.write(Data("swipterm save: \(message)\n".utf8))
-            return (error as? Failure)?.status ?? 1
+            return await invocation.standardError.report(error, for: "swipterm save")
         }
     }
 
@@ -784,15 +788,8 @@ nonisolated extension HostCommands {
             return 0
         } catch let error as POSIXError where error.code == .EPIPE {
             return 0
-        } catch is CancellationError {
-            return 1
-        } catch let error as Failure {
-            let suffix = error.message.hasSuffix("\n") ? "" : "\n"
-            try await invocation.standardError.write(Data("swipterm pick: \(error.message)\(suffix)".utf8))
-            return error.status
         } catch {
-            try await invocation.standardError.write(Data("swipterm pick: \(error.localizedDescription)\n".utf8))
-            return 1
+            return await invocation.standardError.report(error, for: "swipterm pick")
         }
     }
 
@@ -843,39 +840,40 @@ nonisolated extension HostCommands {
         var reserved: Set<String> = []
         for item in providers {
             let provider = item.provider
-            guard let type = Self.pickableType(of: provider) else { continue }
-            let tempFile = try await Self.loadProviderToTemporaryFile(provider, type: type)
-            defer {
-                try? FileManager.default.removeItem(at: tempFile.directory)
+            guard let type = Self.pickableType(of: provider) else {
+                throw Failure(message: "\(provider.suggestedName ?? "photo"): unsupported type \(provider.registeredTypeIdentifiers.joined(separator: ", "))")
             }
-            var baseName = provider.suggestedName ?? tempFile.url.deletingPathExtension().lastPathComponent
-            if baseName.isEmpty {
-                baseName = "photo"
+            try await Self.withStagingDirectory(prefix: "SwiptermPick") { directory in
+                let file = try await Self.loadProviderToTemporaryFile(provider, type: type, in: directory)
+                var baseName = provider.suggestedName ?? file.deletingPathExtension().lastPathComponent
+                if baseName.isEmpty {
+                    baseName = "photo"
+                }
+                var ext = file.pathExtension
+                if ext.isEmpty {
+                    ext = type.preferredFilenameExtension ?? ""
+                }
+                let isNonNativeImage = type.conforms(to: .image) && !Self.linuxNativeImageExtensions.contains(ext.lowercased())
+                if isNonNativeImage {
+                    ext = "png"
+                }
+                let fileName = ext.isEmpty ? baseName : "\((baseName as NSString).deletingPathExtension.isEmpty ? baseName : (baseName as NSString).deletingPathExtension).\(ext)"
+                let guestTarget = try await resolvePickTargetPath(
+                    fileName: fileName,
+                    destPath: destPath,
+                    targetIsDirectory: targetIsDirectory,
+                    force: force,
+                    reserved: &reserved,
+                    fileSystem: fileSystem
+                )
+                try await writeSourceURL(
+                    file,
+                    convertImageIfNeeded: isNonNativeImage,
+                    toGuestPath: guestTarget,
+                    fileSystem: fileSystem
+                )
+                written.append(guestTarget)
             }
-            var ext = tempFile.url.pathExtension
-            if ext.isEmpty {
-                ext = type.preferredFilenameExtension ?? ""
-            }
-            let isNonNativeImage = type.conforms(to: .image) && !Self.linuxNativeImageExtensions.contains(ext.lowercased())
-            if isNonNativeImage {
-                ext = "png"
-            }
-            let fileName = ext.isEmpty ? baseName : "\((baseName as NSString).deletingPathExtension.isEmpty ? baseName : (baseName as NSString).deletingPathExtension).\(ext)"
-            let guestTarget = try await resolvePickTargetPath(
-                fileName: fileName,
-                destPath: destPath,
-                targetIsDirectory: targetIsDirectory,
-                force: force,
-                reserved: &reserved,
-                fileSystem: fileSystem
-            )
-            try await writeSourceURL(
-                tempFile.url,
-                convertImageIfNeeded: isNonNativeImage,
-                toGuestPath: guestTarget,
-                fileSystem: fileSystem
-            )
-            written.append(guestTarget)
         }
         return written
     }
@@ -965,9 +963,9 @@ nonisolated extension HostCommands {
         let hostDest = try await fileSystem.hostURL(for: guestPath, writable: true, followingLast: false)
         if convertImageIfNeeded {
             guard let image = try UIImage(data: Data(contentsOf: sourceURL)) else {
-                throw CocoaError(.fileReadCorruptFile, userInfo: [NSURLErrorKey: sourceURL])
+                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: sourceURL.path])
             }
-            let png = HostPasteStaging.normalizedPNGData(for: image)
+            let png = try HostPasteStaging.normalizedPNGData(for: image)
             if let hostDest {
                 try png.write(to: hostDest, options: .atomic)
             } else {
@@ -978,13 +976,16 @@ nonisolated extension HostCommands {
 
         if let hostDest {
             let temporary = hostDest.deletingLastPathComponent().appendingPathComponent(".swipterm-\(UUID().uuidString)")
-            defer { try? FileManager.default.removeItem(at: temporary) }
-            if clonefile(sourceURL.path, temporary.path, 0) != 0 {
-                try FileManager.default.copyItem(at: sourceURL, to: temporary)
-            }
-            try Task.checkCancellation()
-            guard rename(temporary.path, hostDest.path) == 0 else {
-                throw POSIXError(POSIXErrorCode(rawValue: errno)!)
+            do {
+                if clonefile(sourceURL.path, temporary.path, 0) != 0 {
+                    try FileManager.default.copyItem(at: sourceURL, to: temporary)
+                }
+                try Task.checkCancellation()
+                guard rename(temporary.path, hostDest.path) == 0 else {
+                    throw POSIXError(POSIXErrorCode(rawValue: errno)!, userInfo: [NSFilePathErrorKey: guestPath])
+                }
+            } catch {
+                throw Self.cleanup(temporary, after: error)
             }
             return
         }
@@ -1007,31 +1008,29 @@ nonisolated extension HostCommands {
 
     private static func loadProviderToTemporaryFile(
         _ provider: NSItemProvider,
-        type: UTType
-    ) async throws -> (url: URL, directory: URL) {
-        let directory = try makeStagingDirectory(prefix: "SwiptermPick")
-        do {
-            let copied: URL = try await withCheckedThrowingContinuation { continuation in
-                _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
-                    guard let url else {
-                        continuation.resume(throwing: error ?? CocoaError(.fileReadUnknown))
-                        return
+        type: UTType,
+        in directory: URL
+    ) async throws -> URL {
+        try await withCheckedThrowingContinuation { continuation in
+            _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                    return
+                }
+                guard let url else {
+                    continuation.resume(throwing: Failure(message: "NSItemProvider returned no file for \(type.identifier)"))
+                    return
+                }
+                let destination = directory.appendingPathComponent(url.lastPathComponent)
+                do {
+                    if clonefile(url.path, destination.path, 0) != 0 {
+                        try FileManager.default.copyItem(at: url, to: destination)
                     }
-                    let destination = directory.appendingPathComponent(url.lastPathComponent)
-                    do {
-                        if clonefile(url.path, destination.path, 0) != 0 {
-                            try FileManager.default.copyItem(at: url, to: destination)
-                        }
-                        continuation.resume(returning: destination)
-                    } catch {
-                        continuation.resume(throwing: error)
-                    }
+                    continuation.resume(returning: destination)
+                } catch {
+                    continuation.resume(throwing: error)
                 }
             }
-            return (copied, directory)
-        } catch {
-            try? FileManager.default.removeItem(at: directory)
-            throw error
         }
     }
 

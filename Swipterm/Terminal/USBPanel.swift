@@ -12,6 +12,7 @@ private enum USBRoute: Hashable {
 struct USBPanel: View {
     let monitor: USBMonitor
 
+    @Environment(\.dismiss) private var dismiss
     @State private var path: [USBRoute] = []
     @State private var alert: AlertState?
 
@@ -21,8 +22,13 @@ struct USBPanel: View {
             let local = entries.filter { $0.device.source == .local }
             NavigationStackCompat(path: $path) {
                 Group {
-                    if entries.isEmpty {
-                        ContentUnavailableViewCompat(title: "No USB Devices", systemImage: "cable.connector")
+                    if monitor.deviceLoadFailure != nil {
+                        Color.clear
+                    } else if entries.isEmpty {
+                        ContentUnavailableViewCompat(
+                            title: monitor.discoveryFailure == nil ? "No USB Devices" : "Unavailable",
+                            systemImage: "cable.connector"
+                        )
                     } else {
                         List {
                             if !local.isEmpty {
@@ -85,21 +91,35 @@ struct USBPanel: View {
                     }
                 }
             }
-            .frame(idealWidth: 320, idealHeight: 420)
             .alert($alert)
-            .onAppear {
-                let failures = monitor.takeUnseenFailures()
-                monitor.markDevicesSeen()
+            .onChangeCompat(of: monitor.deviceLoadFailure != nil, initial: true) { failed in
+                if failed { reloadDevices() }
+            }
+            .onChangeCompat(of: monitor.hasNewDevices && monitor.deviceLoadFailure == nil && alert == nil && path.isEmpty, initial: true) { hasNewDevices in
+                guard hasNewDevices else { return }
+                let failures = monitor.markDevicesSeen()
                 if !failures.isEmpty {
                     alert = AlertState(
                         String(localized: "Couldn’t Attach Device"),
-                        errorMessage: failures.map { "\($0.device.displayName): \($0.failure!)" }.joined(separator: "\n")
+                        errorMessage: failures.joined(separator: "\n")
                     )
                 }
             }
-            .onDisappear {
-                monitor.markDevicesSeen()
-            }
+        }
+    }
+
+    private func reloadDevices() {
+        do {
+            try monitor.loadDevices()
+        } catch {
+            alert = AlertState(
+                String(localized: "Couldn’t Load USB Devices"),
+                errorMessage: error.diagnosticMessage,
+                recoveryActions: [
+                    AlertState.Action(label: String(localized: "Try Again"), role: nil) { Task { reloadDevices() } },
+                    AlertState.Action(label: String(localized: "Close"), role: nil) { dismiss() },
+                ]
+            )
         }
     }
 
@@ -191,13 +211,27 @@ private struct USBServersView: View {
                                     server: server,
                                     status: status[server.address],
                                     deviceCount: deviceCounts[.server(server.address), default: 0],
-                                    onToggle: { monitor.setServerEnabled(server.address, $0) },
+                                    onToggle: { enabled in
+                                        Task {
+                                            do {
+                                                try await monitor.setServerEnabled(server.address, enabled)
+                                            } catch {
+                                                alert = AlertState(server.displayAddress, errorMessage: USBMonitor.describe(error))
+                                            }
+                                        }
+                                    },
                                     onFailure: { showFailure($0, of: server.address) }
                                 )
                             }
                             .onDelete { offsets in
-                                for address in offsets.map({ servers[$0].address }) {
-                                    monitor.removeServer(address)
+                                Task {
+                                    do {
+                                        for address in offsets.map({ servers[$0].address }) {
+                                            try await monitor.removeServer(address)
+                                        }
+                                    } catch {
+                                        alert = AlertState(String(localized: "Couldn’t Remove Server"), errorMessage: USBMonitor.describe(error))
+                                    }
                                 }
                             }
                         }
@@ -370,18 +404,24 @@ private struct USBAddServerView: View {
                             } catch {
                                 alert = AlertState(
                                     enabled ? String(localized: "Couldn’t Start USB/IP Server") : String(localized: "Couldn’t Stop USB/IP Server"),
-                                    errorMessage: error.localizedDescription
+                                    errorMessage: error.diagnosticMessage
                                 )
                             }
                         })
                     }
                     Section("Configuration") {
                         EditableValueRow(title: String(localized: "Port"), value: String(monitor.exportPort), keyboard: .numberPad) { text in
-                            guard let port = UInt16(text), port != 0 else { return }
+                            guard let port = UInt16(text), port != 0 else {
+                                alert = AlertState(
+                                    title: String(localized: "Invalid Port"),
+                                    message: String(localized: "Enter a port number from 1 to 65535.")
+                                )
+                                return
+                            }
                             do {
                                 try monitor.setExportPort(port)
                             } catch {
-                                alert = AlertState(String(localized: "Couldn’t Start USB/IP Server"), errorMessage: error.localizedDescription)
+                                alert = AlertState(String(localized: "Couldn’t Start USB/IP Server"), errorMessage: error.diagnosticMessage)
                             }
                         }
                     }

@@ -5,6 +5,7 @@ struct AlertState {
     struct Action {
         var label: String
         var role: ButtonRole?
+        var keepsPresented = false
         var perform: () -> Void
     }
 
@@ -19,12 +20,28 @@ struct AlertState {
     }
 
     init(_ failure: String, errorMessage: String, actions extraActions: [Action] = []) {
+        self.init(failure, errorMessage: errorMessage, actions: extraActions, requiresRecovery: false)
+    }
+
+    init(_ failure: String, errorMessage: String, recoveryActions: [Action]) {
+        self.init(failure, errorMessage: errorMessage, actions: recoveryActions, requiresRecovery: true)
+    }
+
+    private init(_ failure: String, errorMessage: String, actions: [Action], requiresRecovery: Bool) {
         let message = errorMessage.trimmingCharacters(in: .whitespacesAndNewlines)
-        var actions = extraActions + [Action(label: String(localized: "OK"), role: .cancel) {}]
+        var actions = actions
         if !message.isEmpty {
-            actions.insert(Action(label: String(localized: "Copy"), role: nil) {
+            actions.insert(Action(label: String(localized: "Copy"), role: nil, keepsPresented: requiresRecovery) {
                 UIPasteboard.general.string = "\(failure)\n\(message)"
             }, at: 0)
+        }
+        if requiresRecovery {
+            // SwiftUI adds an implicit Cancel button to alerts with a destructive action.
+            for index in actions.indices where actions[index].role == .destructive {
+                actions[index].role = nil
+            }
+        } else {
+            actions.append(Action(label: String(localized: "OK"), role: .cancel) {})
         }
         self.init(title: failure, message: message, actions: actions)
     }
@@ -39,6 +56,42 @@ struct AlertState {
                 Action(label: String(localized: "OK"), role: .cancel) {},
             ]
         )
+    }
+
+    private static var pending: [AlertState] = []
+
+    nonisolated static func report(_ title: String, error: any Error) {
+        let message = error.diagnosticMessage
+        Task { @MainActor in
+            guard !pending.contains(where: { $0.title == title && $0.message == message }) else { return }
+            pending.append(AlertState(title, errorMessage: message))
+            guard pending.count == 1 else { return }
+            while let next = pending.first {
+                if UIApplication.shared.applicationState == .background {
+                    for await _ in NotificationCenter.default.notifications(named: UIApplication.didBecomeActiveNotification) {
+                        break
+                    }
+                }
+                guard let presenter = try? HostModalPresenter.topViewController(),
+                      presenter.viewIfLoaded?.window != nil, presenter.presentedViewController == nil,
+                      !(presenter is UIAlertController), !presenter.isBeingPresented
+                else {
+                    try? await Task.sleep(seconds: 0.3)
+                    continue
+                }
+                let alert = UIAlertController(title: next.title, message: next.message, preferredStyle: .alert)
+                await withCheckedContinuation { continuation in
+                    for action in next.actions {
+                        alert.addAction(UIAlertAction(title: action.label, style: action.role == .cancel ? .cancel : .default) { _ in
+                            action.perform()
+                            continuation.resume()
+                        })
+                    }
+                    presenter.present(alert, animated: true)
+                }
+                pending.removeFirst()
+            }
+        }
     }
 }
 
@@ -55,11 +108,20 @@ extension View {
         ) { alert in
             ForEach(alert.actions.indices, id: \.self) { index in
                 let action = alert.actions[index]
-                Button(action.label, role: action.role, action: action.perform)
+                Button(action.label, role: action.role) {
+                    action.perform()
+                    if action.keepsPresented {
+                        DispatchQueue.main.async {
+                            if state.wrappedValue == nil {
+                                state.wrappedValue = alert
+                            }
+                        }
+                    }
+                }
             }
         } message: { alert in
             if !alert.message.isEmpty {
-                Text(alert.message)
+                Text(verbatim: alert.message)
             }
         }
     }

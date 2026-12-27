@@ -29,7 +29,7 @@ nonisolated extension HostCommands {
         ("import", "[-u|--use] <file...>", "Import font files from the container"),
         ("use", "<family|theme>", "Set the terminal font family"),
         ("size", "[<8..32>]", "Show or set the terminal font size"),
-        ("remove", "<family>", "Remove an imported font family"),
+        ("remove", "<family|file>", "Remove an imported font by family or file name"),
     ]
 
     static let fontUsage = usage("swipterm font [<command>]", [
@@ -113,17 +113,14 @@ nonisolated extension HostCommands {
                 case "on":
                     try await jit.enable(for: platform)
                 case "off":
-                    await jit.disable()
+                    try await jit.setPreference(false)
                 default:
                     try await invocation.standardError.write(Data(Self.jitUsage.utf8))
                     return 2
                 }
                 return 0
-            } catch is CancellationError {
-                return 1
             } catch {
-                try await invocation.standardError.write(Data("swipterm jit: \(error.localizedDescription)\n".utf8))
-                return 1
+                return await invocation.standardError.report(error, for: "swipterm jit")
             }
         }
     #endif
@@ -138,9 +135,10 @@ nonisolated extension HostCommands {
             try await invocation.standardError.write(Data(usageText.utf8))
             return 2
         }
-        await MainActor.run {
-            system.reclaimMemory()
+        guard let runtime = try await system.bootedRuntime().linux else {
+            throw Failure(message: "memory reclamation requires a Linux container")
         }
+        runtime.reclaimMemory()
         return 0
     }
 
@@ -191,14 +189,8 @@ nonisolated extension HostCommands {
             default:
                 throw Failure(message: "unknown command: \(subcommand!)\n\(Self.portUsage)", status: 2)
             }
-        } catch let error as POSIXError where error.code == .EPIPE {
-            return 0
-        } catch is CancellationError {
-            return 1
-        } catch let error as Failure {
-            let suffix = error.message.hasSuffix("\n") ? "" : "\n"
-            try await invocation.standardError.write(Data("swipterm port: \(error.message)\(suffix)".utf8))
-            return error.status
+        } catch {
+            return await invocation.standardError.report(error, for: "swipterm port")
         }
     }
 
@@ -216,8 +208,8 @@ nonisolated extension HostCommands {
                 "failed (\(reason))"
             case nil:
                 entry.isForwarded ? "yes" : "no"
-            default:
-                entry.isForwarded ? "yes" : "no"
+            case let .some(state):
+                "failed (\(state))"
             }
             var names: [String] = []
             var addresses: [String] = []
@@ -298,7 +290,7 @@ nonisolated extension HostCommands {
                     case let .failed(message):
                         "port \(port.number)/\(port.transportProtocol.rawValue): \(message)"
                     default:
-                        nil
+                        "port \(port.number)/\(port.transportProtocol.rawValue): \(failure)"
                     }
                 }
             }
@@ -338,17 +330,16 @@ nonisolated extension HostCommands {
     }
 
     func handlePower(_ invocation: Invocation, arguments: ArraySlice<String>) async throws -> Int32 {
-        if arguments.count == 1, arguments.first == "reset" {
-            await system.resetPowerUsage()
-            return 0
-        }
-
         var range = PowerUsageRange.day
         var json = false
         var help = false
         var index = arguments.startIndex
 
         do {
+            if arguments.count == 1, arguments.first == "reset" {
+                try await system.resetPowerUsage()
+                return 0
+            }
             while index < arguments.endIndex {
                 let argument = arguments[index]
                 index = arguments.index(after: index)
@@ -411,10 +402,10 @@ nonisolated extension HostCommands {
                 return 0
             }
 
-            await system.flushPowerUsage()
+            try await system.flushPowerUsage()
             let selectedRange = range
-            let snapshot = await MainActor.run {
-                powerUsage.snapshot(range: selectedRange, selectedBucket: nil)
+            let snapshot = try await MainActor.run {
+                try powerUsage.snapshot(range: selectedRange, selectedBucket: nil)
             }
 
             if json {
@@ -465,14 +456,8 @@ nonisolated extension HostCommands {
             }
             try await invocation.standardOutput.write(Data(output.utf8))
             return 0
-        } catch let error as POSIXError where error.code == .EPIPE {
-            return 0
-        } catch is CancellationError {
-            return 1
-        } catch let error as Failure {
-            let suffix = error.message.hasSuffix("\n") ? "" : "\n"
-            try await invocation.standardError.write(Data("swipterm power: \(error.message)\(suffix)".utf8))
-            return error.status
+        } catch {
+            return await invocation.standardError.report(error, for: "swipterm power")
         }
     }
 
@@ -529,7 +514,6 @@ nonisolated extension HostCommands {
     }
 
     func handleFont(_ invocation: Invocation, arguments: ArraySlice<String>) async throws -> Int32 {
-        await fonts.bootstrap()
         let subcommand = arguments.first
         let rest = Array(arguments.dropFirst())
         do {
@@ -550,17 +534,8 @@ nonisolated extension HostCommands {
             default:
                 throw Failure(message: "unknown command: \(subcommand!)\n\(Self.fontUsage)", status: 2)
             }
-        } catch let error as POSIXError where error.code == .EPIPE {
-            return 0
-        } catch is CancellationError {
-            return 1
-        } catch let error as Failure {
-            let suffix = error.message.hasSuffix("\n") ? "" : "\n"
-            try await invocation.standardError.write(Data("swipterm font: \(error.message)\(suffix)".utf8))
-            return error.status
         } catch {
-            try await invocation.standardError.write(Data("swipterm font: \(error.localizedDescription)\n".utf8))
-            return 1
+            return await invocation.standardError.report(error, for: "swipterm font")
         }
     }
 
@@ -577,8 +552,9 @@ nonisolated extension HostCommands {
                 throw Failure(message: "usage: swipterm font list [-a|--all]", status: 2)
             }
         }
+        try await fonts.bootstrap()
         let includeAll = showAll
-        let output = await MainActor.run { () -> String in
+        let (output, unavailable) = await MainActor.run {
             let currentFamily = settings.fontFamily.isEmpty ? "theme" : settings.fontFamily
             var text = "family: \(currentFamily)\nsize: \(Int(settings.fontSize))\n"
             let imported = fonts.fonts
@@ -598,9 +574,12 @@ nonisolated extension HostCommands {
                     }
                 }
             }
-            return text
+            return (text, fonts.unavailable)
         }
         try await invocation.standardOutput.write(Data(output.utf8))
+        if !unavailable.isEmpty {
+            throw Failure(message: unavailable.map(\.diagnosticMessage).joined(separator: "\n"))
+        }
         return 0
     }
 
@@ -631,31 +610,18 @@ nonisolated extension HostCommands {
             throw Failure(message: usageText, status: 2)
         }
 
-        let batchDirectory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SwiptermFonts", isDirectory: true)
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: batchDirectory, withIntermediateDirectories: true)
-        defer {
-            try? FileManager.default.removeItem(at: batchDirectory)
-        }
-
-        var importedFamilies: [String] = []
-        for (index, rawPath) in files.enumerated() {
-            let stagedURL = try await stageFile(rawPath, invocation: invocation, in: batchDirectory, index: index)
-            let beforeURLs = await MainActor.run { Set(fonts.fonts.map(\.fileURL)) }
-            try await fonts.importFile(from: stagedURL)
-            let added = await MainActor.run {
-                fonts.fonts.first { !beforeURLs.contains($0.fileURL) }?.familyName
+        let importedFamilies = try await Self.withStagingDirectory(prefix: "SwiptermFonts") { directory in
+            var families: [String] = []
+            for (index, rawPath) in files.enumerated() {
+                let stagedURL = try await stageFile(rawPath, invocation: invocation, in: directory, index: index)
+                let font = try await fonts.importFile(from: stagedURL)
+                families.append(font.familyName)
             }
-            if let added {
-                importedFamilies.append(added)
-            }
+            return families
         }
 
         if activate, let lastFamily = importedFamilies.last {
-            await MainActor.run {
-                settings.fontFamily = lastFamily
-            }
+            try await settings.setFontFamily(lastFamily)
         }
         if !importedFamilies.isEmpty {
             try await invocation.standardOutput.write(Data((importedFamilies.joined(separator: "\n") + "\n").utf8))
@@ -674,11 +640,10 @@ nonisolated extension HostCommands {
         }
         let requested = arguments.joined(separator: " ")
         if requested.lowercased() == "theme" || requested.lowercased() == "default" {
-            await MainActor.run {
-                settings.fontFamily = ""
-            }
+            try await settings.setFontFamily("")
             return 0
         }
+        try await fonts.bootstrap()
         let resolved: String? = await MainActor.run {
             let candidates = fonts.fonts.map(\.familyName) + UIFont.familyNames
             return candidates.first { $0.caseInsensitiveCompare(requested) == .orderedSame }
@@ -686,9 +651,7 @@ nonisolated extension HostCommands {
         guard let resolved else {
             throw Failure(message: "font family not found: \(requested)")
         }
-        await MainActor.run {
-            settings.fontFamily = resolved
-        }
+        try await settings.setFontFamily(resolved)
         return 0
     }
 
@@ -706,14 +669,12 @@ nonisolated extension HostCommands {
         guard arguments.count == 1, let value = Int(arguments[0]), (8 ... 32).contains(value) else {
             throw Failure(message: "font size must be an integer from 8 to 32\n\(usageText)", status: 2)
         }
-        await MainActor.run {
-            settings.fontSize = Double(value)
-        }
+        try await settings.setFontSize(Double(value))
         return 0
     }
 
     private func removeFont(_ invocation: Invocation, arguments: [String]) async throws -> Int32 {
-        let usageText = "usage: swipterm font remove <family>\n"
+        let usageText = "usage: swipterm font remove <family|file>\n"
         if arguments.count == 1, arguments[0] == "-h" || arguments[0] == "--help" {
             try await invocation.standardOutput.write(Data(usageText.utf8))
             return 0
@@ -722,17 +683,20 @@ nonisolated extension HostCommands {
             throw Failure(message: usageText, status: 2)
         }
         let requested = arguments.joined(separator: " ")
+        try await fonts.bootstrap()
         let matching = await MainActor.run {
-            fonts.fonts.filter {
+            let registered = fonts.fonts.filter {
                 $0.familyName.caseInsensitiveCompare(requested) == .orderedSame
                     || $0.fileURL.lastPathComponent.caseInsensitiveCompare(requested) == .orderedSame
             }
+            let unavailable = fonts.unavailable.filter { $0.fileURL.lastPathComponent.caseInsensitiveCompare(requested) == .orderedSame }
+            return registered.map(\.fileURL) + unavailable.map(\.fileURL)
         }
         guard !matching.isEmpty else {
             throw Failure(message: "no imported font matching: \(requested)")
         }
-        for font in matching {
-            try await fonts.delete(font)
+        for url in matching {
+            try await fonts.delete(url)
         }
         return 0
     }
@@ -776,14 +740,8 @@ nonisolated extension HostCommands {
             default:
                 throw Failure(message: "unknown command: \(subcommand!)\n\(Self.tabUsage)", status: 2)
             }
-        } catch let error as POSIXError where error.code == .EPIPE {
-            return 0
-        } catch is CancellationError {
-            return 1
-        } catch let error as Failure {
-            let suffix = error.message.hasSuffix("\n") ? "" : "\n"
-            try await invocation.standardError.write(Data("swipterm tab: \(error.message)\(suffix)".utf8))
-            return error.status
+        } catch {
+            return await invocation.standardError.report(error, for: "swipterm tab")
         }
     }
 
@@ -800,6 +758,8 @@ nonisolated extension HostCommands {
                 isActive ? "active (starting)" : "starting"
             case .running:
                 isActive ? "active" : "running"
+            case .finished(.failed):
+                isActive ? "active (failed)" : "failed"
             case .finished:
                 isActive ? "active (exited)" : "exited"
             }
@@ -864,12 +824,16 @@ nonisolated extension HostCommands {
             directory: directory == "/" ? "" : directory,
             command: commandLine
         )
-        try await MainActor.run {
+        if caller == .host {
+            _ = try await system.bootedRuntime()
+        }
+        let session = try await MainActor.run {
             guard let sessionManager else {
                 throw Failure(message: "terminal sessions are unavailable")
             }
-            sessionManager.addSession(shortcut: shortcut)
+            return sessionManager.addSession(shortcut: shortcut)
         }
+        try await session.waitUntilStarted()
         return 0
     }
 
@@ -903,6 +867,8 @@ nonisolated extension HostCommands {
                 sessionManager.closeSession(id: session.id)
             } else if let activeID = sessionManager.activeSessionID {
                 sessionManager.closeSession(id: activeID)
+            } else {
+                throw Failure(message: "no active terminal tab")
             }
         }
         return 0

@@ -82,15 +82,20 @@
     nonisolated struct TrustedPhoneNumber: Sendable, Decodable {
         private enum CodingKeys: String, CodingKey {
             case id
-            case displayNumber = "numberWithDialCode"
+            case numberWithDialCode, obfuscatedNumber, number
         }
 
         let id: Int
         let displayNumber: String
-    }
 
-    nonisolated protocol XcodeAccountAuthPrompt: AppleDeveloperPrompt {
-        func inform(_ message: String) async throws
+        init(from decoder: any Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            id = try values.decode(Int.self, forKey: .id)
+            displayNumber = try values.decodeIfPresent(String.self, forKey: .numberWithDialCode)
+                ?? values.decodeIfPresent(String.self, forKey: .obfuscatedNumber)
+                ?? values.decodeIfPresent(String.self, forKey: .number)
+                ?? "Phone #\(id)"
+        }
     }
 
     nonisolated enum XcodeAccountAuth {
@@ -106,15 +111,15 @@
         private static let smsRequestURL = URL(string: "https://gsa.apple.com/auth/verify/phone")!
         private static let smsVerifyURL = URL(string: "https://gsa.apple.com/auth/verify/phone/securitycode")!
 
-        private static let invalidSecurityCodeError = -21669
         private static let continuationHeaderPrefix = "x-apple-i-cont"
         private static let sessionHeaderCanonicalNames: [String: String] = [
             "scnt": "scnt",
             "x-apple-id-session-id": "X-Apple-ID-Session-Id",
         ]
 
-        static func signIn(anisette: any AnisetteProvider, prompt: any XcodeAccountAuthPrompt) async throws -> XcodeAccountCredentials {
-            let api = try AppleIDAuthSupportAPI.load()
+        @concurrent
+        static func signIn(anisette: any AnisetteProvider, prompt: any AppleDeveloperPrompt) async throws -> XcodeAccountCredentials {
+            let api = try AppleIDAuthSupportAPI.shared.get()
             let (username, password) = try await prompt.credentials()
             let clock = ServerClock()
             await clock.probe(url: defaultAuthURL)
@@ -157,33 +162,30 @@
                         anisette: anisette,
                         clock: clock
                     )
-                } catch {
-                    if error is CancellationError {
-                        throw error
-                    }
-                    let shouldRetrySRP = !result.updatedMasterToken || error is TokenFetchFailure
-                    guard shouldRetrySRP else {
-                        throw error
-                    }
+                } catch let tokenError as TokenFetchFailure {
                     // Secondary auth endpoints may omit updated master token headers or require a fresh SRP after trust is established.
-                    switch try await authenticateSRP(
-                        username: username,
-                        password: password,
-                        authURL: result.material.authURL,
-                        api: api,
-                        anisette: anisette,
-                        clock: clock
-                    ) {
-                    case let .authenticated(refreshed, directToken):
-                        return try await resolveCredentials(
-                            material: refreshed,
-                            directToken: directToken,
+                    do {
+                        let retry = try await authenticateSRP(
+                            username: username,
+                            password: password,
+                            authURL: result.material.authURL,
+                            api: api,
                             anisette: anisette,
                             clock: clock
                         )
-                    case .twoFactorRequired:
-                        throw error
+                        if case let .authenticated(refreshed, directToken) = retry {
+                            return try await resolveCredentials(
+                                material: refreshed,
+                                directToken: directToken,
+                                anisette: anisette,
+                                clock: clock
+                            )
+                        }
+                    } catch {
+                        guard !(error is CancellationError), error.diagnosticMessage != tokenError.diagnosticMessage else { throw error }
+                        throw HostCommands.Failure(message: "\(tokenError.diagnosticMessage)\n\(error.diagnosticMessage)")
                     }
+                    throw tokenError
                 }
             }
         }
@@ -230,7 +232,6 @@
 
         private struct TwoFactorOutcome: Sendable {
             let material: MasterTokenMaterial
-            let updatedMasterToken: Bool
             let directXcodeToken: String?
         }
 
@@ -251,61 +252,43 @@
             clock: ServerClock
         ) async throws -> SRPOutcome {
             var authURL = initialURL
-            for attempt in 0 ..< 4 {
+            var attempt = 1
+            while true {
                 try Task.checkCancellation()
                 let identity = try await anisette.fetchIdentity()
-                let currentURL = authURL
-                let step = try await runBlocking {
-                    let metadata = makeRequestMetadata(identity: identity, clock: clock, mode: .srp)
-                    let options: [String: Any] = [
-                        "u": username,
-                        "Password": password,
-                        "cpd": metadata.cpd,
-                        "kAppleIDAuthSupportClientInfo": identity.clientInfo,
-                        "kAppleIDAuthSupportAdditionalHeaders": metadata.headers,
-                        "kAppleIDAuthSupportOptionTimeoutIntervalForRequest": 60.0,
-                        "kAppleIDAuthSupportOptionTimeoutIntervalForResource": 120.0,
-                    ]
-                    return try performSRP(options: options, authURL: currentURL, fallbackUsername: username, api: api)
-                }
-                clock.observe(step.status.httpResponse)
+                try Task.checkCancellation()
+                let step = try await performSRP(
+                    username: username, password: password, authURL: authURL,
+                    identity: identity, clock: clock, api: api
+                )
+                try Task.checkCancellation()
 
-                if let retryURL = try await handleAnisetteOrRedirectStatus(
+                if try await retryAuthentication(
                     step.status,
                     attempt: attempt,
-                    altDSID: nil,
+                    authURL: &authURL,
+                    stage: .srp,
                     anisette: anisette
                 ) {
-                    if let redirect = retryURL {
-                        authURL = redirect
-                    }
+                    attempt += 1
                     continue
                 }
 
-                if step.status.hsc == 409 {
+                if step.status.hsc == 409, !step.status.isServiceFailure {
                     guard let material = step.material else {
-                        throw HostCommands.Failure(
-                            message: step.status.failureMessage(
-                                stage: "Apple Account 2FA challenge incomplete",
-                                fallback: "Two-factor authentication response was incomplete"
-                            )
-                        )
+                        throw HostCommands.Failure(message: step.status.failureMessage(stage: "Apple Account 2FA challenge incomplete"))
                     }
+                    clock.observe(step.status.httpResponse)
                     return .twoFactorRequired(material, authMethod: step.status.au)
                 }
 
-                if step.succeeded, let material = step.material {
+                if step.succeeded, !step.status.failed, let material = step.material {
+                    clock.observe(step.status.httpResponse)
                     return .authenticated(material, directToken: step.directXcodeToken)
                 }
 
-                throw HostCommands.Failure(
-                    message: step.status.failureMessage(
-                        stage: "Apple Account SRP sign-in failed",
-                        fallback: "Authentication was rejected"
-                    )
-                )
+                throw HostCommands.Failure(message: step.status.failureMessage(stage: "Apple Account SRP sign-in failed"))
             }
-            throw HostCommands.Failure(message: "Apple Account SRP sign-in failed after retrying Anisette synchronization")
         }
 
         private struct SRPStepResult: Sendable {
@@ -316,34 +299,59 @@
         }
 
         private static func performSRP(
-            options: [String: Any],
+            username: String,
+            password: String,
             authURL: URL,
-            fallbackUsername: String,
+            identity: AnisetteIdentity,
+            clock: ServerClock,
             api: AppleIDAuthSupportAPI
-        ) throws -> SRPStepResult {
+        ) async throws -> SRPStepResult {
+            let metadata = makeRequestMetadata(identity: identity, clock: clock, mode: .srp)
+            let options: [String: Any] = [
+                "u": username,
+                "Password": password,
+                "cpd": metadata.cpd,
+                "kAppleIDAuthSupportClientInfo": identity.clientInfo,
+                "kAppleIDAuthSupportAdditionalHeaders": metadata.headers,
+                "kAppleIDAuthSupportOptionTimeoutIntervalForRequest": 60.0,
+                "kAppleIDAuthSupportOptionTimeoutIntervalForResource": 120.0,
+            ]
             var createError: Unmanaged<CFError>?
             guard let authData = api.create(0, options as CFDictionary, &createError) else {
                 let status = GSAStatus(error: createError?.takeRetainedValue())
-                throw HostCommands.Failure(
-                    message: status.failureMessage(
-                        stage: "Apple Account SRP initialization failed",
-                        fallback: "Unable to initialize Apple Account authentication"
-                    )
-                )
+                throw HostCommands.Failure(message: status.failureMessage(stage: "AppleIDAuthSupportCreate failed"))
             }
             defer { Unmanaged<AnyObject>.fromOpaque(authData).release() }
 
-            var authError: Unmanaged<CFError>?
-            let succeeded = api.authenticate(authData, authURL as CFURL, &authError) != 0
-            let cfError = authError?.takeRetainedValue()
-
-            // AppleIDAuthSupportGetStatus follows Get Rule (+0); do not release.
-            let statusDict = api.getStatus(authData)?.takeUnretainedValue() as? [String: Any]
-            let status = GSAStatus(dictionary: statusDict, error: cfError)
+            let succeeded: Bool
+            var status: GSAStatus
+            if let userAgent = identity.userAgent, let transport = api.virtualMac {
+                (succeeded, status) = try await transport.authenticate(
+                    authData, url: authURL, clientInfo: identity.clientInfo, userAgent: userAgent, headers: metadata.headers
+                )
+            } else {
+                nonisolated(unsafe) let context = authData
+                (succeeded, status) = await runBlocking {
+                    var authError: Unmanaged<CFError>?
+                    let authenticated = api.authenticate(context, authURL as CFURL, &authError) != 0
+                    let statusDict = api.getStatus(context)?.takeUnretainedValue() as? [String: Any]
+                    return (authenticated, GSAStatus(dictionary: statusDict, error: authError?.takeRetainedValue()))
+                }
+            }
 
             // AppleIDAuthSupportCopyProvidedData takes Boolean serverProvided (1 = spd, 0 = cpd).
             let spd = api.copyProvidedData(authData, 1)?.takeRetainedValue() as? [String: Any]
-            let material = extractMasterTokenMaterial(from: spd, fallbackUsername: fallbackUsername, authURL: authURL)
+            let material: MasterTokenMaterial?
+            if succeeded || status.hsc == 409 {
+                do {
+                    material = try extractMasterTokenMaterial(from: spd, fallbackUsername: username, authURL: authURL)
+                } catch {
+                    status.details.append(error.diagnosticMessage)
+                    material = nil
+                }
+            } else {
+                material = nil
+            }
             let tokens = spd?["t"] as? [String: Any]
             let directXcodeToken = (tokens?[xcodeServiceIdentifier] as? [String: Any])?["token"] as? String
 
@@ -359,24 +367,23 @@
             from spd: [String: Any]?,
             fallbackUsername: String,
             authURL: URL
-        ) -> MasterTokenMaterial? {
-            guard let spd,
-                  let altDSID = spd["adsid"] as? String, !altDSID.isEmpty,
-                  let gsIdmsToken = spd["GsIdmsToken"] as? String, !gsIdmsToken.isEmpty,
-                  let sessionKey = spd["sk"] as? Data, !sessionKey.isEmpty,
-                  let encryptedSessionKey = spd["c"] as? Data, !encryptedSessionKey.isEmpty
-            else {
-                return nil
+        ) throws -> MasterTokenMaterial {
+            guard let spd else { throw HostCommands.Failure(message: "AppleIDAuthSupport returned no server-provided data") }
+            func required<Value: Collection>(_ key: String) throws -> Value {
+                guard let value = spd[key] as? Value, !value.isEmpty else {
+                    throw HostCommands.Failure(message: "Missing or invalid AppleIDAuthSupport field: \(key)")
+                }
+                return value
             }
             let canonicalUsername = (spd["acname"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? fallbackUsername
             let tokens = spd["t"] as? [String: Any]
             let hbToken = (tokens?["com.apple.gs.idms.hb"] as? [String: Any])?["token"] as? String
-            return MasterTokenMaterial(
+            return try MasterTokenMaterial(
                 username: canonicalUsername,
-                alternateDSID: altDSID,
-                gsIdmsToken: gsIdmsToken,
-                sessionKey: sessionKey,
-                encryptedSessionKey: encryptedSessionKey,
+                alternateDSID: required("adsid"),
+                gsIdmsToken: required("GsIdmsToken"),
+                sessionKey: required("sk"),
+                encryptedSessionKey: required("c"),
                 heartbeatToken: hbToken,
                 authURL: authURL
             )
@@ -389,8 +396,10 @@
             clock: ServerClock
         ) async throws -> String {
             var authURL = initialURL
+            var gatewayRetries = 0
+            var attempt = 1
 
-            for attempt in 0 ..< 4 {
+            while true {
                 try Task.checkCancellation()
                 let step = try await performAppTokenFetch(
                     material: material,
@@ -398,31 +407,32 @@
                     identity: anisette.fetchIdentity(),
                     clock: clock
                 )
-                clock.observe(step.status.httpResponse)
-
-                if let retryURL = try await handleAnisetteOrRedirectStatus(
+                try Task.checkCancellation()
+                if let code = step.status.httpResponse?.statusCode, (502 ... 504).contains(code), gatewayRetries < 2 {
+                    gatewayRetries += 1
+                    try await Task.sleep(seconds: TimeInterval(gatewayRetries))
+                    continue
+                }
+                if step.status.isServiceFailure {
+                    throw HostCommands.Failure(message: step.status.failureMessage(stage: "Xcode token request failed"))
+                }
+                if try await retryAuthentication(
                     step.status,
                     attempt: attempt,
-                    altDSID: material.alternateDSID,
+                    authURL: &authURL,
+                    stage: .appTokens(altDSID: material.alternateDSID),
                     anisette: anisette
                 ) {
-                    if let redirect = retryURL {
-                        authURL = redirect
-                    }
+                    attempt += 1
                     continue
                 }
 
                 if let token = step.token, !token.isEmpty {
+                    clock.observe(step.status.httpResponse)
                     return token
                 }
-                throw TokenFetchFailure(
-                    message: step.status.failureMessage(
-                        stage: "Xcode token request failed",
-                        fallback: "Apple did not return a token"
-                    )
-                )
+                throw TokenFetchFailure(message: step.status.failureMessage(stage: "Xcode token request failed"))
             }
-            throw HostCommands.Failure(message: "Xcode token request failed after retrying Anisette synchronization")
         }
 
         private struct AppTokenStepResult: Sendable {
@@ -436,6 +446,7 @@
             identity: AnisetteIdentity,
             clock: ServerClock
         ) async throws -> AppTokenStepResult {
+            try Task.checkCancellation()
             let metadata = makeRequestMetadata(identity: identity, clock: clock, mode: .appTokens)
             let checksum = appTokensChecksum(
                 sessionKey: material.sessionKey,
@@ -454,7 +465,12 @@
                     "cpd": metadata.cpd,
                 ],
             ]
-            let requestBody = try PropertyListSerialization.data(fromPropertyList: body, format: .xml, options: 0)
+            let requestBody: Data
+            do {
+                requestBody = try PropertyListSerialization.data(fromPropertyList: body, format: .xml, options: 0)
+            } catch {
+                throw (error as NSError).appleServiceFailure("Encoding the Xcode token request")
+            }
 
             // GrandSlam rejects reused keep-alive connections across requests.
             let configuration = URLSessionConfiguration.ephemeral
@@ -474,80 +490,45 @@
                 request.setValue(value, forHTTPHeaderField: key)
             }
             request.setValue(identity.macClientInfo, forHTTPHeaderField: "X-MMe-Client-Info")
-            request.setValue(xcodeTokenUserAgent, forHTTPHeaderField: "User-Agent")
+            request.setValue(identity.userAgent ?? xcodeTokenUserAgent, forHTTPHeaderField: "User-Agent")
             request.setValue("text/x-xml-plist", forHTTPHeaderField: "Content-Type")
             request.setValue("*/*", forHTTPHeaderField: "Accept")
             request.setValue("close", forHTTPHeaderField: "Connection")
 
-            let (data, rawResponse) = try await session.data(for: request)
-            guard let response = rawResponse as? HTTPURLResponse else {
-                throw URLError(.badServerResponse)
+            let response = try await AppleServiceResponse(for: request, in: session, operation: "Xcode token request")
+            let plist: [String: Any]
+            do {
+                plist = try gsaPropertyList(response.data)
+            } catch {
+                var status = GSAStatus(response: response)
+                if response.succeeded { status.details.append(error.diagnosticMessage) }
+                return AppTokenStepResult(token: nil, status: status)
             }
-
-            let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
-            let responseDict = (plist?["Response"] as? [String: Any]) ?? plist
-            let statusDict = (responseDict?["Status"] as? [String: Any]) ?? (plist?["Status"] as? [String: Any])
-            let status = GSAStatus(
-                dictionary: statusDict,
-                httpResponse: response,
-                fallbackDetails: plist == nil ? "Unexpected non-plist response" : nil
-            )
-
-            guard (200 ..< 300).contains(response.statusCode),
-                  status.hsc == nil || status.hsc == 200,
-                  status.ec == nil || status.ec == 0
-            else {
+            let payload = (plist["Response"] as? [String: Any]) ?? plist
+            var status = GSAStatus(dictionary: plist, response: response)
+            guard response.succeeded, !status.failed else {
                 return AppTokenStepResult(token: nil, status: status)
             }
 
-            guard let encryptedToken = responseDict?["et"] as? Data else {
-                return AppTokenStepResult(
-                    token: nil,
-                    status: GSAStatus(
-                        dictionary: statusDict,
-                        httpResponse: response,
-                        fallbackDetails: "Response did not include encrypted token data"
-                    )
-                )
+            guard let encrypted = payload["et"] as? Data else {
+                status.details.append("Missing encrypted token data (et)")
+                return AppTokenStepResult(token: nil, status: status)
             }
-
             do {
-                let decrypted = try decryptAppTokens(encryptedToken, sessionKey: material.sessionKey)
-                guard let decryptedPlist = try PropertyListSerialization.propertyList(
-                    from: decrypted,
-                    format: nil
-                ) as? [String: Any] else {
-                    return AppTokenStepResult(
-                        token: nil,
-                        status: GSAStatus(
-                            dictionary: statusDict,
-                            httpResponse: response,
-                            fallbackDetails: "Decrypted app token payload was not a plist dictionary"
-                        )
-                    )
+                let decrypted = try decryptAppTokens(encrypted, sessionKey: material.sessionKey)
+                let tokens = try gsaPropertyList(decrypted)
+                if let code = gsaInteger(tokens["status-code"]), code != 200 {
+                    status.details.append("App token status-code=\(code)")
+                    if let message = tokens["status-message"] as? String { status.details.append(message) }
+                    return AppTokenStepResult(token: nil, status: status)
                 }
-                if let innerStatus = gsaInteger(decryptedPlist["status-code"]), innerStatus != 200 {
-                    return AppTokenStepResult(
-                        token: nil,
-                        status: GSAStatus(
-                            dictionary: statusDict,
-                            httpResponse: response,
-                            fallbackDetails: "Decrypted app token payload returned status-code=\(innerStatus)"
-                        )
-                    )
-                }
-                let tokens = decryptedPlist["t"] as? [String: Any]
-                let token = (tokens?[xcodeServiceIdentifier] as? [String: Any])?["token"] as? String
+                let apps = tokens["t"] as? [String: Any]
+                let token = (apps?[xcodeServiceIdentifier] as? [String: Any])?["token"] as? String
+                if token?.isEmpty != false { status.details.append("Missing token for \(xcodeServiceIdentifier)") }
                 return AppTokenStepResult(token: token, status: status)
             } catch {
-                return AppTokenStepResult(
-                    token: nil,
-                    status: GSAStatus(
-                        dictionary: statusDict,
-                        httpResponse: response,
-                        fallbackDetails: "Failed to decrypt app token payload: \(error.localizedDescription)"
-                    )
-                )
+                status.details.append("Decoding the app token payload: \(error.diagnosticMessage)")
+                return AppTokenStepResult(token: nil, status: status)
             }
         }
 
@@ -589,45 +570,64 @@
             )
         }
 
-        private static func handleAnisetteOrRedirectStatus(
+        private enum AuthenticationStage {
+            case srp
+            case appTokens(altDSID: String)
+        }
+
+        private enum AuthKitAction: Int {
+            case reprovision = 433
+            case sync = 434
+            case switchURL = 435
+            case retry = 436
+        }
+
+        private static func retryAuthentication(
             _ status: GSAStatus,
             attempt: Int,
-            altDSID: String?,
+            authURL: inout URL,
+            stage: AuthenticationStage,
             anisette: any AnisetteProvider
-        ) async throws -> URL?? {
-            guard attempt < 3 else {
-                if status.hsc == 433, let advice = anisette.rejectionAdvice {
-                    throw HostCommands.Failure(message: advice)
+        ) async throws -> Bool {
+            guard !status.isServiceFailure else { return false }
+            let virtualMacSRP = if case .srp = stage { anisette is VirtualMacAnisette } else { false }
+            let action = virtualMacSRP && status.ec == -29004 ? .reprovision : status.hsc.flatMap(AuthKitAction.init)
+            guard let action else { return false }
+            guard attempt < (virtualMacSRP ? 6 : 4) else {
+                if action == .reprovision, let advice = anisette.rejectionAdvice {
+                    throw HostCommands.Failure(message: "\(advice)\n\(status.failureMessage(stage: "Anisette provisioning"))")
                 }
-                return nil
+                return false
             }
-            // AuthKit status codes: 433 reprovisions Anisette, 434 resyncs with X-Apple-I-MD-DATA,
-            // and 435 switches AKURLBag using opaque X-Apple-I-Data.
-            switch status.hsc {
-            case 433:
-                try await anisette.reprovision()
-                return .some(nil)
-            case 434:
-                if let simData = status.anisetteSyncData {
+            if virtualMacSRP { try await Task.sleep(seconds: 2) }
+            try Task.checkCancellation()
+            do {
+                switch action {
+                case .reprovision:
+                    try await anisette.reprovision()
+                case .sync:
+                    guard let simData = status.anisetteSyncData else {
+                        throw HostCommands.Failure(message: "Missing or invalid X-Apple-I-MD-DATA")
+                    }
                     try await anisette.sync(simData: simData)
-                    return .some(nil)
+                case .switchURL:
+                    guard let switchData = status.urlSwitchData, !switchData.isEmpty else {
+                        throw HostCommands.Failure(message: "Missing X-Apple-I-Data")
+                    }
+                    if let directURL = validatedHTTPSURL(from: switchData) {
+                        authURL = directURL
+                    } else {
+                        let altDSID: String? = if case let .appTokens(id) = stage { id } else { nil }
+                        guard let url = try await anisette.switchAuthURL(using: switchData, altDSID: altDSID) else { return false }
+                        authURL = url
+                    }
+                case .retry:
+                    break
                 }
-                return nil
-            case 435:
-                guard let switchData = status.urlSwitchData, !switchData.isEmpty else {
-                    return nil
-                }
-                if let directURL = validatedHTTPSURL(from: switchData) {
-                    return .some(directURL)
-                }
-                if let switchedURL = await anisette.switchAuthURL(using: switchData, altDSID: altDSID) {
-                    return .some(switchedURL)
-                }
-                return nil
-            case 436:
-                return .some(nil)
-            default:
-                return nil
+                return true
+            } catch {
+                guard !(error is CancellationError) else { throw error }
+                throw HostCommands.Failure(message: "\(status.failureMessage(stage: "Apple Account authentication"))\n\(error.diagnosticMessage)")
             }
         }
 
@@ -648,7 +648,7 @@
             authMethod: String?,
             anisette: any AnisetteProvider,
             clock: ServerClock,
-            prompt: any XcodeAccountAuthPrompt
+            prompt: any AppleDeveloperPrompt
         ) async throws -> TwoFactorOutcome {
             let configuration = URLSessionConfiguration.ephemeral
             configuration.timeoutIntervalForRequest = 60
@@ -662,107 +662,77 @@
             let validateCodeURL = initialMaterial.authURL.appendingPathComponent("validate")
             var action: VerificationAction = authMethod == "secondaryAuth" ? .sms : .resend
             var sentToDevices = false
+            var deviceFailure: VerificationFailure?
             while true {
                 try Task.checkCancellation()
-                let code: String
                 switch action {
                 case .sms:
-                    return try await completeSMSTwoFactor(
-                        material: initialMaterial,
-                        anisette: anisette,
-                        clock: clock,
-                        session: session,
-                        continuationHeaders: &continuationHeaders,
-                        sessionHeaders: &sessionHeaders,
-                        prompt: prompt
-                    )
-                case .resend:
-                    let (_, triggerResponse) = try await performGSAHTTPRequest(
-                        url: trustedDeviceURL,
-                        method: "GET",
-                        accept: "application/x-buddyml",
-                        contentType: nil,
-                        body: nil,
-                        extraHeaders: [:],
-                        material: initialMaterial,
-                        anisette: anisette,
-                        clock: clock,
-                        session: session,
-                        continuationHeaders: &continuationHeaders,
-                        sessionHeaders: &sessionHeaders
-                    )
-                    if triggerResponse.statusCode >= 400 {
-                        if sentToDevices {
-                            throw HostCommands.Failure(
-                                message: formatHTTPError(stage: "Trusted device verification failed", response: triggerResponse)
-                            )
-                        }
-                        action = .sms
-                    } else {
-                        sentToDevices = true
-                        try await prompt.inform("A verification code has been sent to your trusted devices.")
-                        action = try await prompt.verificationCode(allowSMS: true, incorrect: false)
-                    }
-                    continue
-                case let .code(value):
-                    code = value
-                }
-
-                let (data, response) = try await performGSAHTTPRequest(
-                    url: validateCodeURL,
-                    method: "GET",
-                    accept: "application/x-plist",
-                    contentType: nil,
-                    body: nil,
-                    extraHeaders: ["security-code": code],
-                    material: initialMaterial,
-                    anisette: anisette,
-                    clock: clock,
-                    session: session,
-                    continuationHeaders: &continuationHeaders,
-                    sessionHeaders: &sessionHeaders
-                )
-
-                if let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] {
-                    let status = ((plist["Response"] as? [String: Any])?["Status"] as? [String: Any])
-                        ?? (plist["Status"] as? [String: Any])
-                        ?? plist
-                    if let errorCode = gsaInteger(status["ec"]), errorCode != 0 {
-                        if errorCode == invalidSecurityCodeError {
-                            action = try await prompt.verificationCode(allowSMS: true, incorrect: true)
-                            continue
-                        }
-                        let message = (status["em"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-                        let ed = (status["ed"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-                        throw HostCommands.Failure(
-                            message: formatHTTPError(
-                                stage: "Trusted device verification failed",
-                                response: response,
-                                hsc: gsaInteger(status["hsc"]),
-                                code: errorCode,
-                                subCode: gsaInteger(status["sec"]),
-                                detail: message,
-                                errorDescription: ed
-                            )
+                    do {
+                        return try await completeSMSTwoFactor(
+                            material: initialMaterial,
+                            anisette: anisette,
+                            clock: clock,
+                            session: session,
+                            continuationHeaders: &continuationHeaders,
+                            sessionHeaders: &sessionHeaders,
+                            prompt: prompt
                         )
+                    } catch {
+                        guard let deviceFailure, !(error is CancellationError) else { throw error }
+                        throw HostCommands.Failure(message: "\(deviceFailure.message)\n\(error.diagnosticMessage)")
                     }
-                }
-
-                guard (200 ..< 300).contains(response.statusCode) else {
-                    if response.statusCode == 400 || response.statusCode == 401 {
-                        action = try await prompt.verificationCode(allowSMS: true, incorrect: true)
+                case .resend:
+                    do {
+                        try await performGSAHTTPRequest(
+                            operation: "Trusted device verification request",
+                            url: trustedDeviceURL,
+                            method: "GET",
+                            accept: "application/x-buddyml",
+                            contentType: nil,
+                            body: nil,
+                            extraHeaders: [:],
+                            material: initialMaterial,
+                            anisette: anisette,
+                            clock: clock,
+                            session: session,
+                            continuationHeaders: &continuationHeaders,
+                            sessionHeaders: &sessionHeaders
+                        )
+                    } catch let failure as VerificationFailure where !sentToDevices {
+                        deviceFailure = failure
+                        action = .sms
                         continue
                     }
-                    throw HostCommands.Failure(
-                        message: formatHTTPError(
-                            stage: "Trusted device verification failed",
-                            response: response
+                    sentToDevices = true
+                    try await prompt.verificationCodeSent(to: nil)
+                    action = try await prompt.verificationCode(allowSMS: true, incorrect: false)
+                case let .code(code):
+                    do {
+                        let response = try await performGSAHTTPRequest(
+                            operation: "Trusted device verification",
+                            url: validateCodeURL,
+                            method: "GET",
+                            accept: "application/x-plist",
+                            contentType: nil,
+                            body: nil,
+                            extraHeaders: ["security-code": code],
+                            material: initialMaterial,
+                            anisette: anisette,
+                            clock: clock,
+                            session: session,
+                            continuationHeaders: &continuationHeaders,
+                            sessionHeaders: &sessionHeaders
                         )
-                    )
+                        return applySecondaryAuthHeaders(from: response.http, to: initialMaterial)
+                    } catch let failure as VerificationFailure where failure.incorrectCode {
+                        action = try await prompt.verificationCode(allowSMS: true, incorrect: true)
+                    }
                 }
-
-                return applySecondaryAuthHeaders(from: response, to: initialMaterial)
             }
+        }
+
+        private struct SMSOptions: Decodable {
+            let trustedPhoneNumbers: [TrustedPhoneNumber]
         }
 
         private static func completeSMSTwoFactor(
@@ -772,9 +742,10 @@
             session: URLSession,
             continuationHeaders: inout [String: String],
             sessionHeaders: inout [String: String],
-            prompt: any XcodeAccountAuthPrompt
+            prompt: any AppleDeveloperPrompt
         ) async throws -> TwoFactorOutcome {
-            let (authData, authResponse) = try await performGSAHTTPRequest(
+            let authResponse = try await performGSAHTTPRequest(
+                operation: "SMS verification setup",
                 url: smsAuthURL,
                 method: "GET",
                 accept: "application/json",
@@ -789,25 +760,9 @@
                 sessionHeaders: &sessionHeaders
             )
 
-            let phones = parseTrustedPhoneNumbers(from: authData)
+            let phones = try authResponse.decode(SMSOptions.self).trustedPhoneNumbers
             guard !phones.isEmpty else {
-                if let serviceError = parseJSONServiceError(from: authData) {
-                    throw HostCommands.Failure(
-                        message: formatHTTPError(
-                            stage: "SMS verification setup failed",
-                            response: authResponse,
-                            code: serviceError.code,
-                            detail: serviceError.text
-                        )
-                    )
-                }
-                throw HostCommands.Failure(
-                    message: formatHTTPError(
-                        stage: "SMS verification setup failed",
-                        response: authResponse,
-                        detail: "No trusted phone numbers are available"
-                    )
-                )
+                throw authResponse.failure("No trusted phone numbers are available")
             }
 
             let selectedPhone: TrustedPhoneNumber = if phones.count == 1 {
@@ -821,7 +776,8 @@
                     "phoneNumber": ["id": selectedPhone.id],
                     "mode": "sms",
                 ])
-                let (sendData, sendResponse) = try await performGSAHTTPRequest(
+                try await performGSAHTTPRequest(
+                    operation: "SMS verification request",
                     url: smsRequestURL,
                     method: "PUT",
                     accept: "application/json",
@@ -835,27 +791,16 @@
                     continuationHeaders: &continuationHeaders,
                     sessionHeaders: &sessionHeaders
                 )
-                guard (200 ..< 300).contains(sendResponse.statusCode) else {
-                    let serviceError = parseJSONServiceError(from: sendData)
-                    throw HostCommands.Failure(
-                        message: formatHTTPError(
-                            stage: "SMS verification send failed",
-                            response: sendResponse,
-                            code: serviceError?.code,
-                            detail: serviceError?.text ?? "Failed to send SMS verification code"
-                        )
-                    )
-                }
             }
 
-            if phones.count > 1 || authResponse.statusCode != 201 {
+            if phones.count > 1 || authResponse.http.statusCode != 201 {
                 try await sendCode()
             }
             var incorrect = false
             while true {
                 try Task.checkCancellation()
                 if !incorrect {
-                    try await prompt.inform("A verification code has been sent to \(selectedPhone.displayNumber).")
+                    try await prompt.verificationCodeSent(to: selectedPhone)
                 }
                 let code: String
                 switch try await prompt.verificationCode(allowSMS: false, incorrect: incorrect) {
@@ -872,42 +817,39 @@
                     "securityCode": ["code": code],
                     "mode": "sms",
                 ])
-                let (verifyData, verifyResponse) = try await performGSAHTTPRequest(
-                    url: smsVerifyURL,
-                    method: "POST",
-                    accept: "application/json",
-                    contentType: "application/json",
-                    body: verifyBody,
-                    extraHeaders: [:],
-                    material: initialMaterial,
-                    anisette: anisette,
-                    clock: clock,
-                    session: session,
-                    continuationHeaders: &continuationHeaders,
-                    sessionHeaders: &sessionHeaders
-                )
-
-                let serviceError = parseJSONServiceError(from: verifyData)
-                if serviceError?.code == invalidSecurityCodeError || verifyResponse.statusCode == 400 || verifyResponse.statusCode == 401 {
-                    incorrect = true
-                    continue
-                }
-                guard serviceError == nil, (200 ..< 300).contains(verifyResponse.statusCode) else {
-                    throw HostCommands.Failure(
-                        message: formatHTTPError(
-                            stage: "SMS verification failed",
-                            response: verifyResponse,
-                            code: serviceError?.code,
-                            detail: serviceError?.text
-                        )
+                do {
+                    let response = try await performGSAHTTPRequest(
+                        operation: "SMS verification",
+                        url: smsVerifyURL,
+                        method: "POST",
+                        accept: "application/json",
+                        contentType: "application/json",
+                        body: verifyBody,
+                        extraHeaders: [:],
+                        material: initialMaterial,
+                        anisette: anisette,
+                        clock: clock,
+                        session: session,
+                        continuationHeaders: &continuationHeaders,
+                        sessionHeaders: &sessionHeaders
                     )
+                    return applySecondaryAuthHeaders(from: response.http, to: initialMaterial)
+                } catch let failure as VerificationFailure where failure.incorrectCode {
+                    incorrect = true
                 }
-
-                return applySecondaryAuthHeaders(from: verifyResponse, to: initialMaterial)
             }
         }
 
+        private struct VerificationFailure: LocalizedError {
+            let message: String
+            let incorrectCode: Bool
+
+            var errorDescription: String? { message }
+        }
+
+        @discardableResult
         private static func performGSAHTTPRequest(
+            operation: String,
             url: URL,
             method: String,
             accept: String,
@@ -920,7 +862,7 @@
             session: URLSession,
             continuationHeaders: inout [String: String],
             sessionHeaders: inout [String: String]
-        ) async throws -> (Data, HTTPURLResponse) {
+        ) async throws -> AppleServiceResponse {
             let identity = try await anisette.fetchIdentity()
             let metadata = makeRequestMetadata(identity: identity, clock: clock, mode: .twoFactor)
 
@@ -933,6 +875,7 @@
                 request.setValue(value, forHTTPHeaderField: key)
             }
             request.setValue(identity.clientInfo, forHTTPHeaderField: "X-MMe-Client-Info")
+            request.setValue(identity.userAgent, forHTTPHeaderField: "User-Agent")
             request.setValue(metadata.acceptLanguage, forHTTPHeaderField: "Accept-Language")
             request.setValue(
                 Data("\(material.alternateDSID):\(material.gsIdmsToken)".utf8).base64EncodedString(),
@@ -959,12 +902,8 @@
                 request.setValue(value, forHTTPHeaderField: key)
             }
 
-            let (data, rawResponse) = try await session.data(for: request)
-            guard let response = rawResponse as? HTTPURLResponse else {
-                throw URLError(.badServerResponse)
-            }
-            clock.observe(response)
-            for (rawKey, rawValue) in response.allHeaderFields {
+            let response = try await AppleServiceResponse(for: request, in: session, operation: operation)
+            for (rawKey, rawValue) in response.http.allHeaderFields {
                 guard let key = rawKey as? String,
                       let value = rawValue as? String
                 else {
@@ -977,7 +916,27 @@
                     sessionHeaders[canonical] = value
                 }
             }
-            return (data, response)
+            let plist: [String: Any]?
+            if response.succeeded, accept == "application/x-plist", !response.data.isEmpty {
+                do {
+                    plist = try gsaPropertyList(response.data)
+                } catch {
+                    throw response.failure(error.diagnosticMessage)
+                }
+            } else {
+                plist = try? gsaPropertyList(response.data)
+            }
+            let status = GSAStatus(dictionary: plist, response: response)
+            guard response.succeeded, !status.failed else {
+                let message = status.failureMessage(stage: operation)
+                if status.isServiceFailure { throw HostCommands.Failure(message: message) }
+                throw VerificationFailure(
+                    message: message,
+                    incorrectCode: status.ec == AppleServiceResponse.invalidSecurityCodeError || response.incorrectVerificationCode
+                )
+            }
+            clock.observe(response.http)
+            return response
         }
 
         // AKMasterToken only accepts an update when all three headers are present; token headers encode
@@ -987,7 +946,6 @@
             to initialMaterial: MasterTokenMaterial
         ) -> TwoFactorOutcome {
             var material = initialMaterial
-            var updated = false
 
             if let altDSID = response.value(forHTTPHeaderField: "X-Apple-I-AltDSID"), !altDSID.isEmpty {
                 material.alternateDSID = altDSID
@@ -1001,7 +959,6 @@
                 material.gsIdmsToken = identity.token
                 material.sessionKey = newSK
                 material.encryptedSessionKey = newC
-                updated = true
             }
             if let hb = decodeColonTokenHeader(response.value(forHTTPHeaderField: "X-Apple-HB-Token")) {
                 material.heartbeatToken = hb.token
@@ -1021,11 +978,7 @@
                 }
             }
 
-            return TwoFactorOutcome(
-                material: material,
-                updatedMasterToken: updated,
-                directXcodeToken: directXcodeToken
-            )
+            return TwoFactorOutcome(material: material, directXcodeToken: directXcodeToken)
         }
 
         private static func decodeColonTokenHeader(_ value: String?) -> (name: String, token: String)? {
@@ -1039,83 +992,6 @@
                 return nil
             }
             return (String(parts[0]), String(parts[1]))
-        }
-
-        private static func parseTrustedPhoneNumbers(from data: Data) -> [TrustedPhoneNumber] {
-            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let entries = json["trustedPhoneNumbers"] as? [[String: Any]]
-            else {
-                return []
-            }
-            return entries.compactMap { entry in
-                guard let id = entry["id"] as? Int else { return nil }
-                let display = (entry["numberWithDialCode"] as? String)
-                    ?? (entry["obfuscatedNumber"] as? String)
-                    ?? (entry["number"] as? String)
-                    ?? "Phone #\(id)"
-                return TrustedPhoneNumber(id: id, displayNumber: display)
-            }
-        }
-
-        private struct JSONServiceError {
-            let text: String?
-            let code: Int?
-        }
-
-        private static func parseJSONServiceError(from data: Data) -> JSONServiceError? {
-            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let errors = json["serviceErrors"] as? [[String: Any]],
-                  let first = errors.first
-            else {
-                return nil
-            }
-            let code = gsaInteger(first["code"])
-            let text = (first["message"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-                ?? (first["title"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            guard text != nil || (code != nil && code != 0) else {
-                return nil
-            }
-            return JSONServiceError(text: text, code: code)
-        }
-
-        private static func formatHTTPError(
-            stage: String,
-            response: HTTPURLResponse,
-            hsc: Int? = nil,
-            code: Int? = nil,
-            subCode: Int? = nil,
-            detail: String? = nil,
-            errorDescription: String? = nil
-        ) -> String {
-            var http = "HTTP \(response.statusCode)"
-            if let mimeType = response.mimeType, !mimeType.isEmpty {
-                http += " \(mimeType)"
-            }
-            var tags = [http]
-            if let hsc {
-                tags.append("hsc=\(hsc)")
-            }
-            if let code, code != 0 {
-                tags.append("ec=\(code)")
-            }
-            if let subCode, subCode != 0 {
-                tags.append("sec=\(subCode)")
-            }
-            let prefix = "\(stage) (\(tags.joined(separator: ", ")))"
-            let combined: String? = switch (detail, errorDescription) {
-            case let (em?, ed?) where !em.isEmpty && !ed.isEmpty && ed != em:
-                "\(em) [ed: \(ed)]"
-            case let (em?, _) where !em.isEmpty:
-                em
-            case let (_, ed?) where !ed.isEmpty:
-                ed
-            default:
-                nil
-            }
-            if let combined {
-                return "\(prefix): \(combined)"
-            }
-            return prefix
         }
 
         // MARK: - Request Metadata & Helpers
@@ -1156,6 +1032,10 @@
             headers["X-Apple-I-Locale"] = localeID
             headers["X-MMe-Country"] = countryCode
             headers["X-Apple-I-TimeZone"] = timeZone
+            headers["X-Apple-Client-App-Name"] = "Xcode"
+            headers["X-Apple-I-Client-Bundle-Id"] = "com.apple.dt.Xcode"
+            headers["X-Apple-App-Info"] = xcodeServiceIdentifier
+            headers["X-Xcode-Version"] = "27.0 (27A5218g)"
 
             var cpd: [String: Any] = [:]
             for (key, value) in identity.headers
@@ -1169,6 +1049,7 @@
             cpd["X-Mme-Device-Id"] = identity.deviceID
             cpd["X-Apple-I-Request-UUID"] = requestUUID
             cpd["pbe"] = false
+            cpd["capp"] = "Xcode"
 
             switch mode {
             case .srp:
@@ -1216,24 +1097,30 @@
                 : "US"
             return ("\(language)_\(country)", country, language)
         }
+    }
 
-        private static func runBlocking<T: Sendable>(
-            _ work: @escaping @Sendable () throws -> T
-        ) async throws -> T {
-            try await withCheckedThrowingContinuation { continuation in
-                DispatchQueue.global(qos: .userInitiated).async {
-                    do {
-                        let result = try work()
-                        continuation.resume(returning: result)
-                    } catch {
-                        continuation.resume(throwing: error)
-                    }
-                }
+    private nonisolated func runBlocking<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(returning: work())
             }
         }
     }
 
     // MARK: - GSA Status
+
+    private nonisolated func gsaPropertyList(_ data: Data) throws -> [String: Any] {
+        let value: Any
+        do {
+            value = try PropertyListSerialization.propertyList(from: data, format: nil)
+        } catch {
+            throw (error as NSError).appleServiceFailure("Decoding the GrandSlam property list")
+        }
+        guard let plist = value as? [String: Any] else {
+            throw HostCommands.Failure(message: "Expected a property list dictionary")
+        }
+        return plist
+    }
 
     private nonisolated func gsaInteger(_ value: Any?) -> Int? {
         if let int = value as? Int {
@@ -1250,76 +1137,53 @@
         let ec: Int?
         let sec: Int?
         let httpResponse: HTTPURLResponse?
-        let serverMessage: String?
-        let errorDescription: String?
-        let fallbackDetails: String?
         let au: String?
         let anisetteSyncData: Data?
         let urlSwitchData: String?
+        var details: [String] = []
 
-        func failureMessage(stage: String, fallback: String) -> String {
-            var tags: [String] = []
-            if let response = httpResponse {
-                var http = "HTTP \(response.statusCode)"
-                if let mimeType = response.mimeType, !mimeType.isEmpty {
-                    http += " \(mimeType)"
-                }
-                tags.append(http)
-            }
-            if let hsc {
-                tags.append("hsc=\(hsc)")
-            }
-            if let ec, ec != 0 {
-                tags.append("ec=\(ec)")
-            }
-            if let sec, sec != 0 {
-                tags.append("sec=\(sec)")
-            }
-            let prefix = tags.isEmpty ? stage : "\(stage) (\(tags.joined(separator: ", ")))"
-            let detail = switch (serverMessage, errorDescription) {
-            case let (em?, ed?) where ed != em:
-                "\(em) [ed: \(ed)]"
-            case let (em?, _):
-                em
-            case let (nil, ed?):
-                ed
-            case (nil, nil):
-                fallbackDetails ?? fallback
-            }
-            return "\(prefix): \(detail)"
+        var failed: Bool {
+            if let httpResponse, !(200 ..< 300).contains(httpResponse.statusCode) { return true }
+            if let hsc, hsc != 0, !(200 ..< 300).contains(hsc) { return true }
+            return (ec ?? 0) != 0
         }
 
-        init(
-            dictionary: [String: Any]? = nil,
-            httpResponse explicitResponse: HTTPURLResponse? = nil,
-            error: CFError? = nil,
-            fallbackDetails explicitFallback: String? = nil
-        ) {
-            var status = dictionary ?? [:]
-            var cause = error as Error? as NSError?
-            var response = explicitResponse
-            var details: [String] = []
-            if let explicitFallback, !explicitFallback.isEmpty {
-                details.append(explicitFallback)
-            }
-            while let current = cause {
-                if response == nil {
-                    response = current.userInfo.values.first { $0 is HTTPURLResponse } as? HTTPURLResponse
+        var isServiceFailure: Bool {
+            [httpResponse?.statusCode, hsc].contains { $0 == 429 || (500 ..< 600).contains($0 ?? 0) }
+        }
+
+        func failureMessage(stage: String) -> String {
+            var tags: [String] = []
+            if let httpResponse { tags.append(httpResponse.responseSummary) }
+            if let hsc { tags.append("hsc=\(hsc)") }
+            if let ec, ec != 0 { tags.append("ec=\(ec)") }
+            if let sec, sec != 0 { tags.append("sec=\(sec)") }
+            let prefix = tags.isEmpty ? stage : "\(stage) (\(tags.joined(separator: ", ")))"
+            return ([prefix] + details).joined(separator: "\n")
+        }
+
+        init(dictionary: [String: Any]? = nil, response: AppleServiceResponse) {
+            self.init(dictionary: dictionary, http: response.http)
+            details += response.errors.map(\.message)
+        }
+
+        init(dictionary: [String: Any]? = nil, http response: HTTPURLResponse? = nil, error: CFError? = nil) {
+            let payload = (dictionary?["Response"] as? [String: Any]) ?? dictionary
+            var status = (payload?["Status"] as? [String: Any]) ?? (dictionary?["Status"] as? [String: Any]) ?? payload ?? [:]
+            var http = response
+            let causes = (error as Error? as NSError?)?.appleServiceDiagnostics ?? []
+            for (current, message) in causes {
+                if http == nil {
+                    http = current.userInfo.values.first { $0 is HTTPURLResponse } as? HTTPURLResponse
                 }
                 if let fields = current.userInfo["Status"] as? [String: Any] {
                     status.merge(fields) { value, _ in value }
                 }
-                let message = (current.userInfo[kCFErrorDescriptionKey as String] as? String)
-                    ?? (current.userInfo[NSDebugDescriptionErrorKey] as? String)
-                    ?? current.localizedDescription
-                if message != details.last {
-                    details.append(message)
-                }
-                cause = current.userInfo[NSUnderlyingErrorKey] as? NSError
+                details.append(message)
             }
 
-            httpResponse = response
-            let headerHSC = response.flatMap { (433 ... 436).contains($0.statusCode) ? $0.statusCode : nil }
+            httpResponse = http
+            let headerHSC = http.flatMap { (433 ... 436).contains($0.statusCode) ? $0.statusCode : nil }
             hsc = gsaInteger(status["hsc"]) ?? headerHSC
             ec = gsaInteger(status["ec"])
             sec = gsaInteger(status["sec"])
@@ -1327,17 +1191,19 @@
             if let raw = status["X-Apple-I-MD-DATA"] as? Data {
                 anisetteSyncData = raw
             } else if let encoded = (status["X-Apple-I-MD-DATA"] as? String)
-                ?? response?.value(forHTTPHeaderField: "X-Apple-I-MD-DATA")
+                ?? http?.value(forHTTPHeaderField: "X-Apple-I-MD-DATA")
             {
                 anisetteSyncData = Data(base64Encoded: encoded)
             } else {
                 anisetteSyncData = nil
             }
             urlSwitchData = (status["X-Apple-I-Data"] as? String)
-                ?? response?.value(forHTTPHeaderField: "X-Apple-I-Data")
-            serverMessage = (status["em"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            errorDescription = (status["ed"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            fallbackDetails = details.isEmpty ? nil : details.joined(separator: ": ")
+                ?? http?.value(forHTTPHeaderField: "X-Apple-I-Data")
+            for key in ["ed", "em"] {
+                if let text = status[key] as? String, !text.isEmpty, !details.contains(text) {
+                    details.insert(text, at: 0)
+                }
+            }
         }
     }
 
@@ -1378,10 +1244,10 @@
         }
 
         func observe(_ response: HTTPURLResponse?, referenceDate: Date = Date()) {
-            guard let rawDate = response?.value(forHTTPHeaderField: "Date")?
-                .trimmingCharacters(in: .whitespacesAndNewlines),
-                !rawDate.isEmpty,
-                let serverDate = Self.parseHTTPDate(rawDate)
+            guard let response, (200 ..< 300).contains(response.statusCode),
+                  let rawDate = response.value(forHTTPHeaderField: "Date")?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !rawDate.isEmpty,
+                  let serverDate = Self.parseHTTPDate(rawDate)
             else {
                 return
             }
@@ -1412,6 +1278,26 @@
 
     // MARK: - AppleIDAuthSupport C ABI
 
+    @objc private nonisolated protocol AppleIDAuthSession: URLSessionDelegate {
+        @objc(setURLSession:)
+        func setSession(_ session: URLSession)
+
+        @objc(requestWithURL:data:clientInfo:proxiedClientInfo:companionClientInfo:appleITeamId:appleIClientId:additionalHeaders:)
+        func request(
+            url: URL, data: CFDictionary, clientInfo: String, proxiedClientInfo: String?, companionClientInfo: String?,
+            teamID: String?, clientID: String?, additionalHeaders: [String: String]
+        ) -> (any AppleIDAuthRequest)?
+
+        func invalidateAndCancel()
+    }
+
+    @objc private nonisolated protocol AppleIDAuthRequest {
+        var task: URLSessionDataTask { get }
+        var sema: DispatchSemaphore { get }
+        var data: Data? { get }
+        var error: NSError? { get }
+    }
+
     private nonisolated struct AppleIDAuthSupportAPI: @unchecked Sendable {
         typealias CreateFn = @convention(c) (
             UInt8, CFDictionary?, UnsafeMutablePointer<Unmanaged<CFError>?>?
@@ -1430,27 +1316,108 @@
         let authenticate: AuthenticateFn
         let copyProvidedData: CopyProvidedDataFn
         let getStatus: GetStatusFn
+        let virtualMac: VirtualMacSRP?
 
-        private nonisolated(unsafe) static let handle = dlopen(
-            "/System/Library/PrivateFrameworks/AppleIDAuthSupport.framework/AppleIDAuthSupport",
-            RTLD_NOW
-        )
+        /// AppleIDAuthSupportAuthenticate only forwards X- headers. AIASSession preserves the
+        /// framework's trust checks while its URLSessionConfiguration supplies the Mac's User-Agent.
+        struct VirtualMacSRP {
+            typealias Step = @convention(c) (
+                UnsafeMutableRawPointer, CFDictionary?, UnsafeMutablePointer<Unmanaged<CFDictionary>?>,
+                UnsafeMutablePointer<Unmanaged<CFError>?>
+            ) -> UInt8
+            typealias State = @convention(c) (UnsafeMutableRawPointer) -> UInt8
 
-        static func load() throws -> AppleIDAuthSupportAPI {
-            guard let handle else {
-                throw HostCommands.Failure(message: "AppleIDAuthSupport is unavailable")
+            let sessionClass: NSObject.Type
+            let step: Step
+            let isDone: State
+            let success: State
+
+            func authenticate(
+                _ authData: UnsafeMutableRawPointer, url: URL, clientInfo: String, userAgent: String, headers: [String: String]
+            ) async throws -> (Bool, GSAStatus) {
+                let configuration = URLSessionConfiguration.ephemeral
+                configuration.timeoutIntervalForRequest = 60
+                configuration.timeoutIntervalForResource = 120
+                configuration.httpAdditionalHeaders = ["User-Agent": userAgent]
+
+                var payload: [String: Any]?
+                var http: HTTPURLResponse?
+                var error: Unmanaged<CFError>?
+                while isDone(authData) == 0 {
+                    try Task.checkCancellation()
+                    var output: Unmanaged<CFDictionary>?
+                    let advanced = step(authData, payload as CFDictionary?, &output, &error)
+                    guard let data = output?.takeRetainedValue(), advanced != 0 else { break }
+
+                    let session = unsafeBitCast(sessionClass.init(), to: (any AppleIDAuthSession).self)
+                    session.setSession(URLSession(configuration: configuration, delegate: session, delegateQueue: nil))
+                    defer { session.invalidateAndCancel() }
+                    guard let request = session.request(
+                        url: url, data: data, clientInfo: clientInfo, proxiedClientInfo: nil, companionClientInfo: nil,
+                        teamID: nil, clientID: nil, additionalHeaders: headers
+                    ) else {
+                        throw HostCommands.Failure(message: "AppleIDAuthSupport could not create the SRP request")
+                    }
+                    let task = request.task
+                    let completion = request.sema
+                    await withTaskCancellationHandler {
+                        task.resume()
+                        await runBlocking { completion.wait() }
+                    } onCancel: {
+                        task.cancel()
+                    }
+                    try Task.checkCancellation()
+                    if let error = request.error { throw error.appleServiceFailure("Apple Account SRP sign-in") }
+                    http = task.response as? HTTPURLResponse
+                    do {
+                        let plist = try gsaPropertyList(request.data ?? Data())
+                        let status = GSAStatus(dictionary: plist, http: http)
+                        guard let response = plist["Response"] as? [String: Any],
+                              !status.isServiceFailure, !status.failed || status.hsc == 409
+                        else { return (false, status) }
+                        payload = response
+                    } catch {
+                        var status = GSAStatus(http: http)
+                        if !status.failed { status.details.append(error.diagnosticMessage) }
+                        return (false, status)
+                    }
+                }
+                return (success(authData) != 0, GSAStatus(dictionary: payload, http: http, error: error?.takeRetainedValue()))
+            }
+        }
+
+        static let shared = Result<AppleIDAuthSupportAPI, any Error> {
+            let path = "/System/Library/PrivateFrameworks/AppleIDAuthSupport.framework/AppleIDAuthSupport"
+            guard let handle = dlopen(path, RTLD_NOW) else {
+                throw HostCommands.Failure(message: dlerror().map { String(cString: $0) } ?? "dlopen failed for \(path)")
             }
             func symbol<T>(_ name: String, as _: T.Type) throws -> T {
                 guard let pointer = dlsym(handle, name) else {
-                    throw HostCommands.Failure(message: "Missing AppleIDAuthSupport symbol: \(name)")
+                    throw HostCommands.Failure(message: dlerror().map { String(cString: $0) } ?? "Missing AppleIDAuthSupport symbol: \(name)")
                 }
                 return unsafeBitCast(pointer, to: T.self)
+            }
+            let virtualMac: VirtualMacSRP? = if let sessionClass = NSClassFromString("AIASSession") as? NSObject.Type,
+                                                sessionClass.instancesRespond(to: #selector(AppleIDAuthSession.request)),
+                                                sessionClass.instancesRespond(to: #selector(AppleIDAuthSession.setSession)),
+                                                let requestClass = NSClassFromString("AIASRequest") as? NSObject.Type,
+                                                requestClass.instancesRespond(to: #selector(getter: AppleIDAuthRequest.sema))
+            {
+                try? VirtualMacSRP(
+                    sessionClass: sessionClass,
+                    step: symbol("AppleIDAuthSupportStep", as: VirtualMacSRP.Step.self),
+                    isDone: symbol("AppleIDAuthSupportIsDone", as: VirtualMacSRP.State.self),
+                    success: symbol("AppleIDAuthSupportSuccess", as: VirtualMacSRP.State.self)
+                )
+            } else {
+                nil
             }
             return try AppleIDAuthSupportAPI(
                 create: symbol("AppleIDAuthSupportCreate", as: CreateFn.self),
                 authenticate: symbol("AppleIDAuthSupportAuthenticate", as: AuthenticateFn.self),
                 copyProvidedData: symbol("AppleIDAuthSupportCopyProvidedData", as: CopyProvidedDataFn.self),
-                getStatus: symbol("AppleIDAuthSupportGetStatus", as: GetStatusFn.self)
+                getStatus: symbol("AppleIDAuthSupportGetStatus", as: GetStatusFn.self),
+                virtualMac: virtualMac
             )
         }
     }
@@ -1462,8 +1429,20 @@
         let headers: [String: String]
         let deviceID: String
         let clientInfo: String
+        let userAgent: String?
         /// The description of a Mac, for services that serve no other device.
         let macClientInfo: String
+
+        init(headers: [String: String], deviceID: String, clientInfo: String, macClientInfo: String, userAgent: String? = nil) {
+            var headers = headers
+            let serial = headers["X-Apple-I-SRL-NO"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            headers["X-Apple-I-SRL-NO"] = serial.isEmpty || serial == "0" ? "C02000000000" : serial
+            self.headers = headers
+            self.deviceID = deviceID
+            self.clientInfo = clientInfo
+            self.macClientInfo = macClientInfo
+            self.userAgent = userAgent.flatMap { $0.isEmpty ? nil : $0 }
+        }
     }
 
     nonisolated protocol AnisetteProvider: Sendable {
@@ -1473,14 +1452,12 @@
         func fetchIdentity() async throws -> AnisetteIdentity
         func sync(simData: Data) async throws
         func reprovision() async throws
-        func switchAuthURL(using urlSwitchData: String, altDSID: String?) async -> URL?
+        func switchAuthURL(using urlSwitchData: String, altDSID: String?) async throws -> URL?
     }
 
     /// The virtual Mac of a user in a container, which the Xcode of the container uses too.
     final nonisolated class VirtualMacAnisette: AnisetteProvider {
-        let rejectionAdvice: String? = """
-        Apple rejected the virtual Mac. Try again, or use another server with "swipterm xcode account server <address>".
-        """
+        let rejectionAdvice: String? = String(localized: "Apple rejected the virtual Mac. Try again or choose a different Anisette server.")
 
         private let runtime: DarwinRuntime
         private let user: String
@@ -1492,12 +1469,21 @@
 
         func fetchIdentity() async throws -> AnisetteIdentity {
             var headers = try await runtime.virtualMacHeaders(of: user)
-            guard let deviceID = headers.removeValue(forKey: "X-Mme-Device-Id"),
-                  let clientInfo = headers.removeValue(forKey: "X-MMe-Client-Info")
-            else {
-                throw HostCommands.Failure(message: "Incomplete Anisette data")
+            guard let deviceID = headers.removeValue(forKey: "X-Mme-Device-Id"), !deviceID.isEmpty else {
+                throw HostCommands.Failure(message: "Anisette data is missing X-Mme-Device-Id")
             }
-            return AnisetteIdentity(headers: headers, deviceID: deviceID, clientInfo: clientInfo, macClientInfo: clientInfo)
+            guard let clientInfo = headers.removeValue(forKey: "X-MMe-Client-Info"), !clientInfo.isEmpty else {
+                throw HostCommands.Failure(message: "Anisette data is missing X-MMe-Client-Info")
+            }
+            guard clientInfo.contains("<Mac OS X;"), clientInfo.contains("com.apple.akd/1.0"),
+                  !clientInfo.localizedCaseInsensitiveContains("Xcode")
+            else {
+                throw HostCommands.Failure(message: "Invalid virtual Mac X-MMe-Client-Info")
+            }
+            let userAgent = headers.removeValue(forKey: "User-Agent")?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return AnisetteIdentity(
+                headers: headers, deviceID: deviceID, clientInfo: clientInfo, macClientInfo: clientInfo, userAgent: userAgent
+            )
         }
 
         /// Anisette servers have no common way to synchronize. Registering the Mac again does as well.
@@ -1518,10 +1504,16 @@
     final nonisolated class SystemAnisette: AnisetteProvider, @unchecked Sendable {
         static let isAvailable = AppEntitlements.value(for: "com.apple.authkit.client.private") as? Bool == true
 
-        private static let authKitLoaded = dlopen(
-            "/System/Library/PrivateFrameworks/AuthKit.framework/AuthKit",
-            RTLD_NOW
-        ) != nil
+        private static let controllerClass = Result<NSObject.Type, any Error> {
+            let path = "/System/Library/PrivateFrameworks/AuthKit.framework/AuthKit"
+            guard dlopen(path, RTLD_NOW) != nil else {
+                throw HostCommands.Failure(message: dlerror().map { String(cString: $0) } ?? "dlopen failed for \(path)")
+            }
+            guard let controllerClass = NSClassFromString("AKAnisetteProvisioningController") as? NSObject.Type else {
+                throw HostCommands.Failure(message: "AuthKit is missing AKAnisetteProvisioningController")
+            }
+            return controllerClass
+        }
 
         let rejectionAdvice: String? = nil
 
@@ -1530,22 +1522,19 @@
         private let clientInfo: String?
 
         init() throws {
-            guard Self.authKitLoaded,
-                  let controllerClass = NSClassFromString("AKAnisetteProvisioningController") as? NSObject.Type
-            else {
-                throw HostCommands.Failure(message: "AuthKit Anisette is unavailable")
-            }
-            controller = controllerClass.init()
+            controller = try Self.controllerClass.get().init()
             let device = NSClassFromString("AKDevice").flatMap {
                 unsafeBitCast($0 as AnyObject, to: (any AuthKitDeviceClass).self).currentDevice()
             }.map {
                 unsafeBitCast($0 as AnyObject, to: (any AuthKitDeviceObject).self)
             }
             deviceID = device?.uniqueDeviceIdentifier().flatMap { $0.isEmpty ? nil : $0.uppercased() } ?? UUID().uuidString
-            clientInfo = device?.serverFriendlyDescription().flatMap { $0.isEmpty ? nil : $0 }
+            clientInfo = device?.serverFriendlyDescription().flatMap {
+                $0.isEmpty || $0.localizedCaseInsensitiveContains("Xcode") ? nil : $0
+            }
         }
 
-        func switchAuthURL(using urlSwitchData: String, altDSID: String?) async -> URL? {
+        func switchAuthURL(using urlSwitchData: String, altDSID: String?) async throws -> URL? {
             guard let bagClass = NSClassFromString("AKURLBag").map({
                 unsafeBitCast($0 as AnyObject, to: (any AuthKitURLBagClass).self)
             }) else {
@@ -1554,9 +1543,13 @@
             let bagObject = altDSID.flatMap { bagClass.bag(forAltDSID: $0) } ?? bagClass.sharedBag()
             guard let bagObject else { return nil }
             let bag = unsafeBitCast(bagObject as AnyObject, to: (any AuthKitURLBagObject).self)
-            let updated = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-                bag.forceUpdateBag(urlSwitchData: urlSwitchData) { ok, _ in
-                    continuation.resume(returning: ok)
+            let updated = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Bool, any Error>) in
+                bag.forceUpdateBag(urlSwitchData: urlSwitchData) { ok, error in
+                    if let error {
+                        continuation.resume(throwing: error.appleServiceFailure("AKURLBag update"))
+                    } else {
+                        continuation.resume(returning: ok)
+                    }
                 }
             }
             guard updated,
@@ -1583,7 +1576,7 @@
             return try await withCheckedThrowingContinuation { continuation in
                 provider.fetchAnisetteData(provisionIfNecessary: true) { dataObject, error in
                     if let error {
-                        continuation.resume(throwing: error)
+                        continuation.resume(throwing: error.appleServiceFailure("Fetching Anisette data"))
                         return
                     }
                     guard let dataObject else {
@@ -1610,8 +1603,9 @@
                         }
                         headers["X-Apple-I-MD-RINFO"] = String(anisette.routingInfo())
                     }
-                    guard headers["X-Apple-I-MD"] != nil, headers["X-Apple-I-MD-M"] != nil else {
-                        continuation.resume(throwing: HostCommands.Failure(message: "Incomplete Anisette data"))
+                    let missing = ["X-Apple-I-MD", "X-Apple-I-MD-M"].filter { headers[$0] == nil }
+                    guard missing.isEmpty else {
+                        continuation.resume(throwing: HostCommands.Failure(message: "Anisette data is missing \(missing.joined(separator: ", "))"))
                         return
                     }
                     continuation.resume(returning: headers)
@@ -1624,7 +1618,7 @@
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
                 provider.sync(simData: simData as NSData) { ok, error in
                     if let error {
-                        continuation.resume(throwing: error)
+                        continuation.resume(throwing: error.appleServiceFailure("Anisette synchronization"))
                     } else if ok {
                         continuation.resume()
                     } else {
@@ -1639,7 +1633,7 @@
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
                 provider.erase { _, error in
                     if let error {
-                        continuation.resume(throwing: error)
+                        continuation.resume(throwing: error.appleServiceFailure("Erasing Anisette data"))
                     } else {
                         continuation.resume()
                     }
@@ -1648,7 +1642,7 @@
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
                 provider.provision { ok, error in
                     if let error {
-                        continuation.resume(throwing: error)
+                        continuation.resume(throwing: error.appleServiceFailure("Anisette provisioning"))
                     } else if ok {
                         continuation.resume()
                     } else {

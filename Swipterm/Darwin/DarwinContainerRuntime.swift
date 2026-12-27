@@ -37,15 +37,15 @@
         func connect(clipboard: HostClipboard, pasteStaging _: HostPasteStaging, location: HostLocation) async throws {
             try await mount(HostPasteStaging.hostDirectory, at: HostPasteStaging.guestDirectory, readOnly: true)
             let pasteboard = DarwinPasteboard(clipboard: clipboard)
-            try await registerCommand(named: "/usr/local/libexec/swipterm-pasteboard") { invocation in
+            try await registerHostCommand(named: "/usr/local/libexec/swipterm-pasteboard") { invocation in
                 try await pasteboard.handleRequest(invocation)
             }
             for name in ["pbcopy", "pbpaste"] {
-                try await registerCommand(named: name) { invocation in
+                try await registerHostCommand(named: name) { invocation in
                     try await pasteboard.handleCommand(name, invocation)
                 }
             }
-            try await registerCommand(named: "/usr/local/libexec/swipterm-caffeinate") { invocation in
+            try await registerHostCommand(named: "/usr/local/libexec/swipterm-caffeinate") { invocation in
                 try await location.holdBackgroundAssertion(invocation)
             }
             try await updateHomebrewEnvironment()
@@ -157,7 +157,7 @@
 
         func account(named name: String) async throws -> DarwinAccount {
             guard let account = try await runtime.fileSystem.account(named: name) else {
-                throw POSIXError(.ENOENT)
+                throw POSIXError(.ENOENT, userInfo: [NSLocalizedDescriptionKey: "\(name): no such user"])
             }
             return account
         }
@@ -214,16 +214,15 @@
                 return nil
             }
             let declaration = "HOMEBREW_MACOS_OLDEST_SUPPORTED=\""
-            let version = try await PropertyListDecoder().decode(
-                [String: String].self,
-                from: fileSystem.contents(of: "/System/Library/CoreServices/SystemVersion.plist")
-            )
             guard let line = String(decoding: script, as: UTF8.self).split(separator: "\n").first(where: { $0.hasPrefix(declaration) }),
-                  let oldest = Int(line.dropFirst(declaration.count).prefix(while: \.isNumber)),
-                  let current = Int(version["ProductVersion"]!.prefix(while: \.isNumber)),
-                  current < oldest
+                  let oldest = Int(line.dropFirst(declaration.count).prefix(while: \.isNumber))
             else { return nil }
-            return "\(oldest).0"
+            let path = "/System/Library/CoreServices/SystemVersion.plist"
+            let version = try await PropertyListDecoder().decode([String: String].self, from: fileSystem.contents(of: path))
+            guard let product = version["ProductVersion"], let current = Int(product.prefix(while: \.isNumber)) else {
+                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: path, NSDebugDescriptionErrorKey: "Invalid ProductVersion"])
+            }
+            return current < oldest ? "\(oldest).0" : nil
         }
     }
 

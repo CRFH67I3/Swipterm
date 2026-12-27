@@ -11,8 +11,6 @@ struct TerminalContainerView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var splitState = TerminalSplitPresentationState()
     @State private var pendingPaste: TerminalClipboardConfirmationRequest?
-    @State private var pasteFailure: String?
-    @State private var notificationFailure: String?
 
     var body: some View {
         WithPerceptionTracking {
@@ -70,32 +68,31 @@ struct TerminalContainerView: View {
             } message: { _ in
                 Text("This text contains line breaks and may run commands as soon as it is pasted.")
             }
-            .alert("Couldn’t Paste", isPresented: Binding {
-                pasteFailure != nil
-            } set: { presented in
-                if !presented {
-                    pasteFailure = nil
+            .alert("No Notification Access", isPresented: Perception.Bindable(sessionManager).isNotificationAccessDenied) {
+                Button("Open Settings") {
+                    let url = URL(string: UIApplication.openSettingsURLString)!
+                    UIApplication.shared.open(url) { opened in
+                        if !opened {
+                            let failure = TerminalFailure(errorDescription: "UIApplication.open(\(url.absoluteString)) returned false")
+                            AlertState.report(String(localized: "Couldn’t Open URL"), error: failure)
+                        }
+                    }
                 }
-            }, presenting: pasteFailure) { _ in
-            } message: { failure in
-                Text(failure)
-            }
-            .alert("Couldn’t Show Notification", isPresented: Binding {
-                notificationFailure != nil
-            } set: { presented in
-                if !presented {
-                    notificationFailure = nil
-                }
-            }, presenting: notificationFailure) { _ in
-            } message: { failure in
-                Text(failure)
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Allow notifications in Settings to receive alerts from programs in the terminal.")
             }
             .onChangeCompat(of: showSettings, initial: true) { isPresented in
                 splitState.isSettingsPresented = isPresented
             }
+            .onChangeCompat(of: showSettings ? nil : sessionManager.configurationIssue, initial: true) { issue in
+                guard let issue else { return }
+                sessionManager.configurationIssue = nil
+                AlertState.report(String(localized: "Ghostty Configuration"), error: TerminalFailure(errorDescription: issue))
+            }
             .onChangeCompat(of: isRunning) { isRunning in
                 if !isRunning {
-                    splitState.isShortcutsPresented = false
+                    splitState.sheet = nil
                 }
             }
             .onChangeCompat(of: sessionManager.sessions.isEmpty) { isEmpty in
@@ -116,17 +113,14 @@ struct TerminalContainerView: View {
     private func setupCallbacks(for session: TerminalSession) {
         let system = sessionManager.services.system
         session.extras.onOpenURL = { urlString, _ in
-            guard let url = URL(string: urlString) else { return }
+            guard let url = URL(string: urlString) else {
+                AlertState.report(String(localized: "Couldn’t Open URL"), error: URLError(.badURL))
+                return
+            }
             system.pendingOpenURL = url
         }
         session.extras.onPasteConfirmation = { request in
             pendingPaste = request
-        }
-        session.extras.onNotificationFailure = { error in
-            notificationFailure = error.localizedDescription
-        }
-        session.surfaceView.onPasteFailure = { error in
-            pasteFailure = error.localizedDescription
         }
         session.extras.onCommandKey = { key, modifiers in
             guard system.state == .running else { return false }
@@ -165,15 +159,26 @@ struct TerminalContainerView: View {
 
 @Perceptible
 private final class TerminalSplitPresentationState {
-    var isPanelVisible = false
+    enum Sheet: Identifiable {
+        case shortcuts
+        case network
+        case usb
+        case mount
+        #if DEBUG || SIDELOAD
+            case xcode
+        #endif
+
+        var id: Self { self }
+    }
+
+    var sheet: Sheet?
     var isLandscape = false
     var isSidebarOverlayVisible = false
     var isSidebarVisible = false
     var isSettingsPresented = false
-    var isShortcutsPresented = false
 
     var isTerminalInputActive: Bool {
-        !isSidebarOverlayVisible && !isSettingsPresented && !isShortcutsPresented && !isPanelVisible
+        !isSidebarOverlayVisible && !isSettingsPresented && sheet == nil
     }
 }
 
@@ -203,9 +208,10 @@ private struct TerminalSplitViewRepresentable: UIViewControllerRepresentable {
         splitViewController.maximumPrimaryColumnWidth = 320
 
         let coordinator = context.coordinator
-        let onManageShortcuts = {
+        let presentSheet = { (sheet: TerminalSplitPresentationState.Sheet) in
             coordinator.hideSidebarIfOverlay()
-            coordinator.splitState.isShortcutsPresented = true
+            sessionManager.activeSession?.surfaceView.endEditing(true)
+            coordinator.splitState.sheet = sheet
         }
         let primaryHosting = UIHostingController(
             rootView: TerminalSidebarView(
@@ -213,7 +219,7 @@ private struct TerminalSplitViewRepresentable: UIViewControllerRepresentable {
                 showsHideButton: { splitState.isSidebarOverlayVisible },
                 onHideSidebar: { coordinator.splitViewController?.hide(.primary) },
                 onSelectSession: { coordinator.hideSidebarIfOverlay() },
-                onManageShortcuts: onManageShortcuts
+                onManageShortcuts: { presentSheet(.shortcuts) }
             )
             #if SWIPTERM_STORE_SCREENSHOTS && targetEnvironment(simulator)
             .modifier(StoreScreenshotLocaleModifier(localization: screenshotLocalization))
@@ -229,7 +235,7 @@ private struct TerminalSplitViewRepresentable: UIViewControllerRepresentable {
                 splitState: splitState,
                 onToggleSidebar: { coordinator.toggleSidebar() },
                 onAdd: { coordinator.hideSidebarIfOverlay() },
-                onManageShortcuts: onManageShortcuts,
+                presentSheet: presentSheet,
                 onOpenSettings: onOpenSettings,
                 onSetupCallbacks: onSetupCallbacks
             )
@@ -362,26 +368,14 @@ private struct TerminalSplitViewRepresentable: UIViewControllerRepresentable {
 }
 
 private struct TerminalDetailView: View {
-    private enum Panel: Identifiable {
-        case network
-        case usb
-        case mount
-        #if DEBUG || SIDELOAD
-            case xcode
-        #endif
-
-        var id: Self { self }
-    }
-
     let sessionManager: TerminalSessionManager
     let splitState: TerminalSplitPresentationState
     let onToggleSidebar: () -> Void
     let onAdd: () -> Void
-    let onManageShortcuts: () -> Void
+    let presentSheet: (TerminalSplitPresentationState.Sheet) -> Void
     let onOpenSettings: () -> Void
     let onSetupCallbacks: (TerminalSession) -> Void
 
-    @State private var panel: Panel?
     @Environment(\.supportsVerticalToolbar) private var supportsVerticalToolbar
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -406,32 +400,28 @@ private struct TerminalDetailView: View {
             .navigationTitle(isRunning && horizontalSizeClass == .regular ? "" : (sessionManager.activeSession?.title ?? ""))
             .navigationBarTitleDisplayMode(.inline)
             .modifier(TerminalToolbarBehavior(allowsVertical: splitState.isLandscape))
-            .popover(
-                item: $panel,
-                attachmentAnchor: .point(usesVerticalToolbar ? .trailing : .topTrailing),
-                arrowEdge: usesVerticalToolbar ? .trailing : .top
-            ) { panel in
-                Group {
-                    switch panel {
-                    case .network:
-                        NetworkPanel(monitor: sessionManager.services.system.network)
-                    case .usb:
-                        USBPanel(monitor: sessionManager.services.system.usb)
-                    case .mount:
-                        MountPanel()
-                            .environment(sessionManager.services.hostMounts)
-                    #if DEBUG || SIDELOAD
-                        case .xcode:
-                            XcodePanel(store: sessionManager.services.xcode) { installation in
-                                self.panel = nil
-                                let session = sessionManager.addSession(initialInput: installation.command + "\r")
-                                session.preparedXcodeInstallation = installation
-                            }
-                    #endif
+            .sheet(item: Perception.Bindable(splitState).sheet) { sheet in
+                switch sheet {
+                case .shortcuts:
+                    NavigationStackCompat {
+                        ManageShortcutsView(services: sessionManager.services)
                     }
+                case .network:
+                    NetworkPanel(monitor: sessionManager.services.system.network)
+                case .usb:
+                    USBPanel(monitor: sessionManager.services.system.usb)
+                case .mount:
+                    MountPanel()
+                        .environment(sessionManager.services.hostMounts)
+                #if DEBUG || SIDELOAD
+                    case .xcode:
+                        XcodePanel(store: sessionManager.services.xcode) { installation in
+                            splitState.sheet = nil
+                            let session = sessionManager.addSession(initialInput: installation.command + "\r")
+                            session.preparedXcodeInstallation = installation
+                        }
+                #endif
                 }
-                .onAppear { splitState.isPanelVisible = true }
-                .onDisappear { splitState.isPanelVisible = false }
             }
             #if DEBUG || SIDELOAD
             .alert(
@@ -448,23 +438,13 @@ private struct TerminalDetailView: View {
                 if let shortcut = request.shortcut {
                     Button("Install") { sessionManager.addSession(shortcut: shortcut) }
                 } else {
-                    Button("Continue") { panel = .xcode }
+                    Button("Continue") { presentSheet(.xcode) }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { request in
                 Text("“\(request.command)” requires \(request.package).")
             }
             #endif
-            .onChangeCompat(of: isRunning) { running in
-                if !running {
-                    panel = nil
-                }
-            }
-            .sheet(isPresented: Perception.Bindable(splitState).isShortcutsPresented) {
-                NavigationStackCompat {
-                    ManageShortcutsView(services: sessionManager.services)
-                }
-            }
         }
     }
 
@@ -609,16 +589,18 @@ private struct TerminalDetailView: View {
     private var verticalActions: some ToolbarContent {
         let system = sessionManager.services.system
         ToolbarItemGroup(placement: .topBarTrailing) {
-            NewSessionMenu(sessionManager: sessionManager, onAdd: onAdd, onManageShortcuts: onManageShortcuts)
-                .menuOrder(.fixed)
+            NewSessionMenu(sessionManager: sessionManager, onAdd: onAdd) {
+                presentSheet(.shortcuts)
+            }
+            .menuOrder(.fixed)
             Button {
-                panel = .network
+                presentSheet(.network)
             } label: {
                 Label("Network", systemImage: "network")
             }
             .badge(system.network.hasNewPorts ? Text("") : nil)
             Button {
-                panel = .usb
+                presentSheet(.usb)
             } label: {
                 Label("USB", systemImage: "cable.connector")
             }
@@ -649,14 +631,16 @@ private struct TerminalDetailView: View {
                     NewSessionMenuItems(sessionManager: sessionManager, onAdd: onAdd)
                 }
                 Section {
-                    Button(action: onManageShortcuts) {
+                    Button {
+                        presentSheet(.shortcuts)
+                    } label: {
                         Label("Manage Shortcuts", systemImage: "slider.horizontal.3")
                     }
                     findAndSettings
                 }
                 Section("Management") {
                     Button {
-                        panel = .network
+                        presentSheet(.network)
                     } label: {
                         Label("Network", systemImage: "network")
                         if hasNewPorts {
@@ -664,7 +648,7 @@ private struct TerminalDetailView: View {
                         }
                     }
                     Button {
-                        panel = .usb
+                        presentSheet(.usb)
                     } label: {
                         Label("USB", systemImage: "cable.connector")
                         if hasNewDevices {
@@ -684,7 +668,7 @@ private struct TerminalDetailView: View {
     private var mountAndXcode: some View {
         WithPerceptionTracking {
             Button {
-                panel = .mount
+                presentSheet(.mount)
             } label: {
                 Label("Mount", systemImage: "folder")
             }
@@ -692,7 +676,7 @@ private struct TerminalDetailView: View {
                 let xcode = sessionManager.services.xcode
                 if xcode.isAvailable {
                     Button {
-                        panel = .xcode
+                        presentSheet(.xcode)
                     } label: {
                         Label {
                             Text(verbatim: "Xcode")

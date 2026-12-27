@@ -26,11 +26,13 @@ final class ContainerSystem {
         let platform: ContainerPlatform
         let message: String
         var kernelAlternatives: [ContainerKernel] = []
+        var stoppedAfterStartup = false
     }
 
     static let loginTimeout: TimeInterval = 300
     private static let haltReasonTimeout: TimeInterval = 5
     private static let maxBootReboots = 2
+    private static let runtimeConsoleLimit = 64 * 1024
     private static let usageCheckpointInterval: TimeInterval = 120
     private static let usageCheckpointMinimumCPUNanoseconds: UInt64 = 100_000_000
     #if DEBUG || SIDELOAD
@@ -71,11 +73,13 @@ final class ContainerSystem {
     @PerceptionIgnored private var bootCount: UInt64 = 0
     @PerceptionIgnored private var runtimeBoot: UInt64 = 0
     @PerceptionIgnored private var consoleBoot: UInt64 = 0
+    // Only the system console, never the contents of an interactive terminal.
+    @PerceptionIgnored private var runtimeConsoleTail = Data()
     private var generation: UInt64 = 0
     private var activeTask: Task<Void, Never>?
     private var pendingTeardown: Task<Void, Never>?
     private var usageSamplingTask: Task<Void, Never>?
-    private var pendingUsageFlush: Task<Void, Never>?
+    private var pendingUsageFlush: Task<Void, any Error>?
     private var isInBackground = false
     private var isSuspended = false
     private var suspendedAt: Date?
@@ -95,7 +99,7 @@ final class ContainerSystem {
         portForwarding: PortForwardingStore,
         usb: USBStore,
         host: any HostIntegration
-    ) {
+    ) throws {
         self.store = store
         self.location = location
         self.powerUsage = powerUsage
@@ -103,17 +107,13 @@ final class ContainerSystem {
         self.host = host
         network = NetworkMonitor(store: portForwarding)
         usbStore = usb
-        self.usb = USBMonitor(store: usb)
+        self.usb = try USBMonitor(store: usb)
         #if SWIPTERM_STORE_SCREENSHOTS && targetEnvironment(simulator)
             state = StoreScreenshot.current == .setup ? .setup : .running
         #else
             isInBackground = UIApplication.shared.applicationState == .background
             observeApplicationLifecycle()
         #endif
-    }
-
-    func reclaimMemory() {
-        runtime?.linux?.reclaimMemory()
     }
 
     var guestFileSystem: (any GuestFileSystem)? {
@@ -195,8 +195,8 @@ final class ContainerSystem {
         }
     }
 
-    func activate(_ container: Container) {
-        store.activate(container.id)
+    func activate(_ container: Container) throws {
+        try store.activate(container.id)
         host.activeContainerDidChange()
         restart()
     }
@@ -207,7 +207,6 @@ final class ContainerSystem {
         portForwarding.removeAll(in: container.id)
         usbStore.removeAll(in: container.id)
         if wasActive {
-            store.activate(store.containers.first?.id)
             host.activeContainerDidChange()
             restart()
         }
@@ -366,6 +365,8 @@ final class ContainerSystem {
 
     private func beginOperation() -> UInt64 {
         generation &+= 1
+        consoleBoot = 0
+        runtimeConsoleTail.removeAll()
         activeTask?.cancel()
         activeTask = nil
         cancelRunningWaiters()
@@ -432,15 +433,20 @@ final class ContainerSystem {
     }
 
     private func shutDownRuntime(_ target: (runtime: any ContainerRuntime, isBackground: Bool), collectUsage: Bool = true) async {
-        await pendingUsageFlush?.value
+        _ = await pendingUsageFlush?.result
         let sampleDate = suspendedAt ?? Date()
         if let linux = target.runtime.linux, isSuspended {
             isSuspended = false
             suspendedAt = nil
             linux.resume()
         }
-        if collectUsage, let samples = try? await target.runtime.collectProcessEnergy(minimumCPUNanoseconds: 0), !samples.isEmpty {
-            powerUsage.record(samples, isBackground: target.isBackground, at: sampleDate)
+        if collectUsage {
+            do {
+                let samples = try await target.runtime.collectProcessEnergy(minimumCPUNanoseconds: 0)
+                try powerUsage.record(samples, isBackground: target.isBackground, at: sampleDate)
+            } catch {
+                powerUsage.samplingFailure = error
+            }
         }
         await Task.detached {
             target.runtime.shutdown()
@@ -468,36 +474,41 @@ final class ContainerSystem {
     }
 
     @discardableResult
-    private func enqueuePowerUsageFlush(isBackground: Bool, minimumCPUNanoseconds: UInt64 = 0, at date: Date = Date()) -> Task<Void, Never> {
+    private func enqueuePowerUsageFlush(isBackground: Bool, minimumCPUNanoseconds: UInt64 = 0, at date: Date = Date()) -> Task<Void, any Error> {
         let previous = pendingUsageFlush
         let currentRuntime = runtime
         let suspended = isSuspended
         let task = Task {
-            await previous?.value
+            _ = await previous?.result
             guard let currentRuntime, !suspended else { return }
-            if let samples = try? await currentRuntime.collectProcessEnergy(minimumCPUNanoseconds: minimumCPUNanoseconds), !samples.isEmpty {
-                powerUsage.record(samples, isBackground: isBackground, at: date)
+            do {
+                let samples = try await currentRuntime.collectProcessEnergy(minimumCPUNanoseconds: minimumCPUNanoseconds)
+                try powerUsage.record(samples, isBackground: isBackground, at: date)
+                powerUsage.samplingFailure = nil
+            } catch {
+                powerUsage.samplingFailure = error
+                throw error
             }
         }
         pendingUsageFlush = task
         return task
     }
 
-    func flushPowerUsage(minimumCPUNanoseconds: UInt64 = 0) async {
-        await enqueuePowerUsageFlush(isBackground: isInBackground, minimumCPUNanoseconds: minimumCPUNanoseconds).value
+    func flushPowerUsage() async throws {
+        try await enqueuePowerUsageFlush(isBackground: isInBackground).value
     }
 
-    func resetPowerUsage() async {
+    func resetPowerUsage() async throws {
         let previous = pendingUsageFlush
         let task = Task {
-            await previous?.value
+            _ = await previous?.result
             if let currentRuntime = runtime, !isSuspended {
-                _ = try? await currentRuntime.collectProcessEnergy(minimumCPUNanoseconds: 0)
+                _ = try await currentRuntime.collectProcessEnergy(minimumCPUNanoseconds: 0)
             }
-            powerUsage.reset()
+            try powerUsage.reset()
         }
         pendingUsageFlush = task
-        await task.value
+        try await task.value
     }
 
     private func startUsageSampling() {
@@ -510,7 +521,7 @@ final class ContainerSystem {
                     try? await Task.sleep(seconds: Self.usageCheckpointInterval)
                 }
                 guard !Task.isCancelled else { return }
-                await flushPowerUsage(minimumCPUNanoseconds: Self.usageCheckpointMinimumCPUNanoseconds)
+                _ = await enqueuePowerUsageFlush(isBackground: isInBackground, minimumCPUNanoseconds: Self.usageCheckpointMinimumCPUNanoseconds).result
             }
         }
     }
@@ -521,6 +532,8 @@ final class ContainerSystem {
         generation: UInt64
     ) async throws -> LinuxRuntime {
         await pendingTeardown?.value
+        let removesLegacyMetadata = try store.hasLegacyGuestMetadata(container.id)
+        let forwarding = try portForwarding.forwarding(in: container.id)
         await acquireMachine()
         guard self.generation == generation else {
             releaseMachine()
@@ -536,18 +549,23 @@ final class ContainerSystem {
         #endif
         let hostBoot = host.prepareBoot(of: self)
         let prepareHost = hostBoot.prepare
-        let removesLegacyMetadata = store.hasLegacyGuestMetadata(container.id)
         let configuration = LinuxRuntime.Configuration(
             root: ContainerStore.rootURL(for: container.id, platform: .linux),
             kernel: kernel,
             hostname: metadata.name,
-            forwarding: portForwarding.forwarding(in: container.id),
+            forwarding: forwarding,
             blocksDevicePairing: Self.blocksDevicePairing,
             consoleOutput: { data in
                 let chunk = normalizer.normalize(data)
                 guard !chunk.isEmpty else { return }
                 Task { @MainActor in
-                    if self.consoleBoot == boot {
+                    guard self.consoleBoot == boot else { return }
+                    if self.state == .running {
+                        self.runtimeConsoleTail.append(chunk)
+                        if self.runtimeConsoleTail.count > Self.runtimeConsoleLimit {
+                            self.runtimeConsoleTail.removeFirst(self.runtimeConsoleTail.count - Self.runtimeConsoleLimit)
+                        }
+                    } else {
                         self.console.append(chunk)
                     }
                 }
@@ -618,6 +636,10 @@ final class ContainerSystem {
     ) async {
         var selectedKernel = kernel ?? linux.effectiveKernel
         do {
+            let root = ContainerStore.rootURL(for: container.id, platform: .linux)
+            guard try root.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
+                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: root.path])
+            }
             if case .release = selectedKernel {
                 let releases = try await ContainerStore.installedKernels(for: container.id)
                 guard self.generation == generation else { return }
@@ -631,13 +653,31 @@ final class ContainerSystem {
         } catch {
             guard self.generation == generation else { return }
             cancelRunningWaiters()
-            console = ConsoleBuffer()
+            let bootConsole = console
             await shutDownDetachedRuntime()
             guard self.generation == generation else { return }
             let runtimeKernel = selectedKernel.runtimeKernel
-            let alternatives = await Task.detached { Self.kernelAlternatives(in: container, excluding: runtimeKernel) }.value
+            var message = error.diagnosticMessage
+            let chunks = bootConsole.chunks
+            let output = await Task.detached {
+                ConsoleText.plain(chunks).trimmingCharacters(in: .whitespacesAndNewlines)
+            }.value
+            if !output.isEmpty, !message.contains(output) {
+                message += "\n\n" + output
+            }
+            let alternatives: [ContainerKernel]
+            do {
+                let releases = try await ContainerStore.installedKernels(for: container.id)
+                alternatives = Self.kernelAlternatives(in: releases, excluding: runtimeKernel)
+            } catch {
+                let reason = error.diagnosticMessage
+                if reason != message {
+                    message += "\n\n" + String(localized: "Kernel") + ": " + reason
+                }
+                alternatives = Self.kernelAlternatives(in: [], excluding: runtimeKernel)
+            }
             guard self.generation == generation else { return }
-            state = .failed(BootFailure(platform: .linux, message: error.localizedDescription, kernelAlternatives: alternatives))
+            state = .failed(BootFailure(platform: .linux, message: message, kernelAlternatives: alternatives))
         }
     }
 
@@ -673,7 +713,7 @@ final class ContainerSystem {
         } catch {
             guard self.generation == generation else { return }
             cancelRunningWaiters()
-            state = .failed(BootFailure(platform: .macOS, message: error.localizedDescription))
+            state = .failed(BootFailure(platform: .macOS, message: error.diagnosticMessage))
         }
     }
 
@@ -690,18 +730,21 @@ final class ContainerSystem {
                     awaitingBootReadiness = false
                 }
             }
-            var halted = false
+            var readinessError: LinuxError?
             do {
                 try await bootedRuntime.waitReady(timeout: Self.loginTimeout)
             } catch let error as LinuxError where error == .ESRCH {
-                halted = true
+                readinessError = error
                 await waitForBootHalt(boot)
             }
             guard self.generation == generation else { throw CancellationError() }
-            if !halted, bootHalt == nil {
+            guard let bootHalt else {
+                if let readinessError { throw readinessError }
                 return
             }
-            guard bootHalt == .reboot, reboots < Self.maxBootReboots else { throw ContainerError.halted }
+            guard bootHalt == .reboot, reboots < Self.maxBootReboots else {
+                throw ContainerError.halted(bootHalt, readinessError: readinessError)
+            }
             reboots += 1
             await shutDownDetachedRuntime()
             guard self.generation == generation else { throw CancellationError() }
@@ -709,10 +752,9 @@ final class ContainerSystem {
     }
 
     private nonisolated static func kernelAlternatives(
-        in container: Container,
+        in releases: [String],
         excluding kernel: LinuxRuntime.Configuration.Kernel
     ) -> [ContainerKernel] {
-        let releases = (try? LinuxRootImage.installedKernels(at: ContainerStore.rootURL(for: container.id, platform: .linux))) ?? []
         let failed: ContainerKernel? = switch kernel {
         case .installed:
             releases.first.map(ContainerKernel.release)
@@ -759,8 +801,17 @@ final class ContainerSystem {
         switch reason {
         case .reboot:
             restart()
-        case .powerOff, .exited:
+        case .powerOff, .exited(.exited(0)):
             shutDown()
+        case .exited:
+            var message = ContainerError.halted(reason, readinessError: nil).diagnosticMessage
+            let output = ConsoleText.plain([runtimeConsoleTail]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !output.isEmpty {
+                message += "\n\n" + output
+            }
+            _ = beginOperation()
+            tearDownInBackground(detachRuntimeForShutdown(), collectUsage: false)
+            state = .failed(BootFailure(platform: .linux, message: message, stoppedAfterStartup: true))
         }
     }
 

@@ -6,7 +6,7 @@ struct ManageShortcutsView: View {
 
     @State private var suggestions: [TerminalShortcut]?
     @State private var editing: TerminalShortcut?
-    @State private var suggestionFailure: String?
+    @State private var alert: AlertState?
 
     var body: some View {
         WithPerceptionTracking {
@@ -57,30 +57,30 @@ struct ManageShortcutsView: View {
                             } else {
                                 services.settings.shortcuts.append(saved)
                             }
+                            return services.settings.shortcuts.contains(saved)
                         }
                     }
                 }
             }
-            .alert("Couldn’t Load Suggestions", isPresented: Binding {
-                suggestionFailure != nil
-            } set: { presented in
-                if !presented {
-                    suggestionFailure = nil
-                }
-            }, presenting: suggestionFailure) { _ in
-            } message: { failure in
-                Text(failure)
-            }
-            .task {
-                do {
-                    suggestions = try await TerminalShortcut.suggestions(
-                        fileSystem: services.system.guestFileSystem,
-                        user: services.containers.activeContainer!.metadata.defaultUser
-                    )
-                } catch {
-                    suggestionFailure = error.localizedDescription
-                }
-            }
+            .alert($alert)
+            .task { await loadSuggestions() }
+        }
+    }
+
+    private func loadSuggestions() async {
+        do {
+            guard let container = services.containers.activeContainer else { throw ContainerError.noMachine }
+            suggestions = try await TerminalShortcut.suggestions(
+                fileSystem: services.system.guestFileSystem,
+                user: container.metadata.defaultUser
+            )
+        } catch {
+            guard !Task.isCancelled else { return }
+            alert = AlertState(String(localized: "Couldn’t Load Suggestions"), errorMessage: error.diagnosticMessage, actions: [
+                .init(label: String(localized: "Retry"), role: nil) {
+                    Task { await loadSuggestions() }
+                },
+            ])
         }
     }
 
@@ -137,7 +137,7 @@ struct ManageShortcutsView: View {
 private struct ShortcutEditorView: View {
     @State var shortcut: TerminalShortcut
     let isNew: Bool
-    let onSave: (TerminalShortcut) -> Void
+    let onSave: (TerminalShortcut) -> Bool
 
     @Environment(\.dismiss) private var dismiss
 
@@ -178,8 +178,9 @@ private struct ShortcutEditorView: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button(isNew ? "Add" : "Save") {
-                    onSave(shortcut)
-                    dismiss()
+                    if onSave(shortcut) {
+                        dismiss()
+                    }
                 }
                 .disabled(shortcut.name.trimmingCharacters(in: .whitespaces).isEmpty)
             }

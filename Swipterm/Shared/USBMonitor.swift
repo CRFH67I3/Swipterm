@@ -31,6 +31,7 @@ final class USBMonitor {
     private(set) var servers: [USBStore.Server]
     private(set) var serverStatus: [String: USBServer] = [:]
     private(set) var isExportEnabled = false
+    private(set) var deviceLoadFailure: (any Error)?
     private var devices: [USBDevice] = []
     private var attached: [USBDevice.ID: Attachment] = [:]
     private var releasing: [USBDevice.ID: LocalRelease] = [:]
@@ -48,27 +49,44 @@ final class USBMonitor {
     @PerceptionIgnored private var releaseDeadlines: [USBDeviceKey: TimeInterval] = [:]
     #if DEBUG || SIDELOAD
         private(set) var exportPort: UInt16
-        @PerceptionIgnored private let helper = USBHelper()
+        private(set) var helperFailure: (any Error)?
+        @PerceptionIgnored private let helper: USBHelper?
     #endif
 
-    init(store: USBStore) {
+    init(store: USBStore) throws {
         self.store = store
-        servers = store.servers
+        servers = try store.servers
+        let exported = try store.exportedDevices
         #if DEBUG || SIDELOAD
-            exportPort = store.exportPort
+            exportPort = try store.exportPort
+            let shouldExport = try store.isExportEnabled
+            do {
+                helper = try USBHelper()
+            } catch {
+                helper = nil
+                helperFailure = error
+                AlertState.report(String(localized: "Couldn’t Start USB Helper"), error: error)
+            }
         #endif
-        exported = store.exportedDevices
+        self.exported = exported
         for server in servers where server.isEnabled {
             host.addServer(server.address)
         }
         #if DEBUG || SIDELOAD
-            if helper != nil {
+            if let helper {
+                helper.onFailure = { [weak self] error in
+                    guard let self else { return }
+                    self.isExportEnabled = false
+                    self.helperFailure = error
+                    AlertState.report(String(localized: "USB Helper Stopped"), error: error)
+                }
                 host.setLocalSocket(USBHelper.socketPath)
-                isExportEnabled = store.isExportEnabled
+                isExportEnabled = shouldExport
                 do {
                     try syncExports()
                 } catch {
                     isExportEnabled = false
+                    AlertState.report(String(localized: "Couldn’t Start USB/IP Server"), error: error)
                 }
             }
         #endif
@@ -82,10 +100,23 @@ final class USBMonitor {
 
     var canExport: Bool {
         #if DEBUG || SIDELOAD
-            helper != nil
+            helper != nil && helperFailure == nil
         #else
             false
         #endif
+    }
+
+    var discoveryFailure: USBError? {
+        var messages: [String] = []
+        #if DEBUG || SIDELOAD
+            if let helperFailure { messages.append(helperFailure.diagnosticMessage) }
+        #endif
+        for server in servers where server.isEnabled {
+            if let failure = serverStatus[server.address]?.failure {
+                messages.append("\(server.address): \(failure)")
+            }
+        }
+        return messages.isEmpty ? nil : .failed(messages.joined(separator: "\n"))
     }
 
     var entries: [Entry] {
@@ -108,7 +139,7 @@ final class USBMonitor {
     }
 
     var hasNewDevices: Bool {
-        entries.contains(where: isNew)
+        deviceLoadFailure == nil && entries.contains(where: isNew)
     }
 
     func attach(_ runtime: (any ContainerRuntime)?, containerID: String?) {
@@ -122,9 +153,27 @@ final class USBMonitor {
         attached = [:]
         failures = [:]
         seenFailures = []
-        remembered = containerID.map(store.attachedDevices(in:)) ?? []
-        seenDevices = containerID.map(store.seenDevices(in:)) ?? []
-        attachRemembered()
+        remembered = []
+        seenDevices = []
+        deviceLoadFailure = nil
+        guard runtime != nil else { return }
+        do {
+            try loadDevices()
+        } catch {
+            AppDatabase.report(error)
+        }
+    }
+
+    func loadDevices() throws {
+        guard let containerID else { return }
+        do {
+            (remembered, seenDevices) = try store.devices(in: containerID)
+            deviceLoadFailure = nil
+            attachRemembered()
+        } catch {
+            deviceLoadFailure = error
+            throw error
+        }
     }
 
     func attach(_ device: USBDevice) async throws {
@@ -137,7 +186,7 @@ final class USBMonitor {
     func detach(_ device: USBDevice) -> Task<Void, any Error> {
         enqueue(device) {
             try await self.release(device)
-            self.forget(device)
+            try self.forget(device)
         }
     }
 
@@ -181,22 +230,23 @@ final class USBMonitor {
         try await host.probe(normalized)
         guard !servers.contains(where: { $0.address == normalized }) else { return }
         let server = USBStore.Server(address: normalized, isEnabled: true)
-        store.saveServer(server)
+        try store.saveServer(server)
         servers.append(server)
         host.addServer(normalized)
         refresh()
     }
 
-    func setServerEnabled(_ address: String, _ enabled: Bool) {
+    func setServerEnabled(_ address: String, _ enabled: Bool) async throws {
         guard let index = servers.firstIndex(where: { $0.address == address }), servers[index].isEnabled != enabled else { return }
-        servers[index].isEnabled = enabled
-        store.saveServer(servers[index])
+        let server = USBStore.Server(address: address, isEnabled: enabled)
+        try store.saveServer(server)
+        servers[index] = server
         if enabled {
             host.addServer(address)
+            refresh()
         } else {
-            disconnectServer(address)
+            try await disconnectServer(address)
         }
-        refresh()
     }
 
     func reconnectServer(_ address: String) async throws {
@@ -206,53 +256,56 @@ final class USBMonitor {
         refresh()
     }
 
-    func removeServer(_ address: String) {
-        disconnectServer(address)
+    func removeServer(_ address: String) async throws {
+        try store.removeServer(address)
         servers.removeAll { $0.address == address }
-        store.removeServer(address)
         remembered = remembered.filter { $0.source != address }
         seenDevices = seenDevices.filter { $0.source != address }
-        refresh()
+        try await disconnectServer(address)
     }
 
-    private func disconnectServer(_ address: String) {
+    private func disconnectServer(_ address: String) async throws {
         host.removeServer(address)
-        for (id, attachment) in attached where attachment.device.source == .server(address) {
-            attached[id] = nil
-            if let handle = attachment.handle {
-                Task { try? await handle.detach() }
+        let removed = attached.values.filter { $0.device.source == .server(address) }
+        for attachment in removed {
+            attached[attachment.device.id] = nil
+        }
+        refresh()
+        var failures: [String] = []
+        for attachment in removed {
+            do {
+                try await attachment.handle?.detach()
+            } catch {
+                failures.append("\(attachment.device.displayName): \(Self.describe(error))")
             }
         }
+        if !failures.isEmpty { throw USBError.failed(failures.joined(separator: "\n")) }
     }
 
     #if DEBUG || SIDELOAD
         func setExportEnabled(_ isEnabled: Bool) throws {
-            isExportEnabled = isEnabled
-            do {
-                try syncExports()
-            } catch {
-                isExportEnabled = !isEnabled
-                throw error
+            guard isEnabled != isExportEnabled else { return }
+            try syncExports(enabled: isEnabled) {
+                try store.setExportEnabled(isEnabled)
             }
-            store.isExportEnabled = isEnabled
+            isExportEnabled = isEnabled
         }
 
         func setExportPort(_ port: UInt16) throws {
             guard port != exportPort else { return }
-            if isExportEnabled {
-                try syncExports(port: port)
+            try syncExports(port: port) {
+                try store.setExportPort(port)
             }
             exportPort = port
-            store.exportPort = port
         }
 
         func setExported(_ device: USBDevice, _ isExported: Bool) async throws {
             let key = USBDeviceKey(device)
             try await enqueue(device) {
-                guard self.isExportEnabled else { throw LinuxError.ENODEV }
+                try self.requireExportServer()
                 if isExported {
                     try await self.release(device)
-                    guard self.isExportEnabled else { throw LinuxError.ENODEV }
+                    try self.requireExportServer()
                 }
                 var selection = self.exported
                 if isExported {
@@ -260,24 +313,50 @@ final class USBMonitor {
                 } else {
                     selection.remove(key)
                 }
-                try self.syncExports(selection)
-                self.exported = selection
-                self.store.exportedDevices = selection
-                if isExported {
-                    self.forget(device)
+                try self.syncExports(selection) {
+                    if isExported {
+                        try self.forget(device, exportedDevices: selection)
+                    } else {
+                        try self.store.setExportedDevices(selection)
+                    }
                 }
+                self.exported = selection
             }.value
         }
 
-        private func syncExports(_ selection: Set<USBDeviceKey>? = nil, port: UInt16? = nil) throws {
+        private func requireExportServer() throws {
+            if let helperFailure { throw helperFailure }
+            guard isExportEnabled else { throw USBError.failed("USB/IP server is disabled") }
+        }
+
+        private func syncExports(
+            _ selection: Set<USBDeviceKey>? = nil,
+            port: UInt16? = nil,
+            enabled: Bool? = nil,
+            persist: () throws -> Void = {}
+        ) throws {
+            if let helperFailure { throw helperFailure }
+            guard let helper else { throw USBError.failed("usb-helper is unavailable") }
             let shared = (selection ?? exported).subtracting(attached.values.map { USBDeviceKey($0.device) })
             let nextPort = port ?? exportPort
-            try helper!.setTCPExport(isExportEnabled ? USBHelper.TCPExport(port: nextPort, devices: shared) : nil)
+            let nextEnabled = enabled ?? isExportEnabled
+            let previous = helper.tcpExport
+            try helper.setTCPExport(nextEnabled ? USBHelper.TCPExport(port: nextPort, devices: shared) : nil)
+            do {
+                try persist()
+            } catch let cause {
+                do {
+                    try helper.setTCPExport(previous)
+                } catch {
+                    throw USBError.failed("\(cause.diagnosticMessage)\n\(error.diagnosticMessage)")
+                }
+                throw cause
+            }
             let now = ProcessInfo.processInfo.systemUptime
             releaseDeadlines = releaseDeadlines.filter { $0.value > now }
             for device in devices where device.source == .local && device.isBusy {
                 let key = USBDeviceKey(device)
-                if exported.contains(key), !isExportEnabled || nextPort != exportPort || !shared.contains(key) {
+                if exported.contains(key), !nextEnabled || nextPort != exportPort || !shared.contains(key) {
                     releaseDeadlines[key] = now + 5
                     trackRelease(device)
                 }
@@ -285,19 +364,23 @@ final class USBMonitor {
         }
     #endif
 
-    func markDevicesSeen() {
-        let keys = entries.filter { $0.failure == nil && isNew($0) }.map { USBDeviceKey($0.device) }
-        guard !keys.isEmpty else { return }
+    func markDevicesSeen() -> [String] {
+        var keys: [USBDeviceKey] = []
+        var messages: [String] = []
+        for entry in entries where isNew(entry) {
+            let key = USBDeviceKey(entry.device)
+            if let failure = entry.failure {
+                seenFailures.insert(key)
+                messages.append("\(entry.device.displayName): \(failure)")
+            } else {
+                keys.append(key)
+            }
+        }
         seenDevices.formUnion(keys)
-        if let containerID {
+        if let containerID, !keys.isEmpty {
             store.markSeen(keys, in: containerID)
         }
-    }
-
-    func takeUnseenFailures() -> [Entry] {
-        let unseen = entries.filter { $0.failure != nil && !seenFailures.contains(USBDeviceKey($0.device)) }
-        seenFailures.formUnion(unseen.map { USBDeviceKey($0.device) })
-        return unseen
+        return messages
     }
 
     private func isNew(_ entry: Entry) -> Bool {
@@ -351,6 +434,7 @@ final class USBMonitor {
                 }
             }
             guard runtime === self.runtime else { throw LinuxError.ENODEV }
+            if let deviceLoadFailure { throw deviceLoadFailure }
             try await operation()
         }
         operations[device.id] = (token, task)
@@ -371,7 +455,7 @@ final class USBMonitor {
 
     private func connect(_ device: USBDevice, automatically: Bool = false) async throws {
         guard let runtime, let containerID else {
-            throw LinuxError.ENODEV
+            throw ContainerError.noMachine
         }
         let key = USBDeviceKey(device)
         if let current = attached[device.id] {
@@ -384,10 +468,14 @@ final class USBMonitor {
         failures[key] = nil
         seenFailures.remove(key)
         let wasExported = exported.contains(key)
+        #if DEBUG || SIDELOAD
+            var restoreExport = false
+        #endif
         do {
             #if DEBUG || SIDELOAD
                 if wasExported {
                     try syncExports()
+                    restoreExport = true
                 }
             #endif
             let connection = try await open(device, token: token)
@@ -399,40 +487,56 @@ final class USBMonitor {
                 }
             }
             guard attached[device.id]?.token == token else {
-                Task { try? await attachment.detach() }
+                try await attachment.detach()
                 throw LinuxError.ENODEV
             }
             attached[device.id]?.handle = attachment
-        } catch {
-            if attached[device.id]?.token == token {
+            if wasExported || !remembered.contains(key) {
+                do {
+                    try store.setAttached(
+                        true, for: key, in: containerID,
+                        exportedDevices: wasExported ? exported.subtracting([key]) : nil
+                    )
+                } catch let cause {
+                    do {
+                        try await release(device)
+                    } catch {
+                        throw USBError.failed("\(cause.diagnosticMessage)\n\(Self.describe(error))")
+                    }
+                    throw cause
+                }
+            }
+        } catch let cause {
+            if attached[device.id]?.token == token, attached[device.id]?.handle == nil {
                 attached[device.id] = nil
             }
             if runtime === self.runtime, remembered.contains(key), devices.contains(where: { USBDeviceKey($0) == key }) {
-                failures[key] = error
+                failures[key] = cause
                 if !automatically {
                     seenFailures.insert(key)
                 }
             }
             #if DEBUG || SIDELOAD
-                if wasExported {
-                    try syncExports()
+                if restoreExport {
+                    do {
+                        try syncExports()
+                    } catch {
+                        throw USBError.failed("\(Self.describe(cause))\n\(error.diagnosticMessage)")
+                    }
                 }
             #endif
-            throw error
+            throw cause
         }
-        if wasExported {
-            exported.remove(key)
-            store.exportedDevices = exported
-        }
-        remembered.insert(key)
+        exported.remove(key)
         seenDevices.remove(key)
-        store.setAttached(true, for: key, in: containerID)
+        remembered.insert(key)
     }
 
     private func open(_ device: USBDevice, token: UUID) async throws -> USBConnection {
         let key = USBDeviceKey(device)
         let now = ProcessInfo.processInfo.systemUptime
         var deadline = releaseDeadlines.removeValue(forKey: key) ?? 0
+        var lastError: (any Error)?
         if device.source == .local, device.isBusy {
             deadline = now + 5
         }
@@ -446,36 +550,40 @@ final class USBMonitor {
             if let current {
                 guard USBDeviceKey(current) == key else { throw LinuxError.ENODEV }
                 if current.source == .local, current.isBusy {
+                    lastError = USBError.deviceInUse
                     deadline = now + 5
                 } else {
                     do {
                         return try await host.open(current)
                     } catch {
                         guard ProcessInfo.processInfo.systemUptime < deadline else { throw error }
+                        lastError = error
                     }
                 }
             }
             guard ProcessInfo.processInfo.systemUptime < deadline else { break }
             try await Task.sleep(seconds: 0.1)
         }
-        throw LinuxError.ENODEV
+        throw lastError ?? LinuxError.ENODEV
     }
 
-    private func forget(_ device: USBDevice) {
+    private func forget(_ device: USBDevice, exportedDevices: Set<USBDeviceKey>? = nil) throws {
         let key = USBDeviceKey(device)
+        if let containerID {
+            try store.setAttached(false, for: key, in: containerID, exportedDevices: exportedDevices)
+        } else if let exportedDevices {
+            try store.setExportedDevices(exportedDevices)
+        }
         failures[key] = nil
         remembered.remove(key)
         seenDevices.insert(key)
-        if let containerID {
-            store.setAttached(false, for: key, in: containerID)
-        }
     }
 }
 
 extension USBMonitor {
     nonisolated static func describe(_ error: any Error) -> String {
         guard case let USBError.missingDrivers(drivers) = error else {
-            return error.localizedDescription
+            return error.diagnosticMessage
         }
         let list = ListFormatter.localizedString(byJoining: drivers)
         return drivers.count == 1

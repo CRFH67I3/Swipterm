@@ -42,13 +42,15 @@ final nonisolated class LinuxAudioUnit: HostAudioDriver, @unchecked Sendable {
         lock.withLock { unit != nil }
     }
 
-    func start() {
+    func start() throws {
         pause()
-        do {
-            try startUnit()
-        } catch {
-            pause()
-        }
+        try startUnit()
+    }
+
+    func fail(_ error: any Error) {
+        pause()
+        guard !capturesInput || AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
+        AlertState.report(String(localized: "Audio Error"), error: error)
     }
 
     func pause() {
@@ -59,8 +61,8 @@ final nonisolated class LinuxAudioUnit: HostAudioDriver, @unchecked Sendable {
         unit?.dispose()
     }
 
-    func reset() {
-        start()
+    func reset() throws {
+        try start()
     }
 
     func stop() {
@@ -71,7 +73,7 @@ final nonisolated class LinuxAudioUnit: HostAudioDriver, @unchecked Sendable {
     /// Waits until the last samples have reached the speaker.
     func drain() async {
         guard !capturesInput else { return }
-        while lock.withLock({ !backlog.isEmpty }) {
+        while !Task.isCancelled, lock.withLock({ !backlog.isEmpty }) {
             try? await Task.sleep(seconds: 0.01)
         }
         try? await Task.sleep(seconds: lock.withLock { unit != nil ? hardwareLatency : 0 })

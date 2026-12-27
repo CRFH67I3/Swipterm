@@ -5,22 +5,34 @@
 
     nonisolated struct DeveloperCertificate: Codable {
         enum Failure: LocalizedError {
-            case incorrectPassword
+            case importFailed(OSStatus)
+            case certificateReadFailed(OSStatus)
             case missingIdentity
             case teamMismatch(String)
-            case security(OSStatus)
 
             var errorDescription: String? {
                 switch self {
-                case .incorrectPassword:
-                    String(localized: "The password is incorrect.")
+                case let .importFailed(status):
+                    let detail = Self.describe("SecPKCS12Import", status)
+                    if status == errSecAuthFailed || status == errSecPkcs12VerifyFailure {
+                        return String(localized: "Check the password and make sure the certificate file isn’t damaged.") + "\n" + detail
+                    }
+                    return detail
+                case let .certificateReadFailed(status):
+                    return Self.describe("SecIdentityCopyCertificate", status)
                 case .missingIdentity:
-                    String(localized: "The file doesn’t contain a developer certificate and its private key.")
+                    return String(localized: "The file doesn’t contain a developer certificate and its private key.")
                 case let .teamMismatch(teamIdentifier):
-                    String(localized: "The certificate belongs to team \(teamIdentifier), which didn’t sign Swipterm.")
-                case let .security(status):
-                    SecCopyErrorMessageString(status, nil) as String? ?? "OSStatus \(status)"
+                    return String(localized: "The certificate belongs to team \(teamIdentifier), which didn’t sign Swipterm.")
                 }
+            }
+
+            private static func describe(_ operation: String, _ status: OSStatus) -> String {
+                guard status != errSecSuccess else { return "\(operation) returned success without a result (OSStatus 0)" }
+                if let message = SecCopyErrorMessageString(status, nil) as String? {
+                    return "\(operation): \(message) (OSStatus \(status))"
+                }
+                return "\(operation): OSStatus \(status)"
             }
         }
 
@@ -42,19 +54,15 @@
             }
             var imported: CFArray?
             let status = SecPKCS12Import(pkcs12 as CFData, options as CFDictionary, &imported)
-            switch status {
-            case errSecSuccess:
-                break
-            case errSecAuthFailed, errSecPkcs12VerifyFailure:
-                throw Failure.incorrectPassword
-            default:
-                throw Failure.security(status)
+            guard status == errSecSuccess, let items = imported as? [[String: Any]] else {
+                throw Failure.importFailed(status)
             }
-            let leaves = (imported as? [[String: Any]] ?? []).compactMap { item -> Leaf? in
+            let leaves = try items.compactMap { item -> Leaf? in
                 guard let identity = item[kSecImportItemIdentity as String] else { return nil }
                 var certificate: SecCertificate?
-                guard SecIdentityCopyCertificate(identity as! SecIdentity, &certificate) == errSecSuccess else { return nil }
-                return Leaf(certificate!)
+                let status = SecIdentityCopyCertificate(identity as! SecIdentity, &certificate)
+                guard status == errSecSuccess, let certificate else { throw Failure.certificateReadFailed(status) }
+                return Leaf(certificate)
             }
             guard let first = leaves.first else {
                 throw Failure.missingIdentity

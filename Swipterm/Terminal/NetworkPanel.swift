@@ -25,7 +25,9 @@ struct NetworkPanel: View {
                                             entry.port.isForwarded && entry.port.failure == nil
                                         } set: { enabled in
                                             if !enabled {
-                                                monitor.setForwarding(entry.port.id, enabled: false)
+                                                if case let .failed(message) = monitor.setForwarding(entry.port.id, enabled: false) {
+                                                    alert = AlertState(String(localized: "Couldn’t Stop Port Forwarding"), errorMessage: message)
+                                                }
                                             } else if entry.port.id.conflictsWithSystem {
                                                 alert = AlertState(
                                                     title: String(localized: "May Conflict with iOS"),
@@ -55,37 +57,37 @@ struct NetworkPanel: View {
                 .navigationTitle("Network")
                 .navigationBarTitleDisplayMode(.inline)
             }
-            .frame(idealWidth: 320, idealHeight: 420)
             .alert($alert)
-            .onAppear {
-                monitor.markSeen()
-            }
-            .onDisappear {
-                monitor.markSeen()
+            .onChangeCompat(of: monitor.hasNewPorts && alert == nil, initial: true) { hasNewPorts in
+                if hasNewPorts { showFailures(monitor.markSeen()) }
             }
         }
     }
 
     private func forward(_ port: ContainerPort) {
-        switch monitor.setForwarding(port, enabled: true) {
-        case .addressInUse:
-            Task {
-                alert = AlertState(
-                    title: String(localized: "Port in Use"),
-                    message: String(localized: "Another program on iPhone is using port \(Int(port.number))."),
-                    actions: [
-                        AlertState.Action(label: String(localized: "Try Again"), role: nil) { forward(port) },
-                        AlertState.Action(label: String(localized: "Cancel"), role: .cancel) {},
-                    ]
-                )
-            }
-        case let .failed(message):
-            Task {
-                alert = AlertState(String(localized: "Couldn’t Forward Port"), errorMessage: message)
-            }
-        default:
-            break
+        if let failure = monitor.setForwarding(port, enabled: true) {
+            Task { showFailures([(port, failure)]) }
         }
+    }
+
+    private func showFailures(_ failures: [NetworkMonitor.Failure]) {
+        guard let first = failures.first else { return }
+        if failures.count == 1, first.state == .addressInUse {
+            alert = AlertState(
+                title: String(localized: "Port in Use"),
+                message: String(localized: "Another program on this device is using port \(Int(first.port.number))."),
+                actions: [
+                    AlertState.Action(label: String(localized: "Try Again"), role: nil) { forward(first.port) },
+                    AlertState.Action(label: String(localized: "Cancel"), role: .cancel) {},
+                ]
+            )
+            return
+        }
+        let messages = failures.map { port, state in
+            let reason = if case let .failed(message) = state { message } else { String(localized: "Port in Use") }
+            return "\(port.number)/\(port.transportProtocol.rawValue): \(reason)"
+        }
+        alert = AlertState(String(localized: "Couldn’t Forward Port"), errorMessage: messages.joined(separator: "\n"))
     }
 
     private static func groups(_ ports: [ContainerNetworkStatus.Port]) -> [PortGroup] {

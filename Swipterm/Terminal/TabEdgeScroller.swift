@@ -8,8 +8,8 @@ final class TabEdgeScroller: NSObject {
     private var velocity: CGFloat = 0
     private var offset: CGFloat = 0
 
-    var contentWidth: CGFloat {
-        contentView!.bounds.width
+    var contentWidth: CGFloat? {
+        contentView?.bounds.width
     }
 
     func update(at location: CGPoint) {

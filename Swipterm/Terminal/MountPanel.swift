@@ -47,7 +47,6 @@ struct MountPanel: View {
                     }
                 }
             }
-            .frame(idealWidth: 320, idealHeight: 420)
         }
     }
 }
@@ -72,17 +71,17 @@ private struct HostMountRow: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
+                if entry.failure != nil {
+                    Image(systemName: "exclamationmark.triangle")
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(Text("Not Mounted"))
+                }
             }
             Text(verbatim: entry.mount.displayHost)
                 .font(HostMount.allowsArbitraryPaths ? .footnote.monospaced() : .footnote)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
-            if let failure = entry.failure {
-                Text(failure)
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-            }
         }
     }
 }
@@ -93,19 +92,13 @@ private struct HostMountEditorView: View {
         case guestPath
     }
 
-    private struct PickedFolder: Equatable {
-        let path: String
-        let displayName: String
-        let bookmark: Data?
-    }
-
     private let original: HostMount?
 
     @Environment(HostMountStore.self) private var hostMounts
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focusedField: Field?
     @State private var hostPath: String
-    @State private var pickedFolder: PickedFolder?
+    @State private var pickedFolder: HostMount.Folder?
     @State private var guestPath: String
     @State private var isReadOnly: Bool
     @State private var isChoosingFolder = false
@@ -116,11 +109,7 @@ private struct HostMountEditorView: View {
         original = existing?.mount
         if let existing {
             _hostPath = State(initialValue: existing.mount.hostPath)
-            _pickedFolder = State(initialValue: PickedFolder(
-                path: existing.mount.hostPath,
-                displayName: existing.mount.displayHost,
-                bookmark: existing.mount.bookmark
-            ))
+            _pickedFolder = State(initialValue: HostMount.Folder(existing.mount))
             _guestPath = State(initialValue: existing.mount.guestPath)
             _isReadOnly = State(initialValue: existing.mount.isReadOnly)
         } else {
@@ -149,9 +138,7 @@ private struct HostMountEditorView: View {
 
     var body: some View {
         WithPerceptionTracking {
-            let liveFailure = original.flatMap { current in
-                hostMounts.entries.first { $0.mount.guestPath == current.guestPath }?.failure
-            }
+            let retry = !canSave && original.map { hostMounts.bootFailures[$0.guestPath] != nil } == true
             Form {
                 Section {
                     if HostMount.allowsArbitraryPaths {
@@ -214,11 +201,6 @@ private struct HostMountEditorView: View {
                     }
 
                     Toggle("Read-Only", isOn: $isReadOnly)
-                } footer: {
-                    if let liveFailure {
-                        Text(liveFailure)
-                            .foregroundStyle(.red)
-                    }
                 }
 
                 if original != nil {
@@ -241,28 +223,16 @@ private struct HostMountEditorView: View {
                         .disabled(isBusy)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(original == nil ? "Add" : "Save") {
+                    Button(retry ? "Retry" : original == nil ? "Add" : "Save") {
                         saveMount()
                     }
-                    .disabled(isBusy || !canSave)
+                    .disabled(isBusy || !(canSave || retry))
                 }
             }
             .background {
                 FolderPicker(isPresented: $isChoosingFolder) { url in
                     do {
-                        let folder = try url.withSecurityScopedAccess {
-                            let bookmark = try url.bookmarkData(
-                                options: .minimalBookmark,
-                                includingResourceValuesForKeys: nil,
-                                relativeTo: nil
-                            )
-                            let name = (try? url.resourceValues(forKeys: [.localizedNameKey]).localizedName) ?? url.lastPathComponent
-                            return PickedFolder(
-                                path: url.path,
-                                displayName: name.isEmpty ? url.lastPathComponent : name,
-                                bookmark: bookmark
-                            )
-                        }
+                        let folder = try HostMount.Folder(url)
                         if let original, guestPath == defaultGuestPath {
                             let candidate = HostMount.defaultGuestPath(
                                 forHostPath: folder.path,
@@ -280,7 +250,7 @@ private struct HostMountEditorView: View {
                     } catch {
                         alert = AlertState(
                             String(localized: "Couldn’t Access Folder"),
-                            errorMessage: error.localizedDescription
+                            errorMessage: error.diagnosticMessage
                         )
                     }
                 }

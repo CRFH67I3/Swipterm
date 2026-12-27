@@ -16,40 +16,63 @@ enum SwiptermMain {
 }
 
 struct SwiptermApp: App {
-    @State private var services: AppServices
-    #if JAILBREAK
-        private let commandLine: CommandLineServer
-    #endif
-
-    init() {
-        let services = AppServices()
-        _services = State(initialValue: services)
-        #if JAILBREAK
-            commandLine = CommandLineServer(services: services)
-        #endif
-    }
+    @State private var startupAttempt = 0
+    @State private var startup = Result { try AppServices() }
 
     var body: some Scene {
         WindowGroup {
-            Group {
-                #if SWIPTERM_STORE_SCREENSHOTS && targetEnvironment(simulator)
-                    StoreScreenshotBatch { ContentView(services: services) }
-                #else
-                    ContentView(services: services)
+            switch startup {
+            case let .failure(error):
+                StartupFailure(error: error) {
+                    startupAttempt += 1
+                    startup = Result { try AppServices() }
+                }
+                .id(startupAttempt)
+            case let .success(services):
+                Group {
+                    #if SWIPTERM_STORE_SCREENSHOTS && targetEnvironment(simulator)
+                        StoreScreenshotBatch { ContentView(services: services) }
+                    #else
+                        ContentView(services: services)
+                    #endif
+                }
+                .environment(services.system)
+                .environment(services.containers)
+                .environment(services.powerUsage)
+                .environment(services.settings)
+                .environment(services.catalog)
+                .environment(services.fonts)
+                .environment(services.location)
+                #if DEBUG || SIDELOAD
+                    .environment(services.jit)
+                    .environment(services.certificates)
                 #endif
             }
-            .environment(services.system)
-            .environment(services.containers)
-            .environment(services.powerUsage)
-            .environment(services.settings)
-            .environment(services.catalog)
-            .environment(services.fonts)
-            .environment(services.location)
-            #if DEBUG || SIDELOAD
-                .environment(services.jit)
-                .environment(services.certificates)
-            #endif
         }
+    }
+}
+
+private struct StartupFailure: View {
+    let error: any Error
+    let retry: () -> Void
+
+    @State private var alert: AlertState?
+
+    var body: some View {
+        Color.clear
+            .alert($alert)
+            .task {
+                alert = .startupFailure(error, retry: retry)
+            }
+    }
+}
+
+private extension AlertState {
+    static func startupFailure(_ error: any Error, retry: @escaping () -> Void) -> AlertState {
+        AlertState(String(localized: "Couldn’t Access App Data"), errorMessage: error.diagnosticMessage, recoveryActions: [
+            Action(label: String(localized: "Retry"), role: nil, perform: retry),
+            Action(label: String(localized: "Close"), role: .destructive) { exit(1) },
+        ])
     }
 }
 
@@ -58,6 +81,8 @@ private struct ContentView: View {
 
     @State private var setupDraft = SetupDraft()
     @State private var showSettings = false
+    @State private var startupAlert: AlertState?
+    @State private var attempt = 0
 
     #if SWIPTERM_STORE_SCREENSHOTS && targetEnvironment(simulator)
         @Environment(\.locale) private var screenshotLocale
@@ -130,16 +155,16 @@ private struct ContentView: View {
                 }
             }
             #if !SWIPTERM_STORE_SCREENSHOTS || !targetEnvironment(simulator)
-            .task {
+            .alert($startupAlert)
+            .task(id: attempt) {
                 system.onWillShutdown = {
                     sessionManager.closeAll()
                 }
-                await services.bootstrap()
-                #if DEBUG || SIDELOAD
-                    if system.state == .setup {
-                        await services.jit.willSetUp()
-                    }
-                #endif
+                do {
+                    try await services.bootstrap()
+                } catch {
+                    startupAlert = .startupFailure(error) { attempt += 1 }
+                }
             }
             #endif
             #if (DEBUG || SIDELOAD) && (!SWIPTERM_STORE_SCREENSHOTS || !targetEnvironment(simulator))

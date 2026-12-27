@@ -12,7 +12,6 @@ extension ConsoleBuffer {
                 appendStep(String(localized: "Canceled"))
                 throw CancellationError()
             }
-            appendError(error.localizedDescription)
             throw error
         }
     }
@@ -32,13 +31,19 @@ extension HostCommands.Invocation {
         if let terminalSize {
             console.resize(columns: terminalSize.columns, rows: terminalSize.rows)
         }
-        _ = console.subscribe(showsProgress: terminalSize != nil) { continuation.yield($0) }
+        let subscription = console.subscribe(showsProgress: terminalSize != nil) { continuation.yield($0) }
+        defer { console.unsubscribe(subscription) }
+        let task = Task { try await operation() }
         let writer = Task {
-            for await chunk in output {
-                try? await standardOutput.write(chunk)
+            do {
+                for await chunk in output {
+                    try await standardOutput.write(chunk)
+                }
+            } catch {
+                task.cancel()
+                throw error
             }
         }
-        let task = Task { try await operation() }
         let terminal = Task {
             guard terminalSize != nil else { return }
             async let resizing: Void = {
@@ -46,25 +51,36 @@ extension HostCommands.Invocation {
                     await console.resize(columns: size.columns, rows: size.rows)
                 }
             }()
-            var iterator = input?.makeAsyncIterator()
-            while !Task.isCancelled {
-                let bytes = input != nil ? await iterator?.next() : try? await standardInput.read()
-                guard let bytes else { break }
-                guard bytes.contains(0x03) else { continue }
+            do {
+                var iterator = input?.makeAsyncIterator()
+                while !Task.isCancelled {
+                    let bytes = input != nil ? await iterator?.next() : try await standardInput.read()
+                    guard let bytes else { break }
+                    guard bytes.contains(0x03) else { continue }
+                    task.cancel()
+                    console.appendStep(String(localized: "Canceling"))
+                    break
+                }
+                await resizing
+            } catch is CancellationError {
+                return
+            } catch {
                 task.cancel()
-                console.appendStep(String(localized: "Canceling"))
-                break
+                throw error
             }
-            await resizing
         }
-        let result = await withTaskCancellationHandler {
-            await task.result
+        return try await withTaskCancellationHandler {
+            let result = await task.result
+            terminal.cancel()
+            continuation.finish()
+            let inputResult = await terminal.result
+            try await writer.value
+            try inputResult.get()
+            return try result.get()
         } onCancel: {
             task.cancel()
+            terminal.cancel()
+            writer.cancel()
         }
-        terminal.cancel()
-        continuation.finish()
-        await writer.value
-        return try result.get()
     }
 }

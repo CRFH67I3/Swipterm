@@ -11,7 +11,7 @@
 - **Any distribution, any Linux kernel**: Boots unmodified ARM64 Linux kernels from built-in distros, container images or your own rootfs.
 - **macOS containers**: Runs macOS programs natively on jailbroken devices, including Homebrew and Xcode.
 - **Fast out of the box**: Powered by a custom ARM64 emulator in [SwiptermKit](https://github.com/swipt-automation/SwiptermKit) that stays fast even without JIT.
-- **Optional automatic JIT**: Automatically enables native ARM64 JIT via Swipt on sideloaded builds.
+- **Optional automatic JIT**: Sideloaded builds can enable native ARM64 JIT through [SwipDebug](https://github.com/swipt-automation/SwipDebug#installation).
 - **Native Ghostty terminal**: Built on `libghostty` with native iOS host integration.
 - **Host access**: Mounts host directories and attaches USB devices over USB/IP.
 
@@ -38,6 +38,8 @@ https://packages.swipt.io/altstore.json
 ```
 
 Or download [Swipterm.ipa](https://github.com/swipt-automation/Swipterm/releases/latest/download/Swipterm.ipa).
+
+On iOS 17 or later, you can skip SwipDebug during setup and enable JIT later in **Settings → Engine**.
 
 ### TrollStore
 

@@ -3,6 +3,9 @@ import SwiftUI
 import SwiptermKit
 import UIKit
 import UniformTypeIdentifiers
+#if DEBUG || SIDELOAD
+    import SwipDebugKit
+#endif
 
 struct SetupView: View {
     private enum Field {
@@ -20,13 +23,20 @@ struct SetupView: View {
     @Environment(ContainerSystem.self) private var system
     @Environment(ContainerStore.self) private var store
     #if DEBUG || SIDELOAD
+        private enum SetupStep {
+            case certificate(ContainerCreation.Request)
+            case swipDebug(ContainerCreation.Request)
+        }
+
+        @State private var step: SetupStep?
         @Environment(DeveloperCertificateStore.self) private var certificates
+        @Environment(JITController.self) private var jit
     #endif
 
     @State private var showFileImporter = false
     @State private var importsContainer = false
     @State private var showSoftware = false
-    @State private var errorMessage: String?
+    @State private var alert: AlertState?
     @FocusState private var focusedField: Field?
 
     var body: some View {
@@ -60,21 +70,13 @@ struct SetupView: View {
                     }
                 }
 
-                Section {
+                Section("Configuration") {
                     if draft.platform == .linux, draft.linux.distribution?.kernelSource != KernelSource.none {
                         Picker("Kernel", selection: clearingFocus($draft.linux.kernel)) {
                             Text(verbatim: "Swipterm").tag(ContainerKernel.swipterm)
                             Text("Container").tag(ContainerKernel.container)
                         }
                     }
-                    #if DEBUG || SIDELOAD
-                        if isInitialSetup, draft.platform.supportsJIT {
-                            JITRow(platform: draft.platform)
-                        }
-                        if draft.platform == .macOS, DarwinSupport.shared?.extensions != nil {
-                            DeveloperCertificateRow()
-                        }
-                    #endif
                     if isInitialSetup {
                         Button {
                             focusedField = nil
@@ -89,12 +91,6 @@ struct SetupView: View {
                         } label: {
                             softwareLabel
                         }
-                    }
-                } header: {
-                    Text("Configuration")
-                } footer: {
-                    if let platformFailure {
-                        Text(platformFailure)
                     }
                 }
 
@@ -133,7 +129,7 @@ struct SetupView: View {
                         Section {
                             createButton
                                 .foregroundStyle(canInstall ? Color.white : Color(uiColor: .tertiaryLabel))
-                                .listRowBackground(canInstall ? Color.accentColor : nil)
+                                .listRowBackground(canInstall ? Color(uiColor: .systemBlue) : nil)
                         }
 
                         Section {
@@ -159,11 +155,40 @@ struct SetupView: View {
             .navigationTitle(isInitialSetup ? "Swipterm Setup" : "New Container")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarItemCompat(isPresent: !isInitialSetup, placement: .confirmationAction) {
-                Button("Create") {
-                    startInstall()
+                Button(action: startInstall) {
+                    installTitle
                 }
                 .disabled(!canInstall)
             }
+            #if DEBUG || SIDELOAD
+            .navigationDestinationCompat(isPresented: Binding {
+                step != nil
+            } set: { presented in
+                if !presented { step = nil }
+            }) {
+                switch step {
+                case let .certificate(request):
+                    DeveloperCertificateSetupView {
+                        if needsJITSetup {
+                            step = .swipDebug(request)
+                        } else {
+                            create(request)
+                        }
+                    }
+                case let .swipDebug(request):
+                    SwipDebugSetupView(purpose: JITController.purpose) {
+                        jit.swipDebugAuthorizationChanged(true)
+                        create(request)
+                    } onBlocked: { _ in
+                        jit.swipDebugAuthorizationChanged(false)
+                    } onSkip: {
+                        create(request)
+                    }
+                case nil:
+                    EmptyView()
+                }
+            }
+            #endif
             .sheet(isPresented: $showSoftware) {
                 WithPerceptionTracking {
                     NavigationStackCompat {
@@ -171,36 +196,29 @@ struct SetupView: View {
                     }
                 }
             }
-            .fileImporter(
-                isPresented: $showFileImporter,
-                allowedContentTypes: [.data],
-                allowsMultipleSelection: false
-            ) { result in
+            .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.data]) { result in
                 do {
-                    let url = try result.get()[0]
+                    let url = try result.get()
                     if importsContainer {
-                        try create(.importArchive(url))
+                        create(.importArchive(url))
                         return
                     }
                     draft.linux.customFileURL = url
                     applyAutoContainerName(Self.suggestedContainerName(fromArchive: url.lastPathComponent))
                 } catch {
-                    errorMessage = error.localizedDescription
+                    alert = AlertState(String(localized: "Can’t Create Container"), errorMessage: error.diagnosticMessage)
                 }
             }
-            .alert("Can’t Create Container", isPresented: Binding {
-                errorMessage != nil
-            } set: { presented in
-                if !presented {
-                    errorMessage = nil
+            .alert($alert)
+            .task(id: selectedDistribution) {
+                if let distribution = selectedDistribution {
+                    await loadReleases(for: distribution)
                 }
-            }, presenting: errorMessage) { _ in
-            } message: { message in
-                Text(message)
             }
-            .task {
-                await catalog.loadIfNeeded()
-                syncSelectedRelease()
+            .onChangeCompat(of: platformFailure, initial: true) { failure in
+                if let failure {
+                    alert = AlertState(String(localized: "Can’t Create Container"), errorMessage: failure)
+                }
             }
             .onChangeCompat(of: draft.platform) { platform in
                 switch platform {
@@ -223,7 +241,7 @@ struct SetupView: View {
                     applyAutoContainerName(Self.suggestedContainerName(fromImage: imageReference))
                 }
             }
-            .onChangeCompat(of: draft.linux.distribution.map(catalog.releases(for:))) {
+            .onChangeCompat(of: selectedDistribution.map(catalog.releases(for:))) {
                 syncSelectedRelease()
             }
             .onChangeCompat(of: draft.linux.release(in: catalog)) { release in
@@ -270,7 +288,7 @@ struct SetupView: View {
                 loadState: catalog.loadState(for: distribution),
                 releases: catalog.releases(for: distribution),
                 onRetry: {
-                    catalog.retry(distribution)
+                    Task { await loadReleases(for: distribution) }
                 }
             )
         case .localArchive:
@@ -311,7 +329,7 @@ struct SetupView: View {
         Button {
             startInstall()
         } label: {
-            Text("Create")
+            installTitle
                 .frame(maxWidth: .infinity)
         }
         .disabled(!canInstall)
@@ -328,9 +346,16 @@ struct SetupView: View {
         }
     }
 
-    private func create(_ request: ContainerCreation.Request) throws {
-        if let creation = try system.create(request) {
-            onCreated(creation)
+    private func create(_ request: ContainerCreation.Request) {
+        #if DEBUG || SIDELOAD
+            step = nil
+        #endif
+        do {
+            if let creation = try system.create(request) {
+                onCreated(creation)
+            }
+        } catch {
+            alert = AlertState(String(localized: "Can’t Create Container"), errorMessage: error.diagnosticMessage)
         }
     }
 
@@ -369,10 +394,27 @@ struct SetupView: View {
         }
     }
 
+    #if DEBUG || SIDELOAD
+        private var needsCertificate: Bool {
+            draft.platform == .macOS && DarwinSupport.shared?.extensions != nil && certificates.status != .valid
+        }
+
+        private var needsJITSetup: Bool {
+            jit.needsSwipDebug(for: draft.platform)
+        }
+    #endif
+
+    private var installTitle: Text {
+        #if DEBUG || SIDELOAD
+            if needsCertificate || needsJITSetup { return Text("Next") }
+        #endif
+        return Text("Create")
+    }
+
     private var platformFailure: String? {
         #if DEBUG || SIDELOAD
             if draft.platform == .macOS {
-                return DarwinSupport.shared?.extensions?.failure(with: certificates.certificate)?.localizedDescription
+                return DarwinSupport.shared?.extensions?.configurationFailure?.diagnosticMessage
             }
         #endif
         return nil
@@ -443,16 +485,39 @@ struct SetupView: View {
         draft.linux.selectedReleaseID = catalog.defaultRelease(for: distribution)?.id
     }
 
+    private var selectedDistribution: LinuxDistribution? {
+        draft.platform == .linux ? draft.linux.distribution : nil
+    }
+
+    private func loadReleases(for distribution: LinuxDistribution) async {
+        await catalog.loadIfNeeded(for: distribution)
+        guard !Task.isCancelled, selectedDistribution == distribution else { return }
+        if case let .failed(message) = catalog.loadState(for: distribution) {
+            alert = AlertState(String(localized: "Couldn’t Load Versions"), errorMessage: message)
+        }
+    }
+
     private func startInstall() {
         focusedField = nil
         do {
-            try create(.create(draft.creation(
+            let request = try ContainerCreation.Request.create(draft.creation(
                 release: draft.linux.release(in: catalog),
                 defaultSSHPort: SSHServer.defaultPort(network: system.network),
                 defaultUsername: Self.fallbackUsername
-            )))
+            ))
+            #if DEBUG || SIDELOAD
+                if needsCertificate {
+                    step = .certificate(request)
+                    return
+                }
+                if needsJITSetup {
+                    step = .swipDebug(request)
+                    return
+                }
+            #endif
+            create(request)
         } catch {
-            errorMessage = error.localizedDescription
+            alert = AlertState(String(localized: "Can’t Create Container"), errorMessage: error.diagnosticMessage)
         }
     }
 
@@ -511,16 +576,9 @@ private struct SetupReleasePicker: View {
                     Text("No Results")
                         .foregroundStyle(.secondary)
                 }
-            case let .failed(message):
-                LabeledContentCompat {
+            case .failed:
+                LabeledContentCompat("Version") {
                     Button("Retry", action: onRetry)
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Version")
-                        Text(message)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
                 }
             }
         }

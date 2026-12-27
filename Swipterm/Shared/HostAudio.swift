@@ -107,11 +107,12 @@ nonisolated protocol HostAudioDriver: AnyObject, Sendable {
     var isRunning: Bool { get }
 
     /// Starts it anew if it runs already, because a unit has only the input that was available when it started.
-    func start()
+    func start() throws
+    func fail(_ error: any Error)
     /// Another app has taken the hardware over.
     func pause()
     /// The audio services of the system have restarted, and know nothing of the stream.
-    func reset()
+    func reset() throws
     func stop()
 }
 
@@ -120,35 +121,29 @@ actor HostAudioSession {
 
     func add(_ driver: any HostAudioDriver) {
         drivers[ObjectIdentifier(driver)] = driver
-        try? activate()
-        driver.start()
+        start([driver])
     }
 
     func remove(_ driver: any HostAudioDriver) {
         drivers[ObjectIdentifier(driver)] = nil
         driver.stop()
-        if drivers.isEmpty {
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        } else {
-            try? activate()
+        do {
+            if drivers.isEmpty {
+                try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            } else {
+                try activate()
+            }
+        } catch {
+            AlertState.report(String(localized: "Audio Error"), error: error)
         }
     }
 
     func resume() {
-        guard !drivers.isEmpty else { return }
-        try? activate()
-        for driver in drivers.values {
-            driver.start()
-        }
+        start(drivers.values)
     }
 
     func startStopped() {
-        let stopped = drivers.values.filter { !$0.isRunning }
-        guard !stopped.isEmpty else { return }
-        try? activate()
-        for driver in stopped {
-            driver.start()
-        }
+        start(drivers.values.filter { !$0.isRunning })
     }
 
     func pause() {
@@ -158,10 +153,23 @@ actor HostAudioSession {
     }
 
     func reset() {
+        start(drivers.values, afterReset: true)
+    }
+
+    private func start(_ drivers: some Collection<any HostAudioDriver>, afterReset: Bool = false) {
         guard !drivers.isEmpty else { return }
-        try? activate()
-        for driver in drivers.values {
-            driver.reset()
+        let activation = Result { try activate() }
+        for driver in drivers {
+            do {
+                try activation.get()
+                if afterReset {
+                    try driver.reset()
+                } else {
+                    try driver.start()
+                }
+            } catch {
+                driver.fail(error)
+            }
         }
     }
 

@@ -78,14 +78,17 @@ final nonisolated class LinuxContainerRuntime: ContainerRuntime {
 
     #if JAILBREAK
         func run(_ command: String?, as user: String, in directory: String?, standardIO: StandardDescriptors) async throws -> Int32 {
-            let input = PipeReader(fileDescriptor: fcntl(standardIO.input, F_DUPFD_CLOEXEC, 0))
-            let output = PipeWriter(fileDescriptor: fcntl(standardIO.output, F_DUPFD_CLOEXEC, 0))
-            let error = PipeWriter(fileDescriptor: fcntl(standardIO.error, F_DUPFD_CLOEXEC, 0))
-            defer {
-                input.close()
-                output.close()
-                error.close()
+            func duplicate(_ descriptor: Int32) throws -> Int32 {
+                let copy = fcntl(descriptor, F_DUPFD_CLOEXEC, 0)
+                guard copy >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno)!) }
+                return copy
             }
+            let input = try PipeReader(fileDescriptor: duplicate(standardIO.input))
+            defer { input.close() }
+            let output = try PipeWriter(fileDescriptor: duplicate(standardIO.output))
+            defer { output.close() }
+            let error = try PipeWriter(fileDescriptor: duplicate(standardIO.error))
+            defer { error.close() }
             let process = try await runtime.login(
                 user: user,
                 standardInput: input,

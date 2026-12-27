@@ -9,23 +9,19 @@ nonisolated struct KernelPackage: Sendable {
     let isDependency: Bool
 }
 
-nonisolated enum KernelBootstrapError: LocalizedError {
-    case missingReleaseField(String)
-    case kernelUnavailable(String)
-    case invalidIndex(URL)
-    case invalidPackage(String)
+private nonisolated struct KernelBootstrapError: LocalizedError {
+    let errorDescription: String?
 
-    var errorDescription: String? {
-        switch self {
-        case let .missingReleaseField(name):
-            String(localized: "The image’s os-release has no \(name).")
-        case let .kernelUnavailable(distribution):
-            String(localized: "\(distribution) has no kernel package for this release.")
-        case let .invalidIndex(url):
-            String(localized: "Unrecognized package index: \(url.absoluteString)")
-        case let .invalidPackage(name):
-            String(localized: "Unrecognized package: \(name)")
-        }
+    init(_ message: String) {
+        errorDescription = message
+    }
+
+    init(_ source: URL, _ detail: String) {
+        self.init("\(source.diagnosticLocation): \(detail)")
+    }
+
+    static func kernelUnavailable(_ distribution: String) -> Self {
+        Self(String(localized: "\(distribution) has no kernel package for this release."))
     }
 }
 
@@ -120,7 +116,12 @@ nonisolated struct KernelBootstrap: Sendable {
         case .arch:
             return try await pacman("https://ca.us.mirror.archlinuxarm.org/aarch64/core", name: "linux-aarch64", fetch: fetch)
         case .void:
-            let architecture = try (Self.xbpsDatabase(in: builder)["base-files"] as! [String: Any])["architecture"] as! String
+            guard let base = try Self.xbpsDatabase(in: builder)["base-files"] as? [String: Any] else {
+                throw KernelBootstrapError("\(Self.xbpsDatabasePath): expected a base-files dictionary")
+            }
+            guard let architecture = base["architecture"] as? String, !architecture.isEmpty else {
+                throw KernelBootstrapError("\(Self.xbpsDatabasePath): missing base-files.architecture string")
+            }
             return try await xbps("https://repo-default.voidlinux.org/current/aarch64", architecture: architecture, meta: "linux", fetch: fetch)
         case .alt, .amazon, .aosc, .artix, .chimera, .gentoo, .mageia, .nixos, .openMandriva, .openWrt, .rhel, .slackware, .sles:
             throw KernelBootstrapError.kernelUnavailable(distribution.displayName)
@@ -155,20 +156,17 @@ nonisolated struct KernelBootstrap: Sendable {
 
     private struct AptStanza {
         let base: String
+        let index: URL
+        let name: String
+        let version: String
         let fields: [String: String]
 
-        var name: String {
-            fields["Package"]!
-        }
-
-        var version: String {
-            fields["Version"]!
-        }
-
-        var dependencies: [(name: String, version: String?)] {
-            ["Pre-Depends", "Depends"].compactMap { fields[$0] }.flatMap { $0.split(separator: ",") }.map { clause in
-                let parts = clause.split(separator: "|")[0].split(separator: "(", maxSplits: 1, omittingEmptySubsequences: false)
-                let name = parts[0].trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ":")[0]
+        func dependencies() throws -> [(name: String, version: String?)] {
+            try ["Pre-Depends", "Depends"].compactMap { fields[$0] }.flatMap { $0.split(separator: ",") }.map { clause in
+                let parts = clause.prefix { $0 != "|" }.split(separator: "(", maxSplits: 1, omittingEmptySubsequences: false)
+                guard let name = parts.first?.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ":").first else {
+                    throw KernelBootstrapError(index, "\(self.name): missing package name in dependency")
+                }
                 var version: String?
                 if parts.count == 2 {
                     let relation = parts[1].trimmingCharacters(in: CharacterSet(charactersIn: " )"))
@@ -184,19 +182,21 @@ nonisolated struct KernelBootstrap: Sendable {
     private func apt(_ sources: [AptSource], metas: [String], fetch: Fetch) async throws -> [KernelPackage] {
         var stanzas: [String: [AptStanza]] = [:]
         for source in sources {
-            let dists = "\(source.base)/dists/\(source.suite)"
+            let dists = URL(string: source.base)!.appendingPathComponent("dists/\(source.suite)")
+            let releaseURL = dists.appendingPathComponent("Release")
             let releaseFile: URL
             do {
-                releaseFile = try await fetch(URL(string: "\(dists)/Release")!)
+                releaseFile = try await fetch(releaseURL)
             } catch let error as HTTPStatusError where error.statusCode == 404 && source.optional {
                 continue
             }
             let releaseText = try String(decoding: Data(contentsOf: releaseFile), as: UTF8.self)
             guard let index = Self.aptIndex(in: releaseText) else {
-                throw KernelBootstrapError.invalidIndex(URL(string: "\(dists)/Release")!)
+                throw KernelBootstrapError(releaseURL, "no main/binary-arm64/Packages, Packages.xz or Packages.gz entry")
             }
-            let file = try await fetch(URL(string: "\(dists)/\(index)")!)
-            try Self.scanAptIndex(file, base: source.base, metas: Set(metas)) { stanza in
+            let indexURL = dists.appendingPathComponent(index)
+            let file = try await fetch(indexURL)
+            try Self.scanAptIndex(file, index: indexURL, base: source.base, metas: Set(metas)) { stanza in
                 stanzas[stanza.name, default: []].append(stanza)
             }
         }
@@ -211,19 +211,21 @@ nonisolated struct KernelBootstrap: Sendable {
         var selected = [meta]
         var index = 0
         while index < selected.count {
-            for dependency in selected[index].dependencies
+            let package = selected[index]
+            for dependency in try package.dependencies()
                 where Self.isKernelPackage(dependency.name) && !selected.contains(where: { $0.name == dependency.name })
             {
                 guard let stanza = newest(dependency.name, version: dependency.version) else {
-                    throw KernelBootstrapError.invalidPackage(dependency.name)
+                    let target = dependency.name + (dependency.version.map { " (= \($0))" } ?? "")
+                    throw KernelBootstrapError(package.index, "\(package.name) requires \(target), absent from the arm64 package indexes")
                 }
                 selected.append(stanza)
             }
             index += 1
         }
         return try selected.enumerated().map { offset, stanza in
-            guard let filename = stanza.fields["Filename"], let url = URL(string: "\(stanza.base)/\(filename)") else {
-                throw KernelBootstrapError.invalidPackage(stanza.name)
+            guard let filename = stanza.fields["Filename"], !filename.isEmpty, let url = URL(string: "\(stanza.base)/\(filename)") else {
+                throw KernelBootstrapError(stanza.index, "\(stanza.name): missing or invalid Filename")
             }
             return KernelPackage(
                 name: stanza.name,
@@ -250,9 +252,9 @@ nonisolated struct KernelBootstrap: Sendable {
         return ["Packages.xz", "Packages.gz", "Packages"].map { "main/binary-arm64/\($0)" }.first(where: paths.contains)
     }
 
-    private static func scanAptIndex(_ file: URL, base: String, metas: Set<String>, _ body: (AptStanza) -> Void) throws {
+    private static func scanAptIndex(_ file: URL, index: URL, base: String, metas: Set<String>, _ body: (AptStanza) -> Void) throws {
         var lines: [String]?
-        func finish() {
+        func finish() throws {
             guard let current = lines else { return }
             var fields: [String: String] = [:]
             var key: String?
@@ -266,15 +268,24 @@ nonisolated struct KernelBootstrap: Sendable {
                     fields[key!] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
                 }
             }
-            body(AptStanza(base: base, fields: fields))
+            guard let name = fields["Package"], !name.isEmpty else {
+                throw KernelBootstrapError(index, "missing Package field in kernel stanza")
+            }
+            guard let version = fields["Version"], !version.isEmpty else {
+                throw KernelBootstrapError(index, "\(name): missing Version")
+            }
+            if let colon = version.firstIndex(of: ":"), Int(version[..<colon]) == nil {
+                throw KernelBootstrapError(index, "\(name): invalid epoch in Version")
+            }
+            body(AptStanza(base: base, index: index, name: name, version: version, fields: fields))
             lines = nil
         }
         let prefix = Array("Package: ".utf8)
         try LineScanner.scan(file) { line in
             if line.isEmpty {
-                finish()
+                try finish()
             } else if line.count > prefix.count, line.starts(with: prefix) {
-                finish()
+                try finish()
                 let name = String(decoding: UnsafeBufferPointer(rebasing: line[prefix.count...]), as: UTF8.self)
                 if isKernelPackage(name) || metas.contains(name) {
                     lines = [String(decoding: line, as: UTF8.self)]
@@ -283,7 +294,7 @@ nonisolated struct KernelBootstrap: Sendable {
                 lines!.append(String(decoding: line, as: UTF8.self))
             }
         }
-        finish()
+        try finish()
     }
 
     private struct RPMRecord {
@@ -302,7 +313,10 @@ nonisolated struct KernelBootstrap: Sendable {
         let names = Set(kernels.flatMap(\.self))
         var records: [String: [RPMRecord]] = [:]
         for (index, repository) in repositories.enumerated() {
-            let repomdURL = URL(string: "\(repository)repodata/repomd.xml")!
+            guard let base = URL(string: repository) else {
+                throw KernelBootstrapError("\(distribution.rawValue): invalid RPM repository URL derived from os-release")
+            }
+            let repomdURL = base.appendingPathComponent("repodata/repomd.xml")
             let repomd: URL
             do {
                 repomd = try await fetch(repomdURL)
@@ -310,11 +324,11 @@ nonisolated struct KernelBootstrap: Sendable {
                 continue
             }
             let text = try String(decoding: Data(contentsOf: repomd), as: UTF8.self)
-            guard let primary = Self.primaryLocation(in: text), let primaryURL = URL(string: primary, relativeTo: URL(string: repository)) else {
-                throw KernelBootstrapError.invalidIndex(repomdURL)
+            guard let primary = Self.primaryLocation(in: text), !primary.isEmpty, let primaryURL = URL(string: primary, relativeTo: base) else {
+                throw KernelBootstrapError(repomdURL, "missing or invalid location href for primary RPM metadata")
             }
             let file = try await fetch(primaryURL.absoluteURL)
-            try Self.scanPrimary(file, base: URL(string: repository)!, names: names) { record in
+            try Self.scanPrimary(file, index: primaryURL.absoluteURL, base: base, names: names) { record in
                 records[record.name, default: []].append(record)
             }
         }
@@ -322,7 +336,7 @@ nonisolated struct KernelBootstrap: Sendable {
             guard let primary = records[group[0]]?.max(by: { PackageVersion.compareEVR($0.evr, $1.evr) < 0 }) else { continue }
             let companions = try group.dropFirst().map { name in
                 guard let companion = records[name]?.first(where: { $0.evr == primary.evr }) else {
-                    throw KernelBootstrapError.invalidPackage(name)
+                    throw KernelBootstrapError(primary.url, "no matching \(name) for \(primary.name) \(primary.epoch):\(primary.version)-\(primary.release)")
                 }
                 return companion
             }
@@ -347,7 +361,7 @@ nonisolated struct KernelBootstrap: Sendable {
         return attribute("href", in: String(repomd[start.upperBound ..< end.lowerBound]))
     }
 
-    private static func scanPrimary(_ file: URL, base: URL, names: Set<String>, _ body: (RPMRecord) -> Void) throws {
+    private static func scanPrimary(_ file: URL, index: URL, base: URL, names: Set<String>, _ body: (RPMRecord) -> Void) throws {
         var lines: [String]?
         var inPackage = false
         try LineScanner.scan(file) { line in
@@ -360,14 +374,16 @@ nonisolated struct KernelBootstrap: Sendable {
             guard inPackage else { return }
             if text.starts(with: Array("</package>".utf8)) {
                 inPackage = false
-                if let current = lines, let record = rpmRecord(current, base: base) {
+                if let current = lines, let record = try rpmRecord(current, index: index, base: base) {
                     body(record)
                 }
                 lines = nil
                 return
             }
             if lines == nil, text.starts(with: Array("<name>".utf8)) {
-                let name = element("name", in: String(decoding: text, as: UTF8.self))!
+                guard let name = element("name", in: String(decoding: text, as: UTF8.self)), !name.isEmpty else {
+                    throw KernelBootstrapError(index, "malformed RPM <name> element")
+                }
                 if names.contains(name) {
                     lines = [String(decoding: text, as: UTF8.self)]
                 } else {
@@ -379,7 +395,7 @@ nonisolated struct KernelBootstrap: Sendable {
         }
     }
 
-    private static func rpmRecord(_ lines: [String], base: URL) -> RPMRecord? {
+    private static func rpmRecord(_ lines: [String], index: URL, base: URL) throws -> RPMRecord? {
         var name: String?
         var arch: String?
         var version: (String, String, String)?
@@ -395,10 +411,16 @@ nonisolated struct KernelBootstrap: Sendable {
                 href = attribute("href", in: line)
             }
         }
-        guard arch == "aarch64" else {
-            return nil
+        guard let name else { throw KernelBootstrapError(index, "missing RPM <name>") }
+        guard let arch, !arch.isEmpty else { throw KernelBootstrapError(index, "\(name): missing RPM <arch>") }
+        guard arch == "aarch64" else { return nil }
+        guard let version, !version.1.isEmpty, !version.2.isEmpty else {
+            throw KernelBootstrapError(index, "\(name): expected ver and rel attributes in RPM <version>")
         }
-        return RPMRecord(name: name!, epoch: version!.0, version: version!.1, release: version!.2, url: URL(string: href!, relativeTo: base)!.absoluteURL)
+        guard let href, !href.isEmpty, let url = URL(string: href, relativeTo: base) else {
+            throw KernelBootstrapError(index, "\(name): missing or invalid RPM location href")
+        }
+        return RPMRecord(name: name, epoch: version.0, version: version.1, release: version.2, url: url.absoluteURL)
     }
 
     private static func trimmedStart(_ line: UnsafeBufferPointer<UInt8>) -> UnsafeBufferPointer<UInt8> {
@@ -425,18 +447,20 @@ nonisolated struct KernelBootstrap: Sendable {
     }
 
     private func apk(_ repository: String, name: String, fetch: Fetch) async throws -> [KernelPackage] {
-        let indexURL = URL(string: "\(repository)/aarch64/APKINDEX.tar.gz")!
+        guard let indexURL = URL(string: "\(repository)/aarch64/APKINDEX.tar.gz") else {
+            throw KernelBootstrapError("Alpine: invalid APKINDEX URL derived from os-release VERSION_ID")
+        }
         let file = try await fetch(indexURL)
         guard let index = try Self.archiveFile(named: "APKINDEX", in: file) else {
-            throw KernelBootstrapError.invalidIndex(indexURL)
+            throw KernelBootstrapError(indexURL, "archive has no APKINDEX entry")
         }
         let records = String(decoding: index, as: UTF8.self).components(separatedBy: "\n\n")
         guard let record = records.first(where: { $0.hasPrefix("P:\(name)\n") || $0.contains("\nP:\(name)\n") }) else {
             throw KernelBootstrapError.kernelUnavailable(distribution.displayName)
         }
         let fields = Self.apkFields(record)
-        guard let version = fields["V"], let url = URL(string: "\(repository)/aarch64/\(name)-\(version).apk") else {
-            throw KernelBootstrapError.invalidIndex(indexURL)
+        guard let version = fields["V"], !version.isEmpty, let url = URL(string: "\(repository)/aarch64/\(name)-\(version).apk") else {
+            throw KernelBootstrapError(indexURL, "\(name): missing or invalid V field in APKINDEX")
         }
         return [KernelPackage(
             name: name,
@@ -461,9 +485,12 @@ nonisolated struct KernelBootstrap: Sendable {
         while let path = try reader.next()?.name {
             guard path.hasPrefix("\(name)-"), path.hasSuffix("/desc") else { continue }
             let desc = try Self.pacmanSections(String(decoding: reader.readToEnd(), as: UTF8.self))
-            guard desc["NAME"]?.first == name else { continue }
+            guard let package = desc["NAME"]?.first else {
+                throw KernelBootstrapError(databaseURL, "missing %NAME% in \(name)-*/desc")
+            }
+            guard package == name else { continue }
             guard let filename = desc["FILENAME"]?.first, let url = URL(string: "\(repository)/\(filename)") else {
-                throw KernelBootstrapError.invalidIndex(databaseURL)
+                throw KernelBootstrapError(databaseURL, "\(name): missing or invalid %FILENAME% in desc")
             }
             return [KernelPackage(
                 name: name,
@@ -492,24 +519,32 @@ nonisolated struct KernelBootstrap: Sendable {
     }
 
     private func xbps(_ repository: String, architecture: String, meta: String, fetch: Fetch) async throws -> [KernelPackage] {
-        let indexURL = URL(string: "\(repository)/\(architecture)-repodata")!
+        guard let indexURL = URL(string: "\(repository)/\(architecture)-repodata") else {
+            throw KernelBootstrapError("\(Self.xbpsDatabasePath): invalid repository architecture in base-files.architecture")
+        }
         let file = try await fetch(indexURL)
         guard let index = try Self.archiveFile(named: "index.plist", in: file) else {
-            throw KernelBootstrapError.invalidIndex(indexURL)
+            throw KernelBootstrapError(indexURL, "archive has no index.plist entry")
         }
-        guard let metaEntry = try Self.xbpsEntry(meta, in: index) else {
+        guard let metaEntry = try Self.xbpsEntry(meta, in: index, source: indexURL) else {
             throw KernelBootstrapError.kernelUnavailable(distribution.displayName)
         }
-        let series = (metaEntry["run_depends"] as! [String]).compactMap { dependency -> String? in
+        guard let dependencies = metaEntry["run_depends"] as? [String] else {
+            throw KernelBootstrapError(indexURL, "index.plist: expected a string array at \(meta).run_depends")
+        }
+        let series = dependencies.compactMap { dependency -> String? in
             let name = dependency.prefix { $0 != ">" && $0 != "<" && $0 != "=" }
             return name.range(of: #"linux[0-9]+\.[0-9]+"#, options: [.regularExpression, .anchored]) == name.startIndex ..< name.endIndex ? String(name) : nil
         }
-        guard let kernel = series.first, let kernelEntry = try Self.xbpsEntry(kernel, in: index) else {
-            throw KernelBootstrapError.kernelUnavailable(distribution.displayName)
+        guard let kernel = series.first else {
+            throw KernelBootstrapError(indexURL, "index.plist: no linux<major>.<minor> dependency in \(meta).run_depends")
+        }
+        guard let kernelEntry = try Self.xbpsEntry(kernel, in: index, source: indexURL) else {
+            throw KernelBootstrapError(indexURL, "index.plist: \(meta) depends on \(kernel), but its record is missing")
         }
         return try [(meta, metaEntry, false), (kernel, kernelEntry, true)].map { name, entry, isDependency in
-            guard let pkgver = entry["pkgver"] as? String, let url = URL(string: "\(repository)/\(pkgver).\(architecture).xbps") else {
-                throw KernelBootstrapError.invalidIndex(indexURL)
+            guard let pkgver = entry["pkgver"] as? String, !pkgver.isEmpty, let url = URL(string: "\(repository)/\(pkgver).\(architecture).xbps") else {
+                throw KernelBootstrapError(indexURL, "index.plist: missing or invalid \(name).pkgver")
             }
             return try KernelPackage(
                 name: name,
@@ -520,16 +555,30 @@ nonisolated struct KernelBootstrap: Sendable {
         }
     }
 
-    private static func xbpsEntry(_ name: String, in index: Data) throws -> [String: Any]? {
-        guard let start = index.range(of: Data("\n\t<key>\(name)</key>\n\t<dict>".utf8)),
+    private static func xbpsEntry(_ name: String, in index: Data, source: URL) throws -> [String: Any]? {
+        guard let key = index.range(of: Data("\n\t<key>\(name)</key>".utf8)) else { return nil }
+        guard let start = index.range(of: Data("\n\t<dict>".utf8), options: .anchored, in: key.upperBound ..< index.endIndex),
               let end = index.range(of: Data("\n\t</dict>".utf8), in: start.upperBound ..< index.endIndex)
         else {
-            return nil
+            throw KernelBootstrapError(source, "index.plist: malformed dictionary for \(name)")
         }
         var plist = Data("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>".utf8)
         plist.append(index[start.upperBound ..< end.lowerBound])
         plist.append(Data("\n</dict>\n</plist>\n".utf8))
-        return try PropertyListSerialization.propertyList(from: plist, format: nil) as? [String: Any]
+        return try xbpsDictionary(plist, source: "\(source.diagnosticLocation): index.plist[\(name)]")
+    }
+
+    private static func xbpsDictionary(_ data: Data, source: String) throws -> [String: Any] {
+        let plist: Any
+        do {
+            plist = try PropertyListSerialization.propertyList(from: data, format: nil)
+        } catch {
+            throw CocoaError(.propertyListReadCorrupt, userInfo: [NSDebugDescriptionErrorKey: source, NSUnderlyingErrorKey: error])
+        }
+        guard let dictionary = plist as? [String: Any] else {
+            throw KernelBootstrapError("\(source): expected a property list dictionary, got \(type(of: plist))")
+        }
+        return dictionary
     }
 
     private static func archiveFile(named name: String, in file: URL) throws -> Data? {
@@ -543,19 +592,20 @@ nonisolated struct KernelBootstrap: Sendable {
     }
 
     private func registerDpkg(_ installed: [Installed], in builder: LinuxRootImageBuilder) throws {
-        var status = try String(decoding: builder.contents(of: "/var/lib/dpkg/status")!, as: UTF8.self)
+        var status = try String(decoding: builder.requiredContents(of: "/var/lib/dpkg/status"), as: UTF8.self)
         var states = try builder.contents(of: "/var/lib/apt/extended_states").map { String(decoding: $0, as: UTF8.self) } ?? ""
         for item in installed {
             let metadata = item.contents.metadata
             guard let controlData = metadata["control"] else {
-                throw KernelBootstrapError.invalidPackage(item.package.name)
+                throw KernelBootstrapError(item.package.url, "Debian package has no control file")
             }
             var control = String(decoding: controlData, as: UTF8.self).trimmingCharacters(in: .newlines)
             let fields = Self.controlFields(control)
-            guard let name = fields["Package"], let architecture = fields["Architecture"],
-                  let packageLine = control.range(of: "Package: \(name)")
-            else {
-                throw KernelBootstrapError.invalidPackage(item.package.name)
+            guard let name = fields["Package"], !name.isEmpty, let packageLine = control.range(of: "Package: \(name)") else {
+                throw KernelBootstrapError(item.package.url, "control: missing or malformed Package field")
+            }
+            guard let architecture = fields["Architecture"], !architecture.isEmpty else {
+                throw KernelBootstrapError(item.package.url, "control: missing Architecture field")
             }
             control.insert(contentsOf: "\nStatus: install ok unpacked", at: packageLine.upperBound)
             let conffiles = metadata["conffiles"].map { String(decoding: $0, as: UTF8.self) }?
@@ -601,7 +651,7 @@ nonisolated struct KernelBootstrap: Sendable {
         for item in installed {
             let metadata = item.contents.metadata
             guard let pkginfo = metadata[".PKGINFO"] else {
-                throw KernelBootstrapError.invalidPackage(item.package.name)
+                throw KernelBootstrapError(item.package.url, "pacman package has no .PKGINFO file")
             }
             var info: [String: [String]] = [:]
             for line in String(decoding: pkginfo, as: UTF8.self).split(separator: "\n") where !line.hasPrefix("#") {
@@ -610,8 +660,11 @@ nonisolated struct KernelBootstrap: Sendable {
                     info[parts[0].trimmingCharacters(in: .whitespaces), default: []].append(parts[1].trimmingCharacters(in: .whitespaces))
                 }
             }
-            guard let name = info["pkgname"]?.first, let version = info["pkgver"]?.first else {
-                throw KernelBootstrapError.invalidPackage(item.package.name)
+            guard let name = info["pkgname"]?.first, !name.isEmpty else {
+                throw KernelBootstrapError(item.package.url, ".PKGINFO: missing pkgname")
+            }
+            guard let version = info["pkgver"]?.first, !version.isEmpty else {
+                throw KernelBootstrapError(item.package.url, ".PKGINFO: missing pkgver")
             }
             let sections: [(String, [String]?)] = [
                 ("NAME", [name]),
@@ -656,11 +709,11 @@ nonisolated struct KernelBootstrap: Sendable {
     }
 
     private func registerAPK(_ installed: [Installed], in builder: LinuxRootImageBuilder) throws {
-        var database = try String(decoding: builder.contents(of: "/lib/apk/db/installed")!, as: UTF8.self)
-        var world = try String(decoding: builder.contents(of: "/etc/apk/world")!, as: UTF8.self)
+        var database = try String(decoding: builder.requiredContents(of: "/lib/apk/db/installed"), as: UTF8.self)
+        var world = try String(decoding: builder.requiredContents(of: "/etc/apk/world"), as: UTF8.self)
         for item in installed {
             guard let record = item.package.record else {
-                throw KernelBootstrapError.invalidPackage(item.package.name)
+                throw KernelBootstrapError(item.package.url, "missing APKINDEX record for \(item.package.name)")
             }
             var directories: [String] = []
             var files: [String: [String]] = [:]
@@ -719,12 +772,12 @@ nonisolated struct KernelBootstrap: Sendable {
         formatter.dateFormat = "yyyy-MM-dd HH:mm 'UTC'"
         let installDate = formatter.string(from: Date())
         for item in installed {
-            guard let record = item.package.record,
-                  var entry = try PropertyListSerialization.propertyList(from: record, format: nil) as? [String: Any]
-            else {
-                throw KernelBootstrapError.invalidPackage(item.package.name)
+            guard let record = item.package.record else {
+                throw KernelBootstrapError(item.package.url, "missing XBPS index.plist record for \(item.package.name)")
             }
             let name = item.package.name
+            let source = item.package.url.diagnosticLocation
+            var entry = try Self.xbpsDictionary(record, source: "\(source): index.plist[\(name)]")
             entry["pkgname"] = name
             entry["repository"] = String(item.package.url.deletingLastPathComponent().absoluteString.dropLast())
             entry["install-date"] = installDate
@@ -739,8 +792,7 @@ nonisolated struct KernelBootstrap: Sendable {
                 entry["remove-script"] = script
             }
             if let files = item.contents.metadata["files.plist"],
-               let dictionary = try PropertyListSerialization.propertyList(from: files, format: nil) as? [String: Any],
-               !dictionary.isEmpty
+               try !Self.xbpsDictionary(files, source: "\(source): files.plist").isEmpty
             {
                 try builder.write(files, to: "/var/db/xbps/.\(name)-files.plist")
                 entry["metafile-sha256"] = SHA256.hash(data: files).map { String(format: "%02x", $0) }.joined()
@@ -756,14 +808,23 @@ nonisolated struct KernelBootstrap: Sendable {
     private static let xbpsDatabasePath = "/var/db/xbps/pkgdb-0.38.plist"
 
     private static func xbpsDatabase(in builder: LinuxRootImageBuilder) throws -> [String: Any] {
-        try PropertyListSerialization.propertyList(from: builder.contents(of: xbpsDatabasePath)!, format: nil) as! [String: Any]
+        try xbpsDictionary(builder.requiredContents(of: xbpsDatabasePath), source: xbpsDatabasePath)
+    }
+}
+
+private nonisolated extension LinuxRootImageBuilder {
+    func requiredContents(of path: String) throws -> Data {
+        guard let data = try contents(of: path) else {
+            throw CocoaError(.fileReadNoSuchFile, userInfo: [NSFilePathErrorKey: path])
+        }
+        return data
     }
 }
 
 private nonisolated extension OSRelease {
     func field(_ keyPath: KeyPath<OSRelease, String?>, _ name: String) throws -> String {
         guard let value = self[keyPath: keyPath] else {
-            throw KernelBootstrapError.missingReleaseField(name)
+            throw KernelBootstrapError("os-release: missing or invalid \(name)")
         }
         return value
     }

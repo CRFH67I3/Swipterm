@@ -7,7 +7,7 @@ struct ProvisioningView: View {
 
     @Environment(AppSettings.self) private var settings
     @State private var terminal: SetupTerminal?
-    @State private var isPresentingFailure = false
+    @State private var alert: AlertState?
 
     var body: some View {
         WithPerceptionTracking {
@@ -29,33 +29,21 @@ struct ProvisioningView: View {
             }
             .navigationTitle(Text(verbatim: creation.name))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: creation.activatesWhenFinished ? .cancellationAction : .primaryAction) {
-                    Button("Cancel", role: .cancel) {
-                        creation.cancel()
-                    }
-                }
-            }
-            .toolbarItemCompat(isPresent: failure != nil, placement: .confirmationAction) {
-                Button("Retry") {
-                    creation.start()
-                }
-            }
-            .alert("Couldn’t Create Container", isPresented: $isPresentingFailure, presenting: failure) { _ in
-                Button("Retry") {
-                    creation.start()
-                }
-                Button("Copy Output") {
-                    UIPasteboard.general.string = creation.console.text
-                }
+            .toolbarItemCompat(isPresent: creation.state == .running, placement: creation.activatesWhenFinished ? .cancellationAction : .primaryAction) {
                 Button("Cancel", role: .cancel) {
                     creation.cancel()
                 }
-            } message: { failure in
-                Text(failure)
             }
-            .onChangeCompat(of: failure, initial: true) { failure in
-                isPresentingFailure = failure != nil
+            .alert($alert)
+            .onChangeCompat(of: creation.state, initial: true) { state in
+                guard case let .failed(message) = state else {
+                    alert = nil
+                    return
+                }
+                alert = AlertState(String(localized: "Couldn’t Create Container"), errorMessage: message, recoveryActions: [
+                    AlertState.Action(label: String(localized: "Retry"), role: nil, perform: creation.start),
+                    AlertState.Action(label: String(localized: "Cancel"), role: .cancel, perform: creation.cancel),
+                ])
             }
             .onAppear {
                 let terminal = SetupTerminal(creation: creation, settings: settings)
@@ -66,13 +54,6 @@ struct ProvisioningView: View {
                 terminal?.detach()
             }
         }
-    }
-
-    private var failure: String? {
-        if case let .failed(message) = creation.state {
-            return message
-        }
-        return nil
     }
 
     private var backgroundColor: Color {

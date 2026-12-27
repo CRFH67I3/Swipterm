@@ -23,7 +23,7 @@ struct LegacyTabDrop: DropDelegate {
         defer { edgeScroller.stop() }
         let providers = info.itemProviders(for: [SessionDrag.contentType])
         let order = sessionManager.sessions.map(\.id)
-        let width = edgeScroller.contentWidth
+        guard !providers.isEmpty, !order.isEmpty, let width = edgeScroller.contentWidth, width > 0 else { return false }
 
         let x = layoutDirection == .rightToLeft ? width - info.location.x : info.location.x
         let pitch = (width + spacing) / CGFloat(order.count)

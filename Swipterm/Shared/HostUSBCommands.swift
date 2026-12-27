@@ -62,7 +62,7 @@ nonisolated extension HostCommands {
                 if try await Self.showsHelp(invocation, rest, usage: Self.usbUsage) {
                     return 0
                 }
-                let output = await MainActor.run { listUSBDevices() }
+                let output = try await MainActor.run { try listUSBDevices() }
                 if !output.isEmpty {
                     try await invocation.standardOutput.write(Data(output.utf8))
                 }
@@ -72,13 +72,7 @@ nonisolated extension HostCommands {
                 return 0
             case "attach":
                 guard let device = try await usbDevice(invocation, rest, verb: "attach", where: { !$0.isAttached }) else { return 0 }
-                do {
-                    try await system.usb.attach(device)
-                } catch USBError.deviceInUse {
-                    throw Failure(message: "device is in use")
-                } catch {
-                    throw Failure(message: USBMonitor.describe(error))
-                }
+                try await system.usb.attach(device)
                 return 0
             case "detach":
                 guard let device = try await usbDevice(invocation, rest, verb: "detach", where: { $0.isAttached }) else { return 0 }
@@ -89,7 +83,6 @@ nonisolated extension HostCommands {
             #if DEBUG || SIDELOAD
                 case "export" where Self.exportsUSB:
                     guard let device = try await usbDevice(invocation, rest, verb: "export", where: { $0.device.source == .local && !$0.isExported }) else { return 0 }
-                    guard await system.usb.isExportEnabled else { throw Failure(message: "USB/IP server is disabled") }
                     try await system.usb.setExported(device, true)
                     return 0
                 case "unexport" where Self.exportsUSB:
@@ -100,14 +93,9 @@ nonisolated extension HostCommands {
             default:
                 throw Failure(message: "unknown command: \(subcommand!)\n\(Self.usbUsage)", status: 2)
             }
-        } catch let error as POSIXError where error.code == .EPIPE {
-            return 0
-        } catch is CancellationError {
-            return 1
-        } catch let error as Failure {
-            let suffix = error.message.hasSuffix("\n") ? "" : "\n"
-            try await invocation.standardError.write(Data("swipterm usb: \(error.message)\(suffix)".utf8))
-            return error.status
+        } catch {
+            let failure: any Error = error is USBError ? Failure(message: USBMonitor.describe(error)) : error
+            return await invocation.standardError.report(failure, for: "swipterm usb")
         }
     }
 
@@ -133,21 +121,15 @@ nonisolated extension HostCommands {
             return 0
         case "add":
             guard let address = try await Self.singleArgument(invocation, rest, usage: "usage: swipterm usb server add <address>\n") else { return 0 }
-            do {
-                try await system.usb.addServer(address)
-            } catch {
-                throw Failure(message: USBMonitor.describe(error))
-            }
+            try await system.usb.addServer(address)
             return 0
         case "remove", "rm":
             guard let address = try await Self.singleArgument(invocation, rest, usage: "usage: swipterm usb server remove <address>\n") else { return 0 }
-            try await MainActor.run {
-                let normalized = (try? USBHost.normalizedAddress(address)) ?? address
-                guard system.usb.servers.contains(where: { $0.address == normalized }) else {
-                    throw Failure(message: "no such server: \(address)")
-                }
-                system.usb.removeServer(normalized)
+            let normalized = try USBHost.normalizedAddress(address)
+            guard await system.usb.servers.contains(where: { $0.address == normalized }) else {
+                throw Failure(message: "no such server: \(address)")
             }
+            try await system.usb.removeServer(normalized)
             return 0
         default:
             throw Failure(message: "unknown command: \(arguments[0])\n\(Self.usbServerUsage)", status: 2)
@@ -184,6 +166,10 @@ nonisolated extension HostCommands {
             return nil
         }
         return try await MainActor.run {
+            if system.usb.deviceLoadFailure != nil { try system.usb.loadDevices() }
+            #if DEBUG || SIDELOAD
+                if verb == "export" || verb == "unexport", let failure = system.usb.helperFailure { throw failure }
+            #endif
             let entries = system.usb.entries
             let matchers: [(USBDevice) -> Bool] = [
                 { $0.hardwareID == name.lowercased() },
@@ -191,6 +177,7 @@ nonisolated extension HostCommands {
                 { $0.name == name },
             ]
             guard let matches = matchers.lazy.map({ matcher in entries.filter { matcher($0.device) } }).first(where: { !$0.isEmpty }) else {
+                if let failure = system.usb.discoveryFailure { throw failure }
                 throw Failure(message: "no such device: \(name)")
             }
             let candidates = matches.filter(isCandidate)
@@ -206,8 +193,10 @@ nonisolated extension HostCommands {
     }
 
     @MainActor
-    private func listUSBDevices() -> String {
+    private func listUSBDevices() throws -> String {
+        if system.usb.deviceLoadFailure != nil { try system.usb.loadDevices() }
         let entries = system.usb.entries
+        if entries.isEmpty, let failure = system.usb.discoveryFailure { throw failure }
         return entries.isEmpty ? "" : Self.usbTable(entries)
     }
 
@@ -236,11 +225,7 @@ nonisolated extension HostCommands {
                 state == "not attached" ? "" : state,
             ])
         }
-        let widths = (0 ..< 4).map { column in rows.map { $0[column].count }.max()! }
-        return rows.map { row in
-            zip(row, widths).map { $0.padding(toLength: $1, withPad: " ", startingAt: 0) }
-                .joined(separator: "  ").trimmingCharacters(in: .whitespaces) + "\n"
-        }.joined()
+        return table(rows)
     }
 
     @MainActor

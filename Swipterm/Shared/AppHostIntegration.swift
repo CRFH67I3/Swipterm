@@ -16,6 +16,7 @@ final class AppHostIntegration: HostIntegration {
     private let hostMounts: HostMountStore
     private let hostClipboard: HostClipboard
     private let pasteStaging: HostPasteStaging
+    private var clearsPasteStaging = false
     private let catalog: LinuxDistributionCatalogStore
     private let powerUsage: PowerUsageStore
 
@@ -125,6 +126,7 @@ final class AppHostIntegration: HostIntegration {
         let clipboard = hostClipboard
         let location = location
         let pasteStaging = pasteStaging
+        let clearsPasteStaging = clearsPasteStaging
         let hostMounts = hostMounts
         #if DEBUG || SIDELOAD
             let audio = hostAudio
@@ -132,6 +134,9 @@ final class AppHostIntegration: HostIntegration {
         #endif
         return HostBoot(
             prepare: { runtime in
+                if clearsPasteStaging {
+                    try HostPasteStaging.removeAllFiles()
+                }
                 try HostPasteStaging.prepareHostDirectory()
                 try await runtime.connect(clipboard: clipboard, pasteStaging: pasteStaging, location: location)
                 #if DEBUG || SIDELOAD
@@ -146,6 +151,7 @@ final class AppHostIntegration: HostIntegration {
                 try await commands.register(on: runtime)
             },
             attach: { runtime in
+                self.clearsPasteStaging = false
                 hostMounts.attach(runtime, state: bootMounts)
                 #if DEBUG || SIDELOAD
                     xcode.attach(runtime)
@@ -166,6 +172,12 @@ final class AppHostIntegration: HostIntegration {
     }
 
     func activeContainerDidChange() {
-        try! HostPasteStaging.removeAllFiles()
+        do {
+            try HostPasteStaging.removeAllFiles()
+            clearsPasteStaging = false
+        } catch {
+            clearsPasteStaging = true
+            AppDatabase.report(error)
+        }
     }
 }

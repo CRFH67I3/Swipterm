@@ -90,7 +90,7 @@ nonisolated extension HostCommands {
             }
 
             if positional.isEmpty, !hasFlags {
-                let output = await MainActor.run { listHostMounts() }
+                let output = try await MainActor.run { try listHostMounts() }
                 if !output.isEmpty {
                     try await invocation.standardOutput.write(Data(output.utf8))
                 }
@@ -115,22 +115,14 @@ nonisolated extension HostCommands {
                 guard let url = try await HostModalPresenter.presentDocumentPicker(.openFolder)?.first else {
                     return 1
                 }
-                let (hostPath, displayName, bookmark) = try url.withSecurityScopedAccess {
-                    let bookmark = try url.bookmarkData(
-                        options: .minimalBookmark,
-                        includingResourceValuesForKeys: nil,
-                        relativeTo: nil
-                    )
-                    let name = (try? url.resourceValues(forKeys: [.localizedNameKey]).localizedName) ?? url.lastPathComponent
-                    return (url.path, name.isEmpty ? url.lastPathComponent : name, bookmark)
-                }
-                let guestPath = explicitGuestPath ?? HostMount.defaultGuestPath(forHostPath: hostPath, displayName: displayName)
+                let folder = try HostMount.Folder(url)
+                let guestPath = explicitGuestPath ?? HostMount.defaultGuestPath(forHostPath: folder.path, displayName: folder.displayName)
                 let item = HostMount(
-                    hostPath: hostPath,
+                    hostPath: folder.path,
                     guestPath: guestPath,
                     isReadOnly: readOnly,
-                    displayName: HostMount.allowsArbitraryPaths ? nil : displayName,
-                    bookmark: bookmark
+                    displayName: HostMount.allowsArbitraryPaths ? nil : folder.displayName,
+                    bookmark: folder.bookmark
                 )
                 try await hostMounts.mount(item, persist: persist)
                 try await invocation.standardOutput.write(
@@ -163,16 +155,9 @@ nonisolated extension HostCommands {
                 Data("Mounted \(item.hostPath) \(item.isReadOnly ? "read-only" : "read-write") at \(item.guestPath)\n".utf8)
             )
             return 0
-        } catch let error as POSIXError where error.code == .EPIPE {
-            return 0
-        } catch is CancellationError {
-            return 1
-        } catch let error as Failure {
-            try await invocation.standardError.write(Data("swipterm mount: \(error.message)".utf8))
-            return error.status
         } catch {
-            try await invocation.standardError.write(Data("swipterm mount: \(HostMountStore.describe(error))\n".utf8))
-            return 1
+            let failure: any Error = error is LinuxError ? Failure(message: HostMountStore.describe(error)) : error
+            return await invocation.standardError.report(failure, for: "swipterm mount")
         }
     }
 
@@ -212,25 +197,19 @@ nonisolated extension HostCommands {
             }
             try await hostMounts.unmount(guestPath: guestPath, removeSaved: true)
             return 0
-        } catch let error as POSIXError where error.code == .EPIPE {
-            return 0
-        } catch is CancellationError {
-            return 1
-        } catch let error as Failure {
-            try await invocation.standardError.write(Data("swipterm umount: \(error.message)".utf8))
-            return error.status
         } catch {
-            try await invocation.standardError.write(Data("swipterm umount: \(HostMountStore.describe(error))\n".utf8))
-            return 1
+            let failure: any Error = error is LinuxError ? Failure(message: HostMountStore.describe(error)) : error
+            return await invocation.standardError.report(failure, for: "swipterm umount")
         }
     }
 
     @MainActor
-    private func listHostMounts() -> String {
-        guard store.activeContainerID != nil else { return "" }
+    private func listHostMounts() throws -> String {
+        guard store.activeContainerID != nil else { throw ContainerError.noMachine }
         let entries = hostMounts.entries
         guard !entries.isEmpty else { return "" }
-        var rows = [["HOST", "GUEST", "MODE", "PERSIST"]]
+        let hasFailures = entries.contains { $0.failure != nil }
+        var rows = [["HOST", "GUEST", "MODE", "PERSIST"] + (hasFailures ? ["ERROR"] : [])]
         for entry in entries {
             let mode = entry.isMounted ? (entry.mount.isReadOnly ? "ro" : "rw") : "unmounted"
             rows.append([
@@ -238,13 +217,9 @@ nonisolated extension HostCommands {
                 entry.mount.guestPath,
                 mode,
                 entry.isSaved ? "yes" : "no",
-            ])
+            ] + (hasFailures ? [entry.failure ?? ""] : []))
         }
-        let widths = (0 ..< 4).map { column in rows.map { $0[column].count }.max()! }
-        return rows.map { row in
-            zip(row, widths).map { $0.padding(toLength: $1, withPad: " ", startingAt: 0) }
-                .joined(separator: "  ").trimmingCharacters(in: .whitespaces) + "\n"
-        }.joined()
+        return Self.table(rows)
     }
 
     static func mountCompletionCandidates(for words: [String]) -> [(value: String, description: String)] {

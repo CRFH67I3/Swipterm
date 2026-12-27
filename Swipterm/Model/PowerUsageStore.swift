@@ -81,6 +81,7 @@ final class PowerUsageStore {
     private nonisolated static let bucketGranularitySeconds: Int64 = 900
     private static let retentionSeconds: Int64 = 14 * 86400
 
+    var samplingFailure: (any Error)?
     private(set) var revision: UInt64 = 0
     @PerceptionIgnored private let database: DatabaseQueue
 
@@ -92,12 +93,12 @@ final class PowerUsageStore {
         _ samples: [ProcessEnergySample],
         isBackground: Bool,
         at date: Date = Date()
-    ) {
+    ) throws {
         guard !samples.isEmpty else { return }
         let slot = Self.slotEpoch(for: date)
         let cutoff = slot - Self.retentionSeconds
         let bgFlag: Int64 = isBackground ? 1 : 0
-        try! database.write { db in
+        try database.write { db in
             try db.execute(sql: "DELETE FROM power_usage WHERE bucket < ?", arguments: [cutoff])
             for sample in samples where sample.energyNanojoules > 0 || sample.cpuMicroseconds > 0 {
                 let energy = Int64(clamping: sample.energyNanojoules)
@@ -117,10 +118,11 @@ final class PowerUsageStore {
         revision &+= 1
     }
 
-    func reset() {
-        try! database.write { db in
+    func reset() throws {
+        try database.write { db in
             try db.execute(sql: "DELETE FROM power_usage")
         }
+        samplingFailure = nil
         revision &+= 1
     }
 
@@ -129,7 +131,8 @@ final class PowerUsageStore {
         selectedBucket: Date?,
         now: Date = Date(),
         calendar: Calendar = .current
-    ) -> PowerUsageSnapshot {
+    ) throws -> PowerUsageSnapshot {
+        if let samplingFailure { throw samplingFailure }
         let windowStart: Int64
         let windowEnd: Int64
         var bucketRanges: [(start: Date, end: Date, startEpoch: Int64, endEpoch: Int64)] = []
@@ -171,7 +174,7 @@ final class PowerUsageStore {
             }
         }
 
-        let rows = try! database.read { db in
+        let rows = try database.read { db in
             try Row.fetchAll(
                 db,
                 sql: """

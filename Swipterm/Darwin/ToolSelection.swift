@@ -15,8 +15,11 @@
     nonisolated extension DarwinContainerRuntime {
         func toolGroups() async throws -> [ToolGroup] {
             let output = try await runtime.run("/usr/libexec/tool-select", as: "root")
-            return output.split(separator: "\n").map { line in
+            return try output.split(separator: "\n").map { line in
                 let columns = line.split(separator: "\t").map(String.init)
+                guard columns.count >= 4 else {
+                    throw HostCommands.Failure(message: "/usr/libexec/tool-select: \(line)")
+                }
                 return ToolGroup(
                     name: columns[0], formula: columns[1], selection: columns[2],
                     active: columns.last == "-" ? nil : columns.last,
@@ -139,9 +142,10 @@
                     try await invocation.standardOutput.write(Data(Self.table(rows).utf8))
                 }
                 return 0
+            } catch POSIXError.EPIPE {
+                return 0
             } catch {
-                try await invocation.standardError.write(Data("swipterm select: \(error.localizedDescription)\n".utf8))
-                return 1
+                return await invocation.standardError.report(error, for: "swipterm select")
             }
         }
 

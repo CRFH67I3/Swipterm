@@ -25,7 +25,6 @@ final class TerminalExtras: NSObject,
     @PerceptionIgnored var onOpenURL: ((String, TerminalOpenURLKind) -> Void)?
     @PerceptionIgnored var onPasteConfirmation: ((TerminalClipboardConfirmationRequest) -> Void)?
     @PerceptionIgnored var onDesktopNotification: ((String, String) -> Void)?
-    @PerceptionIgnored var onNotificationFailure: ((any Error) -> Void)?
 
     private(set) var title = ""
     private(set) var backgroundColor: TerminalColor

@@ -8,7 +8,7 @@ struct EditGhosttyConfigView: View {
 
     @State private var content: String
     @State private var showFileImporter = false
-    @State private var importError: String?
+    @State private var alert: AlertState?
 
     init(scheme: ThemePickerView.Scheme, settings: AppSettings) {
         self.scheme = scheme
@@ -40,25 +40,14 @@ struct EditGhosttyConfigView: View {
             .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.item]) { result in
                 do {
                     let url = try result.get()
-                    let data = try url.withSecurityScopedAccess {
-                        try Data(contentsOf: url)
+                    content = try url.withSecurityScopedAccess {
+                        try String(contentsOf: url, encoding: .utf8)
                     }
-                    guard let text = String(data: data, encoding: .utf8) else {
-                        throw CocoaError(.fileReadInapplicableStringEncoding)
-                    }
-                    content = text
                 } catch {
-                    importError = error.localizedDescription
+                    alert = AlertState(String(localized: "Couldn’t Import Configuration"), errorMessage: error.diagnosticMessage)
                 }
             }
-            .alert("Couldn’t Import Configuration", isPresented: Binding {
-                importError != nil
-            } set: { _ in
-                importError = nil
-            }, presenting: importError) { _ in
-            } message: { importError in
-                Text(importError)
-            }
+            .alert($alert)
             .onDisappear {
                 settings[keyPath: configuration] = content
             }

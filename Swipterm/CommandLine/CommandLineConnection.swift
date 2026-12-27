@@ -17,7 +17,7 @@
         private static let path = "/var/mobile/Library/Caches/\(bundleIdentifier).sock"
 
         static func listen() throws -> Int32 {
-            unlink(path)
+            guard unlink(path) == 0 || errno == ENOENT else { throw lastError }
             return try open { descriptor, address, length in
                 bind(descriptor, address, length) == 0 && Darwin.listen(descriptor, 16) == 0
             }
@@ -32,7 +32,12 @@
         private static func open(_ body: (Int32, UnsafePointer<sockaddr>, socklen_t) -> Bool) throws -> Int32 {
             let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
             guard descriptor >= 0 else { throw lastError }
-            configure(descriptor)
+            do {
+                try configure(descriptor)
+            } catch {
+                close(descriptor)
+                throw error
+            }
             var address = sockaddr_un()
             address.sun_family = sa_family_t(AF_UNIX)
             withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: path.utf8) }
@@ -49,10 +54,12 @@
             return descriptor
         }
 
-        static func configure(_ descriptor: Int32) {
-            _ = fcntl(descriptor, F_SETFD, FD_CLOEXEC)
+        static func configure(_ descriptor: Int32) throws {
+            guard fcntl(descriptor, F_SETFD, FD_CLOEXEC) == 0 else { throw lastError }
             var enabled: Int32 = 1
-            setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout<Int32>.size))
+            guard setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout<Int32>.size)) == 0 else {
+                throw lastError
+            }
         }
 
         static func peerProcess(of descriptor: Int32) throws -> pid_t {
@@ -74,7 +81,8 @@
                 )
                 return sendmsg(descriptor, message, 0)
             }
-            guard sent == MemoryLayout<UInt32>.size else { throw lastError }
+            guard sent >= 0 else { throw lastError }
+            guard sent == MemoryLayout<UInt32>.size else { throw POSIXError(.EPROTO) }
             try body.withUnsafeBytes { try writeAll($0, to: descriptor) }
         }
 
@@ -137,8 +145,10 @@
             var rest = bytes[...]
             while !rest.isEmpty {
                 let count = write(descriptor, UnsafeRawBufferPointer(rebasing: rest).baseAddress, rest.count)
-                if count >= 0 {
+                if count > 0 {
                     rest = rest.dropFirst(count)
+                } else if count == 0 {
+                    throw POSIXError(.EPIPE)
                 } else if errno != EINTR {
                     throw lastError
                 }
@@ -159,7 +169,7 @@
             }
         }
 
-        private static var lastError: POSIXError {
+        static var lastError: POSIXError {
             POSIXError(POSIXErrorCode(rawValue: errno)!)
         }
     }

@@ -4,21 +4,24 @@ import SwiptermKit
 
 @Perceptible
 final class NetworkMonitor {
+    typealias Failure = (port: ContainerPort, state: ContainerNetworkStatus.Binding.State)
+
     private(set) var ports: [ContainerNetworkStatus.Port] = [] {
         didSet {
-            seenFailures.formIntersection(ports.filter { $0.failure != nil }.map(\.id))
+            let failing = Set(ports.filter { $0.failure != nil }.map(\.id))
+            seenFailures = seenFailures.filter { failing.contains($0.key) }
             let recovered = ports.filter { $0.isForwarded && $0.failure == nil && seenPorts.contains($0.id) }.map(\.id)
             if !recovered.isEmpty {
                 seenPorts.subtract(recovered)
                 if let containerID {
-                    store.clearSeen(recovered, in: containerID)
+                    store.setSeen(false, for: recovered, in: containerID)
                 }
             }
         }
     }
 
     private var seenPorts: Set<ContainerPort> = []
-    private var seenFailures: Set<ContainerPort> = []
+    private var seenFailures: [ContainerPort: ContainerNetworkStatus.Binding.State] = [:]
 
     @PerceptionIgnored private let store: PortForwardingStore
     @PerceptionIgnored private var network: ContainerNetwork?
@@ -32,9 +35,9 @@ final class NetworkMonitor {
         ports.contains(where: isNew)
     }
 
-    func isNew(_ port: ContainerNetworkStatus.Port) -> Bool {
-        if port.failure != nil {
-            return !seenFailures.contains(port.id) && !seenPorts.contains(port.id)
+    private func isNew(_ port: ContainerNetworkStatus.Port) -> Bool {
+        if let failure = port.failure {
+            return seenFailures[port.id] != failure
         }
         guard !port.isForwarded, !seenPorts.contains(port.id) else {
             return false
@@ -46,11 +49,18 @@ final class NetworkMonitor {
         guard network !== self.network else { return }
         self.network = network
         self.containerID = containerID
-        seenPorts = containerID.map(store.seenPorts(in:)) ?? []
-        seenFailures = []
+        seenPorts = []
+        seenFailures = [:]
         guard let network else {
             ports = []
             return
+        }
+        if let containerID {
+            do {
+                seenPorts = try store.seenPorts(in: containerID)
+            } catch {
+                AppDatabase.report(error)
+            }
         }
         network.observe { [weak network] in
             Task { @MainActor in
@@ -61,34 +71,60 @@ final class NetworkMonitor {
         ports = network.status.ports
     }
 
-    @discardableResult
     func setForwarding(_ port: ContainerPort, enabled: Bool) -> ContainerNetworkStatus.Binding.State? {
-        guard let network, let containerID else { return nil }
+        guard let network, let containerID else { return .failed(ContainerError.noMachine.diagnosticMessage) }
+        let wasForwarded: Bool
+        do {
+            wasForwarded = try network.status.ports.first { $0.id == port }?.isForwarded
+                ?? store.forwarding(in: containerID)[port] ?? false
+        } catch {
+            return .failed(error.diagnosticMessage)
+        }
         network.setForwarding(port, enabled: enabled)
-        ports = network.status.ports
-        if enabled, let failure = ports.first(where: { $0.id == port })?.failure {
-            network.setForwarding(port, enabled: false)
+        let updated = network.status.ports
+        if enabled, let failure = updated.first(where: { $0.id == port })?.failure {
+            if wasForwarded {
+                seenFailures[port] = failure
+            } else {
+                network.setForwarding(port, enabled: false)
+            }
             ports = network.status.ports
             return failure
+        }
+        do {
+            try store.setForwarding(enabled, for: port, in: containerID)
+        } catch {
+            network.setForwarding(port, enabled: wasForwarded)
+            ports = network.status.ports
+            return .failed(error.diagnosticMessage)
         }
         if enabled {
             seenPorts.remove(port)
         } else {
             seenPorts.insert(port)
         }
-        store.setForwarding(enabled, for: port, in: containerID)
+        ports = updated
         return nil
     }
 
-    func markSeen() {
+    func markSeen() -> [Failure] {
         let unseen = ports.filter(isNew)
-        guard !unseen.isEmpty else { return }
-        let ids = unseen.map(\.id)
-        seenFailures.formUnion(unseen.filter { $0.failure != nil }.map(\.id))
-        seenPorts.formUnion(ids)
-        if let containerID {
-            store.markSeen(ids, in: containerID)
+        guard !unseen.isEmpty else { return [] }
+        var failures: [Failure] = []
+        var ids: [ContainerPort] = []
+        for port in unseen {
+            if let failure = port.failure {
+                seenFailures[port.id] = failure
+                failures.append((port.id, failure))
+            } else {
+                ids.append(port.id)
+            }
         }
+        seenPorts.formUnion(ids)
+        if let containerID, !ids.isEmpty {
+            store.setSeen(true, for: ids, in: containerID)
+        }
+        return failures
     }
 
     func isAvailable(_ port: ContainerPort) -> Bool {
@@ -111,7 +147,7 @@ final class NetworkMonitor {
                 } == 0
             }
             var only: Int32 = 1
-            setsockopt(descriptor, IPPROTO_IPV6, IPV6_V6ONLY, &only, socklen_t(MemoryLayout<Int32>.size))
+            guard setsockopt(descriptor, IPPROTO_IPV6, IPV6_V6ONLY, &only, socklen_t(MemoryLayout<Int32>.size)) == 0 else { return false }
             var address = sockaddr_in6()
             address.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
             address.sin6_family = sa_family_t(AF_INET6)
@@ -126,7 +162,12 @@ final class NetworkMonitor {
 extension ContainerNetworkStatus.Port {
     var failure: ContainerNetworkStatus.Binding.State? {
         guard isForwarded else { return nil }
-        return bindings.lazy.map(\.state).first { $0 != .bound && $0 != .pending }
+        let failed = bindings.filter { $0.state != .bound && $0.state != .pending }
+        guard failed.count > 1, !failed.allSatisfy({ $0.state == .addressInUse }) else { return failed.first?.state }
+        return .failed(failed.map { binding in
+            let reason = if case let .failed(message) = binding.state { message } else { String(localized: "Port in Use") }
+            return "\(binding.address): \(reason)"
+        }.joined(separator: "\n"))
     }
 }
 

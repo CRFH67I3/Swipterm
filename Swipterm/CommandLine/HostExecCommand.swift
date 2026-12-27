@@ -62,25 +62,44 @@
                     workingDirectory: directory,
                     command: command
                 ))
-                return await Self.attach(session, to: invocation)
-            } catch is CancellationError {
+                return try await Self.attach(session, to: invocation)
+            } catch POSIXError.EPIPE {
                 return 1
             } catch {
-                try await invocation.standardError.write(Data("swipterm exec: \(error.localizedDescription)\n".utf8))
-                return 1
+                return await invocation.standardError.report(error, for: "swipterm exec")
             }
         }
 
-        private static func attach(_ session: GuestSession, to invocation: Invocation) async -> Int32 {
+        private static func attach(_ session: GuestSession, to invocation: Invocation) async throws -> Int32 {
             let terminal = session.terminal
+            let process = Task {
+                await withTaskCancellationHandler {
+                    await session.process.termination
+                } onCancel: {
+                    session.process.cancel()
+                    terminal.close()
+                }
+            }
             let input = Task {
-                while let data = try await invocation.standardInput.read() {
-                    await terminal.write(data)
+                do {
+                    while let data = try await invocation.standardInput.read() {
+                        await terminal.write(data)
+                    }
+                } catch is CancellationError {
+                    return
+                } catch {
+                    process.cancel()
+                    throw error
                 }
             }
             let output = Task {
-                while let data = await terminal.read() {
-                    try await invocation.standardOutput.write(data)
+                do {
+                    while let data = await terminal.read() {
+                        try await invocation.standardOutput.write(data)
+                    }
+                } catch {
+                    process.cancel()
+                    throw error
                 }
             }
             let resizes = Task {
@@ -88,16 +107,20 @@
                     terminal.resize(size)
                 }
             }
-            let termination = await withTaskCancellationHandler {
-                await session.process.termination
-            } onCancel: {
+            return try await withTaskCancellationHandler {
+                let termination = await process.value
                 terminal.close()
+                input.cancel()
+                resizes.cancel()
+                let inputResult = await input.result
+                try await output.value
+                try inputResult.get()
+                return termination.exitStatus
+            } onCancel: {
+                process.cancel()
+                input.cancel()
+                output.cancel()
             }
-            terminal.close()
-            _ = await output.result
-            input.cancel()
-            resizes.cancel()
-            return termination.exitStatus
         }
 
         static func execCompletionCandidates(for words: [String]) -> [(value: String, description: String)] {

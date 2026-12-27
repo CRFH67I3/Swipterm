@@ -25,7 +25,7 @@
                 }
                 if let ssh = setup.software.ssh {
                     console.appendStep(String(localized: "Configuring \("SSH")"))
-                    try await configure(ssh, in: container, as: user)
+                    try await configure(ssh, in: container, as: user, console: console)
                 }
             } catch {
                 await Task.detached { container.shutdown() }.value
@@ -45,39 +45,48 @@
             request.httpMethod = "HEAD"
             let (_, response) = try await HTTPClient.data(for: request)
             try response.requireSuccess()
-            let version = response.url!.lastPathComponent
-            let url = URL(string: "https://github.com/Homebrew/brew/archive/refs/tags/\(version).tar.gz")!
+            let tagPath = Self.homebrewReleaseURL.deletingLastPathComponent().appendingPathComponent("tag").path
+            guard let release = response.url, release.deletingLastPathComponent().path == tagPath else {
+                throw URLError(.cannotParseResponse, userInfo: [
+                    NSURLErrorFailingURLErrorKey: response.url ?? Self.homebrewReleaseURL,
+                    NSDebugDescriptionErrorKey: "HEAD \(Self.homebrewReleaseURL.diagnosticLocation) returned HTTP \(response.statusCode), expected a redirect to \(tagPath)/<version>",
+                ])
+            }
+            let url = URL(string: "https://github.com/Homebrew/brew/archive/refs/tags")!
+                .appendingPathComponent("\(release.lastPathComponent).tar.gz")
             let archiveURL = FileManager.default.temporaryDirectory.appendingPathComponent("Homebrew-\(creation.id).tar.gz")
             defer {
                 try? FileManager.default.removeItem(at: archiveURL)
             }
             try await creation.download(url, to: archiveURL, name: url.host!, console: console)
 
-            let archive = try FileHandle(forReadingFrom: archiveURL)
             let prefix = MacOSSoftware.homebrewPrefix
             let staging = "\(prefix).installing"
-            let runtime = container.runtime
-            _ = try await runtime.run(
+            try await container.run(
                 "/bin/sh",
                 arguments: ["-ec", "rm -rf \(staging); mkdir -p \(staging); /usr/sbin/chown \(user) \(staging)"],
-                as: "root"
+                as: "root",
+                console: console
             )
-            _ = try await runtime.run(
+            let archive = try FileHandle(forReadingFrom: archiveURL)
+            try await container.run(
                 "/usr/bin/tar",
                 arguments: ["-x", "-f", "-", "--strip-components", "1", "-C", staging],
                 as: user,
-                standardInput: .fileDescriptor(archive.fileDescriptor)
+                standardInput: .fileDescriptor(archive.fileDescriptor),
+                console: console
             )
+            try archive.close()
             for profile in ["/etc/zprofile", "/etc/profile"] {
                 try await container.fileSystem.appendLineIfMissing(
                     "[ -x \(prefix)/bin/brew ] && eval \"$(\(prefix)/bin/brew shellenv)\"",
                     to: profile
                 )
             }
-            _ = try await runtime.run("/bin/mv", arguments: [staging, prefix], as: "root")
+            try await container.run("/bin/mv", arguments: [staging, prefix], as: "root", console: console)
         }
 
-        private func configure(_ ssh: SSHServer, in container: DarwinContainerRuntime, as user: String) async throws {
+        private func configure(_ ssh: SSHServer, in container: DarwinContainerRuntime, as user: String, console: ConsoleBuffer) async throws {
             let fileSystem = container.fileSystem
             let prefix = MacOSSoftware.homebrewPrefix
             let configurationPath = "\(prefix)/etc/ssh/sshd_config"
@@ -107,7 +116,7 @@
                 )
             }
             let server = "\(prefix)/sbin/sshd"
-            _ = try await container.runtime.run(server, arguments: ["-t"], as: "root")
+            try await container.run(server, arguments: ["-t"], as: "root", console: console)
             let job: [String: Any] = [
                 "Label": "com.openssh.sshd",
                 "ProgramArguments": [server, "-i"],
@@ -152,32 +161,57 @@
                 environment["HOMEBREW_NO_INSTALL_UPGRADE"] = "1"
             }
 
-            func run(_ path: String, arguments: [String]) async throws {
-                try Task.checkCancellation()
-                let (terminal, slave) = try runtime.openTerminal(size: console.terminalSize)
-                let configuration = DarwinProcess.Configuration(
-                    user: user,
-                    executablePath: path,
-                    arguments: arguments,
+            if !packages.isEmpty {
+                try await run(
+                    "\(MacOSSoftware.homebrewPrefix)/bin/brew",
+                    arguments: ["install"] + packages,
+                    as: user,
                     environment: environment,
                     workingDirectory: account.home,
-                    standardOutput: .fileDescriptor(slave),
-                    standardError: .fileDescriptor(slave),
-                    startsSession: true
+                    startsSession: true,
+                    console: console
                 )
-                try await console.run(terminal: terminal) {
-                    defer { Darwin.close(slave) }
-                    return try await runtime.spawn(configuration)
-                }
-            }
-
-            if !packages.isEmpty {
-                try await run("\(MacOSSoftware.homebrewPrefix)/bin/brew", arguments: ["install"] + packages)
             }
             if !gems.isEmpty {
                 console.appendStep(String(localized: "Installing \(gems.joined(separator: ", "))"))
                 // ipatool uses /usr/bin/ruby, whose gems can differ from those of the shell's Ruby.
-                try await run("/usr/bin/gem", arguments: ["install", "--conservative", "--no-document"] + gems)
+                try await run(
+                    "/usr/bin/gem",
+                    arguments: ["install", "--conservative", "--no-document"] + gems,
+                    as: user,
+                    environment: environment,
+                    workingDirectory: account.home,
+                    startsSession: true,
+                    console: console
+                )
+            }
+        }
+
+        fileprivate func run(
+            _ path: String,
+            arguments: [String],
+            as user: String,
+            environment: [String: String] = [:],
+            workingDirectory: String? = nil,
+            standardInput: DarwinProcess.StandardIO = .null,
+            startsSession: Bool = false,
+            console: ConsoleBuffer
+        ) async throws {
+            try Task.checkCancellation()
+            let (terminal, slave) = try runtime.openTerminal(size: console.terminalSize)
+            try await console.run(path, terminal: terminal) {
+                defer { Darwin.close(slave) }
+                return try await runtime.spawn(DarwinProcess.Configuration(
+                    user: user,
+                    executablePath: path,
+                    arguments: arguments,
+                    environment: environment,
+                    workingDirectory: workingDirectory,
+                    standardInput: standardInput,
+                    standardOutput: .fileDescriptor(slave),
+                    standardError: .fileDescriptor(slave),
+                    startsSession: startsSession
+                ))
             }
         }
     }

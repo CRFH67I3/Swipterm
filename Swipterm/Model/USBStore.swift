@@ -32,15 +32,15 @@ final class USBStore {
 
         var containerID: String
         var source: String
-        var vendorID: Int
-        var productID: Int
+        var vendorID: UInt16
+        var productID: UInt16
         var serial: String
         var busID: String
         var isAttached: Bool?
         var isSeen: Bool
 
         var key: USBDeviceKey {
-            USBDeviceKey(source: source, vendorID: UInt16(vendorID), productID: UInt16(productID), serial: serial, busID: busID)
+            USBDeviceKey(source: source, vendorID: vendorID, productID: productID, serial: serial, busID: busID)
         }
     }
 
@@ -60,64 +60,90 @@ final class USBStore {
     }
 
     var isExportEnabled: Bool {
-        get { preferences.value(Bool.self, for: "usbExportEnabled") ?? false }
-        set { preferences.set(newValue, for: "usbExportEnabled") }
+        get throws { try preferences.read(Bool.self, for: "usbExportEnabled") ?? false }
+    }
+
+    func setExportEnabled(_ enabled: Bool) throws {
+        try preferences.update(enabled, for: "usbExportEnabled")
     }
 
     var exportPort: UInt16 {
-        get { preferences.value(UInt16.self, for: "usbExportPort") ?? USBHost.defaultPort }
-        set { preferences.set(newValue, for: "usbExportPort") }
+        get throws { try preferences.read(UInt16.self, for: "usbExportPort") ?? USBHost.defaultPort }
+    }
+
+    func setExportPort(_ port: UInt16) throws {
+        try preferences.update(port, for: "usbExportPort")
     }
 
     var exportedDevices: Set<USBDeviceKey> {
-        get { preferences.value(Set<USBDeviceKey>.self, for: "usbExportedDevices") ?? [] }
-        set { preferences.set(newValue, for: "usbExportedDevices") }
+        get throws { try preferences.read(Set<USBDeviceKey>.self, for: "usbExportedDevices") ?? [] }
+    }
+
+    func setExportedDevices(_ devices: Set<USBDeviceKey>) throws {
+        try preferences.update(devices, for: "usbExportedDevices")
     }
 
     var servers: [Server] {
-        try! database.read { try Server.order(Column("address")).fetchAll($0) }
+        get throws {
+            let servers = try database.read { try Server.order(Column("address")).fetchAll($0) }
+            for server in servers {
+                guard try USBHost.normalizedAddress(server.address) == server.address else {
+                    throw USBError.failed("usb_servers: invalid address \(server.address)")
+                }
+            }
+            return servers
+        }
     }
 
-    func saveServer(_ server: Server) {
-        try! database.write { try server.save($0) }
+    func saveServer(_ server: Server) throws {
+        try database.write { try server.save($0) }
     }
 
-    func removeServer(_ address: String) {
-        try! database.write { db in
+    func removeServer(_ address: String) throws {
+        try database.write { db in
             _ = try Server.deleteOne(db, key: address)
             _ = try Item.filter(Column("source") == address).deleteAll(db)
         }
     }
 
-    func attachedDevices(in containerID: String) -> Set<USBDeviceKey> {
-        Set(items(in: containerID).filter { $0.isAttached == true }.map(\.key))
+    func devices(in containerID: String) throws -> (attached: Set<USBDeviceKey>, seen: Set<USBDeviceKey>) {
+        let items = try database.read { try Item.filter(Column("containerID") == containerID).fetchAll($0) }
+        return (Set(items.filter { $0.isAttached == true }.map(\.key)), Set(items.filter(\.isSeen).map(\.key)))
     }
 
-    func seenDevices(in containerID: String) -> Set<USBDeviceKey> {
-        Set(items(in: containerID).filter(\.isSeen).map(\.key))
-    }
-
-    func setAttached(_ attached: Bool, for device: USBDeviceKey, in containerID: String) {
-        update([device], in: containerID) {
+    func setAttached(
+        _ attached: Bool, for device: USBDeviceKey, in containerID: String, exportedDevices: Set<USBDeviceKey>? = nil
+    ) throws {
+        try update([device], in: containerID, exportedDevices: exportedDevices) {
             $0.isAttached = attached
             $0.isSeen = !attached
         }
     }
 
     func markSeen(_ devices: [USBDeviceKey], in containerID: String) {
-        update(devices, in: containerID) { $0.isSeen = true }
+        do {
+            try update(devices, in: containerID) { $0.isSeen = true }
+        } catch {
+            AppDatabase.report(error)
+        }
     }
 
     func removeAll(in containerID: String) {
-        _ = try! database.write { try Item.filter(Column("containerID") == containerID).deleteAll($0) }
+        do {
+            _ = try database.write { try Item.filter(Column("containerID") == containerID).deleteAll($0) }
+        } catch {
+            AppDatabase.report(error)
+        }
     }
 
-    private func items(in containerID: String) -> [Item] {
-        try! database.read { try Item.filter(Column("containerID") == containerID).fetchAll($0) }
-    }
-
-    private func update(_ devices: [USBDeviceKey], in containerID: String, _ change: (inout Item) -> Void) {
-        try! database.write { db in
+    private func update(
+        _ devices: [USBDeviceKey], in containerID: String, exportedDevices: Set<USBDeviceKey>? = nil,
+        _ change: (inout Item) -> Void
+    ) throws {
+        try database.write { db in
+            if let exportedDevices {
+                try PreferenceStore.update(exportedDevices, for: "usbExportedDevices", in: db)
+            }
             for device in devices {
                 let key: [String: (any DatabaseValueConvertible)?] = [
                     "containerID": containerID,
@@ -130,8 +156,8 @@ final class USBStore {
                 var item = try Item.fetchOne(db, key: key) ?? Item(
                     containerID: containerID,
                     source: device.source,
-                    vendorID: Int(device.vendorID),
-                    productID: Int(device.productID),
+                    vendorID: device.vendorID,
+                    productID: device.productID,
                     serial: device.serial,
                     busID: device.busID,
                     isAttached: nil,

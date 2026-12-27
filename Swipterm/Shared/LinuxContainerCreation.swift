@@ -89,23 +89,15 @@ extension ContainerCreation {
         )
 
         if let runtime = await system.runningRuntime() {
-            do {
-                try await store.withDisk(id: id, name: metadata.name) { disk in
-                    try await initialize(on: runtime, request: request, release: release, interpreter: interpreter, console: console) {
-                        try await disk.spawn($0, hostname: request.hostname)
-                    }
+            try await store.withDisk(id: id, name: metadata.name) { disk in
+                try await initialize(on: runtime, request: request, release: release, interpreter: interpreter, console: console) {
+                    try await disk.spawn($0, hostname: request.hostname)
                 }
-            } catch {
-                throw store.runtime === runtime ? error : ContainerError.halted
             }
         } else {
+            console.appendStep(String(localized: "Starting Linux"))
             try await system.withManagedRuntime(root: root, hostname: metadata.name) { runtime in
-                console.appendStep(String(localized: "Starting Linux"))
-                do {
-                    try await runtime.waitReady(timeout: ContainerSystem.loginTimeout)
-                } catch let error as LinuxError where error == .ESRCH {
-                    throw ContainerError.halted
-                }
+                try await runtime.waitReady(timeout: ContainerSystem.loginTimeout)
                 try await initialize(on: runtime, request: request, release: release, interpreter: interpreter, console: console, spawn: runtime.spawn)
             }
         }
@@ -120,7 +112,7 @@ extension ContainerCreation {
         spawn: (LinuxProcess.Configuration) async throws -> LinuxProcess
     ) async throws {
         let terminal = try await runtime.makeTerminal(size: console.terminalSize)
-        try await console.run(terminal: terminal) {
+        try await console.run(interpreter, terminal: terminal) {
             try await spawn(ContainerProvisioner.configuration(terminal: terminal, request: request, release: release, interpreter: interpreter))
         }
     }
@@ -145,7 +137,7 @@ extension ContainerCreation {
 
     private func finish(_ builder: LinuxRootImageBuilder, metadata: ContainerMetadata, console: ConsoleBuffer) async throws {
         try Task.checkCancellation()
-        save(metadata)
+        try save(metadata)
         console.appendStep(String(localized: "Writing Disk"))
         try await builder.finish()
     }
@@ -255,11 +247,19 @@ extension ContainerCreation {
     }
 
     private nonisolated static func hasKernel(in builder: LinuxRootImageBuilder) throws -> Bool {
+        func moduleEntries(_ path: String) throws -> [String]? {
+            do {
+                return try builder.contentsOfDirectory(at: path)
+            } catch let error as LinuxError where error.rawValue == ENOTDIR {
+                return nil
+            }
+        }
+
         let system = "/nix/var/nix/profiles/system"
         if try builder.contentsOfDirectory(at: system)?.contains("kernel") == true {
             let base = system + "/kernel-modules/lib/modules"
             for release in try builder.contentsOfDirectory(at: base) ?? [] {
-                if (try? builder.contentsOfDirectory(at: base + "/" + release))?.contains("modules.dep") == true {
+                if try moduleEntries(base + "/" + release)?.contains("modules.dep") == true {
                     return true
                 }
             }
@@ -267,7 +267,7 @@ extension ContainerCreation {
         var directories: [String: Set<String>] = [:]
         for base in ["/lib/modules", "/usr/lib/modules"] {
             for release in try builder.contentsOfDirectory(at: base) ?? [] where directories[release] == nil {
-                guard let entries = try? builder.contentsOfDirectory(at: base + "/" + release) else { continue }
+                guard let entries = try moduleEntries(base + "/" + release) else { continue }
                 if entries.contains(where: { name in
                     name == "modules.dep" || name == "modules.builtin" || [".ko", ".ko.gz", ".ko.xz", ".ko.zst"].contains { name.hasSuffix($0) }
                 }) {

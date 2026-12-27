@@ -56,7 +56,7 @@
                 return try await .local(url.lastPathComponent, open(url))
             case let .release(release):
                 let archive = try archiveURL(for: release)
-                if FileManager.default.fileExists(atPath: archive.path) {
+                if try GuestFileType.hostFileType(at: archive.path) != nil {
                     return .release(release, archive, nil)
                 }
                 let request = try await authentication.authorizeDownload(of: release.archiveURL, in: container.runtime, as: user)
@@ -64,7 +64,7 @@
             }
         }
 
-        func run() async throws -> DarwinXcode {
+        func run() async throws -> String {
             try Task.checkCancellation()
             console.appendStep(String(localized: "Installing \(input.displayName)"))
             console.appendStep(String(localized: "Installing Dependencies"))
@@ -81,7 +81,7 @@
                 path = try await install(FileHandle(forReadingFrom: archive))
                 try FileManager.default.removeItem(at: archive)
             }
-            return try await container.runtime.installedXcodes().first { $0.path == path }!
+            return path
         }
 
         private static func archiveURL(for release: XcodeRelease) throws -> URL {
@@ -160,7 +160,10 @@
                     if let coordinationError {
                         throw coordinationError
                     }
-                    let archive = try result!.get()
+                    try Task.checkCancellation()
+                    guard let archive = try result?.get() else {
+                        throw CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: url.path])
+                    }
                     guard try archive.read(upToCount: 4) == Data("xar!".utf8) else {
                         throw Failure.invalidArchive(url.lastPathComponent)
                     }

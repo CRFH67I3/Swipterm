@@ -70,7 +70,6 @@ final class HostLocation: NSObject {
         case foregroundRequired
         case alwaysAuthorizationRequired
         case timedOut
-        case failed(String)
 
         var errorDescription: String? {
             switch self {
@@ -82,8 +81,6 @@ final class HostLocation: NSObject {
                 "starting location updates in the background requires Always authorization"
             case .timedOut:
                 "timed out waiting for location"
-            case let .failed(message):
-                message
             }
         }
     }
@@ -91,7 +88,7 @@ final class HostLocation: NSObject {
     private struct Lease {
         let accuracy: Accuracy?
         let startedAt: Date
-        let handler: (Result<(CLLocation, CLAccuracyAuthorization), Failure>) -> Void
+        let handler: (Result<(CLLocation, CLAccuracyAuthorization), any Error>) -> Void
     }
 
     private final class SingleRequest {
@@ -157,7 +154,10 @@ final class HostLocation: NSObject {
     #if DEBUG || SIDELOAD
         func holdBackgroundAssertion(_ invocation: HostCommandInvocation) async throws -> Int32 {
             try await withBackgroundAssertion {
-                guard backgroundAssertion.isActive else { return 1 }
+                guard backgroundAssertion.isActive else {
+                    if let error = backgroundAssertion.lastError { throw error }
+                    return 1
+                }
                 try await invocation.standardOutput.write(Data("+".utf8))
                 _ = try await invocation.standardInput.read()
                 return 0
@@ -176,13 +176,13 @@ final class HostLocation: NSObject {
     #endif
 
     #if !DEBUG && !SIDELOAD
-        func setCaffeinateEnabled(_ isEnabled: Bool) {
-            settings.isCaffeinateEnabled = isEnabled
+        func setCaffeinateEnabled(_ isEnabled: Bool) throws {
+            try settings.setCaffeinateEnabled(isEnabled)
             reconcile()
         }
 
         func enableCaffeinateFromCommand() async throws {
-            setCaffeinateEnabled(true)
+            try setCaffeinateEnabled(true)
             try await requestAuthorizationIfNeeded()
             if let failure = authorizationFailure {
                 throw failure
@@ -203,14 +203,14 @@ final class HostLocation: NSObject {
            accuracyAuthorization == .reducedAccuracy,
            UIApplication.shared.applicationState != .background
         {
-            try? await manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: Self.precisePurposeKey)
+            try await manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: Self.precisePurposeKey)
             accuracyAuthorization = manager.accuracyAuthorization
         }
     }
 
     func addLease(
         accuracy: Accuracy?,
-        handler: @escaping (Result<(CLLocation, CLAccuracyAuthorization), Failure>) -> Void
+        handler: @escaping (Result<(CLLocation, CLAccuracyAuthorization), any Error>) -> Void
     ) -> UUID {
         let id = UUID()
         let startedAt = Date()
@@ -427,7 +427,7 @@ final class HostLocation: NSObject {
             }
         }
         if authorization == .denied || authorization == .restricted {
-            failLeases(.authorizationDenied)
+            failLeases(Failure.authorizationDenied)
             if wasNotDetermined {
                 isPresentingDeniedAlert = true
             }
@@ -453,18 +453,18 @@ final class HostLocation: NSObject {
             case .locationUnknown:
                 return
             case .denied:
-                failLeases(.authorizationDenied)
+                failLeases(Failure.authorizationDenied)
                 reconcile()
                 return
             default:
                 break
             }
         }
-        failLeases(.failed(error.localizedDescription))
+        failLeases(error)
         reconcile()
     }
 
-    private func failLeases(_ failure: Failure) {
+    private func failLeases(_ failure: any Error) {
         let activeLeases = Array(leases.values)
         leases.removeAll()
         for lease in activeLeases {

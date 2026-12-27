@@ -4,6 +4,9 @@
     import SwiptermDarwin
 
     enum AppleDeveloperAuth: Sendable {
+        struct SignInRequired: Error {}
+
+        case saved
         case passkey
         case password(any AppleDeveloperPrompt)
 
@@ -39,15 +42,8 @@
             let passkeyAutofill = false
         }
 
-        private enum Failure: LocalizedError {
-            case ineligibleAccount
-
-            var errorDescription: String? {
-                switch self {
-                case .ineligibleAccount:
-                    String(localized: "This Apple Account can’t download Xcode. Check it at developer.apple.com/account.")
-                }
-            }
+        private struct ReauthenticationRequired: LocalizedError {
+            let errorDescription: String?
         }
 
         func authorizeDownload(of archive: URL, in runtime: DarwinRuntime, as user: String) async throws -> URLRequest {
@@ -57,50 +53,74 @@
             defer { session.invalidateAndCancel() }
 
             let saved = try await runtime.xcodeDownloadSession(as: user)
-            var authorized = false
+            var reusedSession = false
+            var restoreFailure: String?
             if let saved {
-                Self.restoreCookies(from: saved, to: cookies)
-                authorized = try await Self.requestDownload(of: archive, in: session)
-                if !authorized {
-                    try await runtime.setXcodeDownloadSession(nil, as: user)
-                    cookies.removeCookies(since: .distantPast)
+                do {
+                    try Self.restoreCookies(from: saved, to: cookies)
+                } catch {
+                    restoreFailure = error.diagnosticMessage
                 }
-            }
-            if !authorized {
-                try Task.checkCancellation()
-                var login = AppleDeveloperSignIn(session: session)
-                switch self {
-                case .passkey:
-                    guard #available(iOS 17, *) else { preconditionFailure() }
-                    try await Self.signInWithPasskey(using: &login)
-                case let .password(prompt):
-                    try await login.signIn(using: prompt)
-                }
-                guard try await Self.requestDownload(of: archive, in: session) else {
-                    throw Failure.ineligibleAccount
+                if restoreFailure == nil, cookies.cookies?.isEmpty == false {
+                    do {
+                        try await Self.requestDownload(of: archive, in: session)
+                        reusedSession = true
+                    } catch is ReauthenticationRequired {
+                        cookies.removeCookies(since: .distantPast)
+                    }
                 }
             }
 
-            let renewed = try Self.encodeCookies(in: cookies)
-            if renewed != saved {
-                try await runtime.setXcodeDownloadSession(renewed, as: user)
+            do {
+                if !reusedSession {
+                    try Task.checkCancellation()
+                    if saved != nil { try await runtime.setXcodeDownloadSession(nil, as: user) }
+                    switch self {
+                    case .saved:
+                        throw SignInRequired()
+                    case .passkey:
+                        guard #available(iOS 17, *) else { preconditionFailure() }
+                        var login = AppleDeveloperSignIn(session: session)
+                        try await Self.signInWithPasskey(using: &login)
+                    case let .password(prompt):
+                        var login = AppleDeveloperSignIn(session: session)
+                        try await login.signIn(using: prompt)
+                    }
+                    try await Self.requestDownload(of: archive, in: session)
+                }
+
+                let renewed = try Self.encodeCookies(in: cookies)
+                if !reusedSession || renewed != saved {
+                    try await runtime.setXcodeDownloadSession(renewed, as: user)
+                }
+            } catch {
+                guard let restoreFailure, !(error is CancellationError), !(error is SignInRequired) else { throw error }
+                throw HostCommands.Failure(message: "\(restoreFailure)\n\(error.diagnosticMessage)")
             }
             var request = URLRequest(url: archive)
             request.allHTTPHeaderFields = HTTPCookie.requestHeaderFields(with: cookies.cookies(for: archive) ?? [])
             return request
         }
 
-        private static func requestDownload(of archive: URL, in session: URLSession) async throws -> Bool {
+        private static func requestDownload(of archive: URL, in session: URLSession) async throws {
             var components = URLComponents(url: downloadURL, resolvingAgainstBaseURL: false)!
             components.queryItems = [URLQueryItem(name: "path", value: archive.path)]
-            let redirect = ArchiveRedirect(host: archive.host!)
-            let (_, response) = try await session.data(for: URLRequest(url: components.url!), delegate: redirect)
-            if redirect.isReached { return true }
-            let http = response as! HTTPURLResponse
-            if http.statusCode == 401 { return false }
-            if http.url?.host == AppleDeveloperSignIn.serviceURL.host, http.statusCode == 403 || (200 ..< 300).contains(http.statusCode) { return false }
-            try http.requireSuccess()
-            throw URLError(.badServerResponse)
+            guard let host = archive.host else {
+                throw HostCommands.Failure(message: "Xcode download URL has no host")
+            }
+            let redirect = ArchiveRedirect(host: host)
+            let response = try await AppleServiceResponse(
+                for: URLRequest(url: components.url!), in: session,
+                operation: "Xcode download authorization for \(archive.lastPathComponent)", delegate: redirect
+            )
+            if redirect.isReached { return }
+            let http = response.http
+            let success = (200 ..< 300).contains(http.statusCode)
+            let failure = response.failure(success ? "Expected a redirect to \(host)" : nil)
+            if http.statusCode == 401 || (http.url?.host == AppleDeveloperSignIn.serviceURL.host && (http.statusCode == 403 || success)) {
+                throw ReauthenticationRequired(errorDescription: failure.message)
+            }
+            throw failure
         }
 
         /// HTTPCookieStorage only persists cookies with an expiration date, which that of the session doesn’t have.
@@ -108,25 +128,45 @@
             let cookies = (storage.cookies ?? []).compactMap(\.properties).map { properties in
                 Dictionary(uniqueKeysWithValues: properties.map { ($0.rawValue, $1) })
             }
-            return try PropertyListSerialization.data(fromPropertyList: cookies, format: .binary, options: 0)
+            do {
+                return try PropertyListSerialization.data(fromPropertyList: cookies, format: .binary, options: 0)
+            } catch {
+                throw (error as NSError).appleServiceFailure("Encoding the Xcode download session")
+            }
         }
 
-        private static func restoreCookies(from data: Data, to storage: HTTPCookieStorage) {
-            guard let cookies = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [[String: Any]] else { return }
-            for properties in cookies {
-                let attributes = Dictionary(uniqueKeysWithValues: properties.map { (HTTPCookiePropertyKey($0), $1) })
-                if let cookie = HTTPCookie(properties: attributes) {
-                    storage.setCookie(cookie)
-                }
+        private static func restoreCookies(from data: Data, to storage: HTTPCookieStorage) throws {
+            let plist: Any
+            do {
+                plist = try PropertyListSerialization.propertyList(from: data, format: nil)
+            } catch {
+                throw (error as NSError).appleServiceFailure("Decoding the saved Xcode download session")
             }
+            guard let entries = plist as? [[String: Any]], !entries.isEmpty else {
+                throw HostCommands.Failure(message: "Invalid saved Xcode download session: expected a nonempty array of cookie dictionaries")
+            }
+            let cookies = try entries.enumerated().map { index, properties in
+                let attributes = Dictionary(uniqueKeysWithValues: properties.map { (HTTPCookiePropertyKey($0), $1) })
+                guard let cookie = HTTPCookie(properties: attributes) else {
+                    throw HostCommands.Failure(message: "Invalid cookie at index \(index) in the saved Xcode download session")
+                }
+                return cookie
+            }
+            for cookie in cookies { storage.setCookie(cookie) }
         }
 
         @available(iOS 17, *)
         private static func signInWithPasskey(using login: inout AppleDeveloperSignIn) async throws {
-            let (data, _) = try await login.request("POST", "/verify/device/key/challenge", body: ["passkeyAutofill": false])
-            let challenge = try JSONDecoder().decode(ChallengeResponse.self, from: data).fsaChallenge
-            let assertion = try await PasskeyAuthorization(anchor: HostModalPresenter.topViewController().view.window!).assertion(
-                challenge: Data(base64Encoded: challenge.challenge.base64Padded)!,
+            let response = try await login.request("POST", "/verify/device/key/challenge", body: ["passkeyAutofill": false])
+            let challenge = try response.decode(ChallengeResponse.self).fsaChallenge
+            guard let bytes = Data(base64Encoded: challenge.challenge.base64Padded), !bytes.isEmpty else {
+                throw response.failure("Invalid Base64 in fsaChallenge.challenge")
+            }
+            guard let anchor = try HostModalPresenter.topViewController().viewIfLoaded?.window else {
+                throw HostCommands.Failure(message: "Apple Developer passkey authorization: no active window")
+            }
+            let assertion = try await PasskeyAuthorization(anchor: anchor).assertion(
+                challenge: bytes,
                 origin: AppleDeveloperSignIn.origin,
                 relyingParty: challenge.rpId
             )
@@ -151,13 +191,17 @@
         @available(iOS 17, *)
         private static func extensionData(of assertion: ASAuthorizationPlatformPublicKeyCredentialAssertion) throws -> String? {
             guard case let .read(blob?) = assertion.largeBlob?.result,
-                  let content = Data(base64Encoded: blob),
-                  var values = try JSONSerialization.jsonObject(with: content) as? [String: Any]
+                  let content = Data(base64Encoded: blob)
             else { return nil }
-            for secret in ["sharingkey", "pairingkey", "mid"] {
-                values["com.apple.gs.passkey.\(secret)"] = nil
+            do {
+                guard var values = try JSONSerialization.jsonObject(with: content) as? [String: Any] else { return nil }
+                for secret in ["sharingkey", "pairingkey", "mid"] {
+                    values["com.apple.gs.passkey.\(secret)"] = nil
+                }
+                return try JSONSerialization.data(withJSONObject: values).base64EncodedString()
+            } catch {
+                throw (error as NSError).appleServiceFailure("Apple Developer passkey extension data")
             }
-            return try JSONSerialization.data(withJSONObject: values).base64EncodedString()
         }
     }
 
@@ -249,7 +293,11 @@
         }
 
         func authorizationController(controller _: ASAuthorizationController, didCompleteWithError error: any Error) {
-            continuation?.resume(throwing: (error as? ASAuthorizationError)?.code == .canceled ? CancellationError() : error)
+            if (error as? ASAuthorizationError)?.code == .canceled {
+                continuation?.resume(throwing: CancellationError())
+            } else {
+                continuation?.resume(throwing: (error as NSError).appleServiceFailure("Apple Developer passkey authorization"))
+            }
             continuation = nil
         }
     }

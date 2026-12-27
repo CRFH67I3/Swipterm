@@ -17,87 +17,20 @@ struct PowerUsageView: View {
     @State private var range: PowerUsageRange = .day
     @State private var selectedBucketStart: Date?
 
+    @Environment(\.dismiss) private var dismiss
+    @State private var snapshot: PowerUsageSnapshot?
+    @State private var alert: AlertState?
+    @State private var attempt = 0
+
     var body: some View {
         WithPerceptionTracking {
-            let _ = powerUsage.revision
-            let snapshot = powerUsage.snapshot(
-                range: range,
-                selectedBucket: selectedBucketStart
-            )
-            let usesWattHours = (snapshot.buckets.map(\.totalMilliwattHours).max() ?? 0) >= 1000
-            let fgLabel = String(localized: "Foreground")
-            let bgLabel = String(localized: "Background")
-            let chartEntries = Self.makeChartEntries(
-                buckets: snapshot.buckets,
-                usesWattHours: usesWattHours,
-                fgLabel: fgLabel,
-                bgLabel: bgLabel
-            )
-
-            Form {
-                Section {
-                    Picker("Range", selection: $range) {
-                        Text("Last 24 Hours").tag(PowerUsageRange.day)
-                        Text("Last 10 Days").tag(PowerUsageRange.tenDays)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-
-                    VStack(alignment: .leading, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            if let selectedBucketStart,
-                               let bucket = snapshot.buckets.first(where: { $0.start == selectedBucketStart })
-                            {
-                                Text(Self.bucketLabel(for: bucket, range: range))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            } else {
-                                Text("Total Energy")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            Text(verbatim: Self.formatEnergy(snapshot.totalEnergyNanojoules))
-                                .font(.title2.weight(.semibold))
-                                .monospacedDigit()
-
-                            let fgText = String(localized: "Foreground \(Self.formatEnergy(snapshot.foregroundEnergyNanojoules))")
-                            let bgText = String(localized: "Background \(Self.formatEnergy(snapshot.backgroundEnergyNanojoules))")
-                            Text(verbatim: "\(fgText) · \(bgText)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                        }
-
-                        if #available(iOS 16, *) {
-                            chart(chartEntries, buckets: snapshot.buckets, usesWattHours: usesWattHours, fgLabel: fgLabel, bgLabel: bgLabel)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
-
-                Section("Processes") {
-                    if snapshot.processes.isEmpty {
-                        Text("No Power Usage Recorded")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(snapshot.processes) { item in
-                            HStack(alignment: .center, spacing: 12) {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    (item.process.isEmpty ? Text("Unknown") : Text(verbatim: item.process))
-                                        .lineLimit(1)
-                                    Text(verbatim: Self.processSubtitle(for: item))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .monospacedDigit()
-                                }
-                                Spacer()
-                                Text(verbatim: Self.formatShare(item.share))
-                                    .foregroundStyle(.secondary)
-                                    .monospacedDigit()
-                            }
-                        }
-                    }
+            Group {
+                if let snapshot {
+                    statistics(snapshot)
+                } else if alert == nil {
+                    ProgressView()
+                } else {
+                    Color.clear
                 }
             }
             .navigationTitle("Power Usage")
@@ -106,9 +39,13 @@ struct PowerUsageView: View {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Menu {
                         Button(role: .destructive) {
-                            selectedBucketStart = nil
                             Task {
-                                await system.resetPowerUsage()
+                                do {
+                                    try await system.resetPowerUsage()
+                                    selectedBucketStart = nil
+                                } catch {
+                                    alert = AlertState(String(localized: "Reset Statistics"), errorMessage: error.diagnosticMessage)
+                                }
                             }
                         } label: {
                             Label("Reset Statistics", systemImage: "arrow.counterclockwise")
@@ -118,11 +55,118 @@ struct PowerUsageView: View {
                     }
                 }
             }
+            .alert($alert)
             .onChangeCompat(of: range) {
                 selectedBucketStart = nil
+                refresh()
             }
-            .task {
-                await system.flushPowerUsage()
+            .onChangeCompat(of: selectedBucketStart) { refresh() }
+            .onChangeCompat(of: powerUsage.revision) { refresh() }
+            .onChangeCompat(of: powerUsage.samplingFailure?.diagnosticMessage) { refresh() }
+            .task(id: attempt) {
+                do {
+                    try await system.flushPowerUsage()
+                    guard !Task.isCancelled else { return }
+                    snapshot = try powerUsage.snapshot(range: range, selectedBucket: selectedBucketStart)
+                } catch {
+                    if !Task.isCancelled { showFailure(error) }
+                }
+            }
+        }
+    }
+
+    private func refresh() {
+        guard snapshot != nil else { return }
+        do {
+            snapshot = try powerUsage.snapshot(range: range, selectedBucket: selectedBucketStart)
+        } catch {
+            showFailure(error)
+        }
+    }
+
+    private func showFailure(_ error: any Error) {
+        snapshot = nil
+        alert = AlertState(String(localized: "Power Usage"), errorMessage: error.diagnosticMessage, recoveryActions: [
+            .init(label: String(localized: "Retry"), role: nil) { attempt += 1 },
+            .init(label: String(localized: "Close"), role: nil) { dismiss() },
+        ])
+    }
+
+    private func statistics(_ snapshot: PowerUsageSnapshot) -> some View {
+        let usesWattHours = (snapshot.buckets.map(\.totalMilliwattHours).max() ?? 0) >= 1000
+        let fgLabel = String(localized: "Foreground")
+        let bgLabel = String(localized: "Background")
+        let chartEntries = Self.makeChartEntries(
+            buckets: snapshot.buckets,
+            usesWattHours: usesWattHours,
+            fgLabel: fgLabel,
+            bgLabel: bgLabel
+        )
+
+        return Form {
+            Section {
+                Picker("Range", selection: $range) {
+                    Text("Last 24 Hours").tag(PowerUsageRange.day)
+                    Text("Last 10 Days").tag(PowerUsageRange.tenDays)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        if let selectedBucketStart,
+                           let bucket = snapshot.buckets.first(where: { $0.start == selectedBucketStart })
+                        {
+                            Text(Self.bucketLabel(for: bucket, range: range))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("Total Energy")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Text(verbatim: Self.formatEnergy(snapshot.totalEnergyNanojoules))
+                            .font(.title2.weight(.semibold))
+                            .monospacedDigit()
+
+                        let fgText = String(localized: "Foreground \(Self.formatEnergy(snapshot.foregroundEnergyNanojoules))")
+                        let bgText = String(localized: "Background \(Self.formatEnergy(snapshot.backgroundEnergyNanojoules))")
+                        Text(verbatim: "\(fgText) · \(bgText)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+
+                    if #available(iOS 16, *) {
+                        chart(chartEntries, buckets: snapshot.buckets, usesWattHours: usesWattHours, fgLabel: fgLabel, bgLabel: bgLabel)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+
+            Section("Processes") {
+                if snapshot.processes.isEmpty {
+                    Text("No Power Usage Recorded")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(snapshot.processes) { item in
+                        HStack(alignment: .center, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                (item.process.isEmpty ? Text("Unknown") : Text(verbatim: item.process))
+                                    .lineLimit(1)
+                                Text(verbatim: Self.processSubtitle(for: item))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
+                            Spacer()
+                            Text(verbatim: Self.formatShare(item.share))
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                    }
+                }
             }
         }
     }

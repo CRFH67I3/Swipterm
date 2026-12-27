@@ -34,6 +34,7 @@
         }()
 
         var onActiveChange: (() -> Void)?
+        private(set) var lastError: (any Error)?
 
         private let processID: pid_t
         private var isWanted = false
@@ -52,6 +53,7 @@
         func setActive(_ wantsActive: Bool) -> Bool {
             isWanted = wantsActive
             if !wantsActive {
+                lastError = nil
                 timer?.invalidate()
                 timer = nil
                 handle?.invalidate()
@@ -80,8 +82,10 @@
                 }
                 handle?.invalidate()
                 handle = next
+                lastError = nil
                 delay = attribute.renewalInterval
             } catch {
+                lastError = error
                 Self.logger.error("Couldn’t acquire \(attribute.name, privacy: .public): \(error, privacy: .public)")
                 delay = Self.retryInterval
             }

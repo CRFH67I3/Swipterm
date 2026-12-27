@@ -16,14 +16,20 @@
                 let source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: .global())
                 source.setEventHandler { @Sendable [self] in
                     let connection = accept(descriptor, nil, nil)
-                    guard connection >= 0 else { return }
-                    CommandLineConnection.configure(connection)
+                    guard connection >= 0 else {
+                        if errno != EINTR, errno != EAGAIN, errno != ECONNABORTED {
+                            let error = CommandLineConnection.lastError
+                            Self.logger.error("accept: \(error.diagnosticMessage, privacy: .public)")
+                        }
+                        return
+                    }
                     DispatchQueue.global().async {
                         do {
+                            try CommandLineConnection.configure(connection)
                             let (request, descriptors) = try CommandLineConnection.receive(from: connection)
                             Task { await self.serve(request, descriptors: descriptors, over: connection) }
                         } catch {
-                            Self.logger.error("receive request: \(error.localizedDescription, privacy: .public)")
+                            Self.logger.error("receive request: \(error.diagnosticMessage, privacy: .public)")
                             close(connection)
                         }
                     }
@@ -31,7 +37,7 @@
                 source.activate()
                 listener = source
             } catch {
-                Self.logger.error("listen: \(error.localizedDescription, privacy: .public)")
+                AlertState.report(String(localized: "Command Line Error"), error: error)
             }
         }
 
@@ -51,12 +57,24 @@
             }
             let events = PipeReader(fileDescriptor: connection)
             let monitor = Task {
-                while await (try? events.read()) != nil {
-                    resizeContinuation.yield(TerminalSize(of: descriptors.input))
+                do {
+                    while try await events.read() != nil {
+                        guard isatty(descriptors.input) != 0 else { continue }
+                        try resizeContinuation.yield(TerminalSize(of: descriptors.input))
+                    }
+                } catch POSIXError.ECONNRESET {
+                } catch {
+                    await invocation.standardError.report(error, for: "swipterm")
                 }
                 command.cancel()
             }
-            try? await CommandLineConnection.send(status: command.value, over: connection)
+            let status = await command.value
+            do {
+                try CommandLineConnection.send(status: status, over: connection)
+            } catch POSIXError.EPIPE, POSIXError.ECONNRESET {
+            } catch {
+                Self.logger.error("send status: \(error.diagnosticMessage, privacy: .public)")
+            }
             events.close()
             await monitor.value
             resizeContinuation.finish()
@@ -66,15 +84,14 @@
         }
 
         private func run(_ invocation: HostCommands.Invocation) async -> Int32 {
-            await services.bootstrap()
-            let platform = services.containers.activeContainer?.metadata.platform ?? .linux
             do {
+                try await services.bootstrap()
+                let platform = services.containers.activeContainer?.metadata.platform ?? .linux
                 return try await services.host.commands(for: platform, caller: .host, system: services.system).run(invocation)
-            } catch is CancellationError {
+            } catch POSIXError.EPIPE {
                 return 1
             } catch {
-                try? await invocation.standardError.write(Data("swipterm: \(error.localizedDescription)\n".utf8))
-                return 1
+                return await invocation.standardError.report(error, for: "swipterm")
             }
         }
     }

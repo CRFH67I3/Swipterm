@@ -1,10 +1,9 @@
 #if DEBUG || SIDELOAD
     import Darwin
     import Foundation
-    import os
+    import SwiptermKit
 
     final class USBHelper {
-        private nonisolated static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "usb")
         private nonisolated static let executablePath = Bundle.main.bundlePath + "/usb-helper"
 
         nonisolated static let isAvailable = UnsandboxedPlatform.isActive && FileManager.default.isExecutableFile(atPath: executablePath)
@@ -17,7 +16,8 @@
         }
 
         private let commands: FileHandle
-        private var tcpExport: TCPExport?
+        private(set) var tcpExport: TCPExport?
+        var onFailure: ((any Error) -> Void)?
         private var nextRequestID = 0
 
         private struct Request: Encodable {
@@ -29,15 +29,20 @@
         }
 
         private struct Reply: Decodable {
+            let id: Int
             let error: String?
         }
 
         /// posix_spawnattr_set_persona_np with POSIX_SPAWN_PERSONA_FLAGS_OVERRIDE (1) on persona 99 and a uid/gid override
         /// spawns as root for callers holding com.apple.private.persona-mgmt (xnu bsd/kern/kern_exec.c spawn_validate_persona).
-        init?() {
+        init?() throws {
             guard Self.isAvailable else { return nil }
-            unlink(Self.socketPath)
+            guard unlink(Self.socketPath) == 0 || errno == ENOENT else {
+                throw Self.failure("unlink \(Self.socketPath)", errno)
+            }
             let listener = socket(AF_UNIX, SOCK_STREAM, 0)
+            guard listener >= 0 else { throw Self.failure("socket", errno) }
+            defer { close(listener) }
             var address = sockaddr_un()
             address.sun_family = sa_family_t(AF_UNIX)
             withUnsafeMutableBytes(of: &address.sun_path) { buffer in
@@ -46,46 +51,87 @@
             let bound = withUnsafePointer(to: &address) {
                 $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(listener, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
             }
+            guard bound == 0 else { throw Self.failure("bind \(Self.socketPath)", errno) }
+            guard listen(listener, 16) == 0 else { throw Self.failure("listen", errno) }
             var pair: [Int32] = [-1, -1]
-            guard bound == 0, listen(listener, 16) == 0, socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else {
-                Self.logger.error("prepare helper sockets: \(String(cString: strerror(errno)), privacy: .public)")
-                close(listener)
-                return nil
+            guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else { throw Self.failure("socketpair", errno) }
+            defer { close(pair[1]) }
+            commands = FileHandle(fileDescriptor: pair[0], closeOnDealloc: true)
+            guard fcntl(pair[0], F_SETFD, FD_CLOEXEC) == 0 else { throw Self.failure("fcntl", errno) }
+            var enabled: Int32 = 1
+            guard setsockopt(pair[0], SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout<Int32>.size)) == 0 else {
+                throw Self.failure("setsockopt", errno)
             }
-            defer {
-                close(listener)
-                close(pair[1])
-            }
-            _ = fcntl(pair[0], F_SETFD, FD_CLOEXEC)
 
             typealias SetPersona = @convention(c) (UnsafeMutablePointer<posix_spawnattr_t?>, uid_t, UInt32) -> Int32
             typealias SetPersonaID = @convention(c) (UnsafeMutablePointer<posix_spawnattr_t?>, uid_t) -> Int32
             let rtldDefault = UnsafeMutableRawPointer(bitPattern: -2)
+            func symbol(_ name: String) throws -> UnsafeMutableRawPointer {
+                guard let address = dlsym(rtldDefault, name) else {
+                    throw USBError.failed(dlerror().map { String(cString: $0) } ?? "dlsym: \(name)")
+                }
+                return address
+            }
+            func check(_ code: Int32, _ operation: String) throws {
+                if code != 0 { throw Self.failure(operation, code) }
+            }
             var attributes: posix_spawnattr_t?
-            posix_spawnattr_init(&attributes)
+            try check(posix_spawnattr_init(&attributes), "posix_spawnattr_init")
             defer { posix_spawnattr_destroy(&attributes) }
-            posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT))
-            _ = unsafeBitCast(dlsym(rtldDefault, "posix_spawnattr_set_persona_np"), to: SetPersona.self)(&attributes, 99, 1)
-            _ = unsafeBitCast(dlsym(rtldDefault, "posix_spawnattr_set_persona_uid_np"), to: SetPersonaID.self)(&attributes, 0)
-            _ = unsafeBitCast(dlsym(rtldDefault, "posix_spawnattr_set_persona_gid_np"), to: SetPersonaID.self)(&attributes, 0)
+            try check(posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT)), "posix_spawnattr_setflags")
+            let setPersona = try unsafeBitCast(symbol("posix_spawnattr_set_persona_np"), to: SetPersona.self)
+            let setUID = try unsafeBitCast(symbol("posix_spawnattr_set_persona_uid_np"), to: SetPersonaID.self)
+            let setGID = try unsafeBitCast(symbol("posix_spawnattr_set_persona_gid_np"), to: SetPersonaID.self)
+            try check(setPersona(&attributes, 99, 1), "posix_spawnattr_set_persona_np")
+            try check(setUID(&attributes, 0), "posix_spawnattr_set_persona_uid_np")
+            try check(setGID(&attributes, 0), "posix_spawnattr_set_persona_gid_np")
 
             var actions: posix_spawn_file_actions_t?
-            posix_spawn_file_actions_init(&actions)
+            try check(posix_spawn_file_actions_init(&actions), "posix_spawn_file_actions_init")
             defer { posix_spawn_file_actions_destroy(&actions) }
-            posix_spawn_file_actions_adddup2(&actions, listener, 3)
-            posix_spawn_file_actions_adddup2(&actions, pair[1], 4)
-            posix_spawn_file_actions_addinherit_np(&actions, STDERR_FILENO)
+            try check(posix_spawn_file_actions_adddup2(&actions, listener, 3), "posix_spawn_file_actions_adddup2")
+            try check(posix_spawn_file_actions_adddup2(&actions, pair[1], 4), "posix_spawn_file_actions_adddup2")
+            var descriptors: [Int32] = [-1, -1]
+            guard pipe(&descriptors) == 0 else { throw Self.failure("pipe", errno) }
+            let diagnostics = PipeReader(fileDescriptor: descriptors[0])
+            defer { close(descriptors[1]) }
+            try check(posix_spawn_file_actions_adddup2(&actions, descriptors[1], STDERR_FILENO), "posix_spawn_file_actions_adddup2")
 
             var arguments = [strdup(Self.executablePath), nil]
             defer { free(arguments[0]) }
             var pid: pid_t = 0
             let status = posix_spawn(&pid, Self.executablePath, &actions, &attributes, &arguments, environ)
-            guard status == 0 else {
-                Self.logger.error("spawn helper: \(String(cString: strerror(status)), privacy: .public)")
-                close(pair[0])
-                return nil
+            try check(status, "posix_spawn \(Self.executablePath)")
+            Task.detached { [weak self, pid] in
+                do {
+                    try await Self.waitForExit(pid, diagnostics: diagnostics)
+                } catch {
+                    await MainActor.run { [weak self] in self?.onFailure?(error) }
+                }
             }
-            commands = FileHandle(fileDescriptor: pair[0], closeOnDealloc: true)
+        }
+
+        private nonisolated static func waitForExit(_ pid: pid_t, diagnostics: PipeReader) async throws {
+            defer { diagnostics.close() }
+            var output = Data()
+            while let data = try await diagnostics.read() {
+                FileHandle.standardError.write(data)
+                output.append(data)
+                if output.count > 65536 {
+                    output.removeFirst(output.count - 65536)
+                }
+            }
+            var status: Int32 = 0
+            while waitpid(pid, &status, 0) < 0 {
+                if errno != EINTR { throw Self.failure("waitpid", errno) }
+            }
+            let signal = status & 0x7F
+            let reason = signal == 0 ? "exit status \(status >> 8 & 0xFF)" : "signal \(signal)"
+            throw USBError.failed("usb-helper: \(reason)\n\(String(decoding: output, as: UTF8.self))")
+        }
+
+        private nonisolated static func failure(_ operation: String, _ code: Int32) -> USBError {
+            .failed("\(operation): \(String(cString: strerror(code))) (\(code))")
         }
 
         func setTCPExport(_ export: TCPExport?) throws {
@@ -101,12 +147,21 @@
             var line = Data()
             while line.last != 0x0A {
                 guard let chunk = try commands.read(upToCount: 1), !chunk.isEmpty else {
-                    throw CocoaError(.fileReadUnknown)
+                    throw USBError.failed("usb-helper: unexpected end of reply\n\(String(decoding: line, as: UTF8.self))")
                 }
                 line.append(chunk)
             }
-            if let error = try JSONDecoder().decode(Reply.self, from: line).error {
-                throw HostCommands.Failure(message: error)
+            let reply: Reply
+            do {
+                reply = try JSONDecoder().decode(Reply.self, from: line)
+            } catch {
+                throw USBError.failed("usb-helper: \(error.diagnosticMessage)\n\(String(decoding: line, as: UTF8.self))")
+            }
+            guard reply.id == request.id else {
+                throw USBError.failed("usb-helper: expected reply \(request.id), received \(String(decoding: line, as: UTF8.self))")
+            }
+            if let error = reply.error {
+                throw USBError.failed(error)
             }
             tcpExport = export
         }

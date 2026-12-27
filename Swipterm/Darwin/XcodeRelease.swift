@@ -107,8 +107,14 @@
         static func available() async throws -> [XcodeRelease] {
             let (data, response) = try await HTTPClient.data(from: catalogURL)
             try response.requireSuccess()
+            let entries: [Entry]
+            do {
+                entries = try JSONDecoder().decode([Entry].self, from: data)
+            } catch {
+                throw HostCommands.Failure(message: "Xcode release catalog (\(response.responseSummary)): \(error.diagnosticMessage)")
+            }
             var releases: [XcodeRelease] = []
-            for entry in try JSONDecoder().decode([Entry].self, from: data) {
+            for entry in entries {
                 guard let channel = entry.version.release.channel,
                       let download = entry.links?.download,
                       let size = download.size,

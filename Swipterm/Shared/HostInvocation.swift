@@ -1,6 +1,41 @@
 import Darwin
 import Foundation
+import os
 import SwiptermKit
+
+nonisolated extension PipeWriter {
+    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Swipterm", category: "command-line")
+
+    @discardableResult
+    func report(_ error: any Error, for command: String) async -> Int32 {
+        let status = (error as? HostCommands.Failure)?.status ?? 1
+        guard !Task.isCancelled, !(error is CancellationError),
+              (error as? CocoaError)?.code != .userCancelled,
+              (error as? URLError)?.code != .cancelled else { return status }
+        let message = "\(command): \(error.diagnosticMessage)"
+        do {
+            try await write(Data((message + "\n").utf8))
+        } catch is CancellationError {
+        } catch {
+            Self.logger.error("\(message); stderr: \(error.diagnosticMessage, privacy: .public)")
+        }
+        return status
+    }
+}
+
+nonisolated extension HostCommandRegistry {
+    func registerHostCommand(named name: String, handler: @escaping HostCommandHandler) async throws {
+        try await registerCommand(named: name) { invocation in
+            do {
+                return try await handler(invocation)
+            } catch POSIXError.EPIPE {
+                return 1
+            } catch {
+                return await invocation.standardError.report(error, for: name)
+            }
+        }
+    }
+}
 
 nonisolated extension HostCommands {
     enum Caller: Sendable {
@@ -77,12 +112,17 @@ nonisolated extension HostCommands {
                 return try await invocation.enableRawTerminal()
             case let .host(descriptors):
                 var attributes = termios()
-                guard isatty(descriptors.output) != 0, tcgetattr(descriptors.input, &attributes) == 0 else { return nil }
+                guard isatty(descriptors.output) != 0 else { return nil }
+                guard tcgetattr(descriptors.input, &attributes) == 0 else {
+                    if errno == ENOTTY { return nil }
+                    throw POSIXError(POSIXErrorCode(rawValue: errno)!)
+                }
+                let size = try TerminalSize(of: descriptors.input)
                 cfmakeraw(&attributes)
                 guard tcsetattr(descriptors.input, TCSANOW, &attributes) == 0 else {
                     throw POSIXError(POSIXErrorCode(rawValue: errno)!)
                 }
-                return TerminalSize(of: descriptors.input)
+                return size
             }
         }
 
@@ -105,9 +145,11 @@ nonisolated extension HostCommands {
 }
 
 nonisolated extension TerminalSize {
-    init(of descriptor: Int32) {
+    init(of descriptor: Int32) throws {
         var window = winsize()
-        _ = ioctl(descriptor, TIOCGWINSZ, &window)
+        guard ioctl(descriptor, TIOCGWINSZ, &window) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno)!)
+        }
         self.init(columns: window.ws_col, rows: window.ws_row)
     }
 }

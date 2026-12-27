@@ -43,7 +43,7 @@
         }
 
         private func requireExtensions() throws {
-            if let failure = extensions?.failure(with: DeveloperCertificateStore.load()) {
+            if let failure = try extensions?.failure(with: DeveloperCertificateStore.load()) {
                 throw failure
             }
         }

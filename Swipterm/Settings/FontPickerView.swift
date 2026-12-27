@@ -1,29 +1,17 @@
 import Perception
 import SwiftUI
-import UIKit
 import UniformTypeIdentifiers
 
 struct FontPickerView: View {
-    @Binding private var selection: String
-    private let families: [String]
+    @Binding var selection: String
 
     @Environment(ImportedFontStore.self) private var fontStore
+    @State private var families: [String] = []
     @State private var searchText = ""
     @State private var showFileImporter = false
-    @State private var errorMessage: String?
+    @State private var alert: AlertState?
     @State private var editMode: EditMode = .inactive
     @Environment(\.dismiss) private var dismiss
-
-    init(selection: Binding<String>) {
-        _selection = selection
-        families = UIFont.familyNames
-            .filter { family in
-                UIFont.fontNames(forFamilyName: family).contains { name in
-                    UIFont(name: name, size: 12)?.fontDescriptor.symbolicTraits.contains(.traitMonoSpace) == true
-                }
-            }
-            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
-    }
 
     var body: some View {
         WithPerceptionTracking {
@@ -32,13 +20,28 @@ struct FontPickerView: View {
                     Section {
                         familyRow(name: "", label: Text("Follow Theme"))
                     }
-                    if !fontStore.fonts.isEmpty {
+                    if hasImportedFonts {
                         Section("Imported") {
                             ForEach(fontStore.fonts) { font in
                                 familyRow(name: font.familyName, label: Text(font.familyName))
                             }
                             .onDelete { offsets in
-                                let targets = offsets.map { fontStore.fonts[$0] }
+                                let targets = offsets.map { fontStore.fonts[$0].fileURL }
+                                Task { await deleteImported(targets) }
+                            }
+                            ForEach(fontStore.unavailable) { failure in
+                                Button {
+                                    alert = AlertState(String(localized: "Couldn’t Load Font"), errorMessage: failure.diagnosticMessage, actions: [
+                                        .init(label: String(localized: "Delete"), role: .destructive) {
+                                            Task { await deleteImported([failure.fileURL]) }
+                                        },
+                                    ])
+                                } label: {
+                                    Label(failure.fileURL.lastPathComponent, systemImage: "exclamationmark.triangle")
+                                }
+                            }
+                            .onDelete { offsets in
+                                let targets = offsets.map { fontStore.unavailable[$0].fileURL }
                                 Task { await deleteImported(targets) }
                             }
                         }
@@ -70,7 +73,7 @@ struct FontPickerView: View {
                         } label: {
                             Label("Import from File", systemImage: "doc.badge.plus")
                         }
-                        if !fontStore.fonts.isEmpty {
+                        if hasImportedFonts {
                             Button {
                                 withAnimation {
                                     editMode = editMode.isEditing ? .inactive : .active
@@ -84,13 +87,10 @@ struct FontPickerView: View {
                     }
                 }
             }
-            .alert("Couldn’t Update Fonts", isPresented: Binding {
-                errorMessage != nil
-            } set: { _ in
-                errorMessage = nil
-            }, presenting: errorMessage) { _ in
-            } message: { errorMessage in
-                Text(errorMessage)
+            .alert($alert)
+            .task { await loadFonts() }
+            .onChangeCompat(of: fontStore.fonts, initial: true) { _ in
+                families = HostCommands.monospaceFontFamilies()
             }
             .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.font], allowsMultipleSelection: true) { result in
                 Task {
@@ -99,17 +99,36 @@ struct FontPickerView: View {
                             try await fontStore.importFile(from: url)
                         }
                     } catch {
-                        errorMessage = error.localizedDescription
+                        alert = AlertState(String(localized: "Couldn’t Update Fonts"), errorMessage: error.diagnosticMessage)
                     }
                 }
             }
         }
     }
 
+    private var hasImportedFonts: Bool {
+        !fontStore.fonts.isEmpty || !fontStore.unavailable.isEmpty
+    }
+
+    private func loadFonts() async {
+        do {
+            try await fontStore.bootstrap()
+        } catch {
+            guard !Task.isCancelled else { return }
+            alert = AlertState(String(localized: "Couldn’t Update Fonts"), errorMessage: error.diagnosticMessage, actions: [
+                .init(label: String(localized: "Retry"), role: nil) {
+                    Task { await loadFonts() }
+                },
+            ])
+        }
+    }
+
     private func familyRow(name: String, label: Text) -> some View {
         Button {
             selection = name
-            dismiss()
+            if selection == name {
+                dismiss()
+            }
         } label: {
             HStack {
                 label
@@ -136,22 +155,22 @@ struct FontPickerView: View {
         let imported = Set(fontStore.fonts.map(\.familyName))
         return Dictionary(grouping: families.filter { !imported.contains($0) }) { family in
             let first = family.prefix(1).uppercased()
-            return first.first!.isLetter ? first : "#"
+            return first.first?.isLetter == true ? first : "#"
         }
         .sorted { $0.key < $1.key }
         .map { (letter: $0.key, families: $0.value) }
     }
 
-    private func deleteImported(_ targets: [ImportedFont]) async {
-        for font in targets {
+    private func deleteImported(_ targets: [URL]) async {
+        for url in targets {
             do {
-                try await fontStore.delete(font)
+                try await fontStore.delete(url)
             } catch {
-                errorMessage = error.localizedDescription
+                alert = AlertState(String(localized: "Couldn’t Update Fonts"), errorMessage: error.diagnosticMessage)
                 return
             }
         }
-        if fontStore.fonts.isEmpty, editMode.isEditing {
+        if !hasImportedFonts, editMode.isEditing {
             withAnimation { editMode = .inactive }
         }
     }

@@ -14,12 +14,11 @@ struct SettingsView: View {
             NavigationStackCompat(path: $path) {
                 Form {
                     #if DEBUG || SIDELOAD
-                        let platform = store.activeContainer?.metadata.platform
-                        let showsJIT = platform?.supportsJIT == true
+                        let showsJIT = store.activeContainer?.metadata.platform.supportsSwipDebug == true
                         if showsJIT || AppSigning.teamIdentifier != nil {
                             Section("Engine") {
-                                if showsJIT, let platform {
-                                    JITRow(platform: platform)
+                                if showsJIT {
+                                    JITRow()
                                 }
                                 if AppSigning.teamIdentifier != nil {
                                     DeveloperCertificateRow()

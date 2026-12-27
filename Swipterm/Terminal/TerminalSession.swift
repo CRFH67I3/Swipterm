@@ -7,8 +7,14 @@ import SwiptermKit
 import UIKit
 import UserNotifications
 
+nonisolated struct TerminalFailure: LocalizedError {
+    let errorDescription: String?
+}
+
 @Perceptible
 final class TerminalSession: Identifiable {
+    private nonisolated static let outputDrainTimeout: TimeInterval = 1
+
     enum Phase: Equatable {
         case starting
         case running
@@ -18,7 +24,7 @@ final class TerminalSession: Identifiable {
     enum EndReason: Equatable {
         case exited(code: Int32)
         case signaled(Int32)
-        case failed(String)
+        case failed(String, id: UUID = UUID())
     }
 
     let id = UUID()
@@ -41,13 +47,15 @@ final class TerminalSession: Identifiable {
     @PerceptionIgnored private let session: InMemoryTerminalSession
     @PerceptionIgnored private let relay: TerminalRelay
     @PerceptionIgnored private let startedAt = ProcessInfo.processInfo.systemUptime
-    @PerceptionIgnored private var startTask: Task<Void, Never>?
+    @PerceptionIgnored private var initialInput: Data?
+    @PerceptionIgnored private var startTask: Task<Void, any Error>?
     @PerceptionIgnored private var isClosed = false
     @PerceptionIgnored private var cancellables: Set<AnyCancellable> = []
 
-    init(number: Int, shortcut: TerminalShortcut?, services: AppServices) {
+    init(number: Int, shortcut: TerminalShortcut?, initialInput: String?, services: AppServices) {
         self.number = number
         self.shortcut = shortcut
+        self.initialInput = initialInput.map { Data($0.utf8) }
         self.services = services
         let relay = TerminalRelay()
         self.relay = relay
@@ -99,7 +107,8 @@ final class TerminalSession: Identifiable {
         relay.setCommandInput(nil)
     }
 
-    func beginStart(initialInput: Data?) {
+    func beginStart() {
+        phase = .starting
         startTask = Task {
             #if SWIPTERM_STORE_SCREENSHOTS && targetEnvironment(simulator)
                 session.receive(StoreScreenshot.loginScreen)
@@ -108,15 +117,19 @@ final class TerminalSession: Identifiable {
                 surfaceView.accessibilityIdentifier = "store-screenshot-terminal"
                 surfaceView.isAccessibilityElement = true
             #else
-                await start(initialInput: initialInput)
+                try await start()
             #endif
         }
     }
 
-    private func start(initialInput: Data?) async {
+    func waitUntilStarted() async throws {
+        guard let startTask else { throw CancellationError() }
+        try await startTask.value
+    }
+
+    private func start() async throws {
         let session = session
         let relay = relay
-        let firstPtyOutput = OnceFlag()
         let system = services.system
         let console = system.console
         var consoleSubscription: UUID?
@@ -147,7 +160,7 @@ final class TerminalSession: Identifiable {
                     session.receive(Data("\u{1B}[0m\u{1B}[2J\u{1B}[3J\u{1B}[H".utf8))
                 }
             }
-            guard !isClosed else { return }
+            guard !isClosed else { throw CancellationError() }
             let size = relay.size
             let handle = try await system.openSession(
                 id: id,
@@ -158,7 +171,7 @@ final class TerminalSession: Identifiable {
             )
             guard !isClosed else {
                 handle.terminal.close()
-                return
+                throw CancellationError()
             }
             relay.attach(handle.terminal, openedWith: size)
             phase = .running
@@ -172,38 +185,56 @@ final class TerminalSession: Identifiable {
                 }
             }
             let outputTask = Task.detached { [weak self] in
-                while let data = await terminal.read() {
+                var isFirstOutput = true
+                while !Task.isCancelled, let data = await terminal.read() {
                     await relay.waitWhileBacklogged()
                     guard !relay.isAborted else { break }
                     session.receive(data)
-                    if firstPtyOutput.claim() {
-                        if let initialInput { relay.sendInput(initialInput) }
-                        Task { @MainActor [weak self] in
-                            self?.hasVisibleOutput = true
-                        }
+                    if isFirstOutput {
+                        isFirstOutput = false
+                        await self?.receivedFirstOutput()
                     }
                 }
             }
             Task.detached { [weak self] in
                 let termination = await process.termination
-                terminal.close()
-                relay.releaseBacklogForExit()
-                await outputTask.value
                 inputTask.cancel()
+                relay.releaseBacklogForExit()
+                if termination == .exited(0) {
+                    terminal.close()
+                    await outputTask.value
+                } else {
+                    let drainDeadline = Task {
+                        try await Task.sleep(seconds: Self.outputDrainTimeout)
+                        outputTask.cancel()
+                    }
+                    await outputTask.value
+                    drainDeadline.cancel()
+                    terminal.close()
+                }
                 await self?.didTerminate(termination)
             }
-        } catch is CancellationError {
-            return
         } catch {
-            guard !isClosed else { return }
-            phase = .finished(.failed(error.localizedDescription))
+            if !isClosed, !(error is CancellationError) {
+                phase = .finished(.failed(error.diagnosticMessage))
+            }
+            throw error
         }
+    }
+
+    private func receivedFirstOutput() {
+        if let initialInput {
+            relay.sendInput(initialInput)
+            self.initialInput = nil
+        }
+        hasVisibleOutput = true
     }
 
     func close() {
         isClosed = true
         startTask?.cancel()
         startTask = nil
+        surfaceView.pasteStaging = nil
         surfaceView.setSurfaceVisible(false)
         surfaceView.syncFocus(isActive: false)
         relay.abort()?.close()
@@ -227,8 +258,25 @@ final class TerminalSession: Identifiable {
     }
 
     private func applySettings() {
-        state.controller.setTheme(TerminalAppearance.theme(services.settings))
-        state.controller.setTerminalConfiguration(TerminalAppearance.fontConfiguration(services.settings))
+        let controller = state.controller
+        var issue: String?
+        do {
+            let theme = try TerminalAppearance.theme(services.settings)
+            if theme != controller.theme, !controller.setTheme(theme) {
+                issue = controller.lastConfigurationIssue
+            }
+        } catch {
+            issue = error.diagnosticMessage
+        }
+        let font = TerminalAppearance.fontConfiguration(services.settings)
+        if font != controller.terminalConfiguration, !controller.setTerminalConfiguration(font),
+           let fontIssue = controller.lastConfigurationIssue
+        {
+            issue = [issue, fontIssue].compactMap(\.self).joined(separator: "\n")
+        }
+        if services.sessionManager.activeSession === self {
+            services.sessionManager.configurationIssue = issue
+        }
     }
 
     private func postSystemNotification(title: String, body: String) {
@@ -240,10 +288,13 @@ final class TerminalSession: Identifiable {
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
         Task {
             do {
-                guard try await center.requestAuthorization(options: [.alert, .sound]) else { return }
+                guard try await center.requestAuthorization(options: [.alert, .sound]) else {
+                    services.sessionManager.isNotificationAccessDenied = true
+                    return
+                }
                 try await center.add(request)
             } catch {
-                extras.onNotificationFailure?(error)
+                AlertState.report(String(localized: "Couldn’t Show Notification"), error: error)
             }
         }
     }
@@ -251,36 +302,56 @@ final class TerminalSession: Identifiable {
 
 enum TerminalAppearance {
     static func state(session: InMemoryTerminalSession, settings: AppSettings) -> TerminalViewState {
+        let appearance: TerminalTheme
+        do {
+            appearance = try theme(settings)
+        } catch {
+            AlertState.report(String(localized: "Ghostty Configuration"), error: error)
+            appearance = .default
+        }
         let state = TerminalViewState(
             configSource: .none,
-            theme: theme(settings),
+            theme: appearance,
             terminalConfiguration: fontConfiguration(settings)
         )
+        if let issue = state.controller.lastConfigurationIssue {
+            AlertState.report(String(localized: "Ghostty Configuration"), error: TerminalFailure(errorDescription: issue))
+        }
         state.configuration = TerminalSurfaceOptions(backend: .inMemory(session))
         return state
     }
 
-    static func theme(_ settings: AppSettings) -> TerminalTheme {
-        TerminalTheme(
-            light: configuration(themeName: settings.lightTheme, customText: settings.lightConfig),
-            dark: configuration(themeName: settings.darkTheme, customText: settings.darkConfig)
+    static func theme(_ settings: AppSettings) throws -> TerminalTheme {
+        try TerminalTheme(
+            light: configuration(themeName: settings.lightTheme, customText: settings.lightConfig, title: "Light Custom Configuration"),
+            dark: configuration(themeName: settings.darkTheme, customText: settings.darkConfig, title: "Dark Custom Configuration")
         )
     }
 
-    private static func configuration(themeName: String, customText: String) -> TerminalConfiguration {
-        guard !themeName.isEmpty else {
-            return TerminalConfiguration { builder in
-                for rawLine in customText.split(separator: "\n") {
-                    let line = rawLine.trimmingCharacters(in: .whitespaces)
-                    guard !line.hasPrefix("#"), let separator = line.firstIndex(of: "=") else { continue }
-                    let key = line[..<separator].trimmingCharacters(in: .whitespaces)
-                    let value = line[line.index(after: separator)...].trimmingCharacters(in: .whitespaces)
-                    guard !key.isEmpty else { continue }
-                    builder.withCustom(key, value)
-                }
+    private static func configuration(themeName: String, customText: String, title: String.LocalizationValue) throws -> TerminalConfiguration {
+        if !themeName.isEmpty {
+            guard let theme = GhosttyThemeCatalog.theme(named: themeName) else {
+                throw TerminalFailure(errorDescription: "Unknown Ghostty theme: \(themeName)")
+            }
+            return theme.toTerminalConfiguration()
+        }
+        var options: [(String, String)] = []
+        for (index, rawLine) in customText.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated() {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty, !line.hasPrefix("#") else { continue }
+            guard let separator = line.firstIndex(of: "="), separator != line.startIndex else {
+                let reason = String(localized: "Expected a setting in the form “key = value” on line \(index + 1).")
+                throw TerminalFailure(errorDescription: "\(String(localized: title))\n\(reason)")
+            }
+            let key = line[..<separator].trimmingCharacters(in: .whitespaces)
+            let value = line[line.index(after: separator)...].trimmingCharacters(in: .whitespaces)
+            options.append((key, value))
+        }
+        return TerminalConfiguration { builder in
+            for (key, value) in options {
+                builder.withCustom(key, value)
             }
         }
-        return GhosttyThemeCatalog.theme(named: themeName)!.toTerminalConfiguration()
     }
 
     static func fontConfiguration(_ settings: AppSettings) -> TerminalConfiguration {
@@ -413,17 +484,5 @@ private final nonisolated class TerminalRelay: @unchecked Sendable {
         }
         waiter?.resume()
         return terminal
-    }
-}
-
-private final nonisolated class OnceFlag: @unchecked Sendable {
-    private let lock = NSLock()
-    private var claimed = false
-
-    func claim() -> Bool {
-        lock.withLock {
-            defer { claimed = true }
-            return !claimed
-        }
     }
 }

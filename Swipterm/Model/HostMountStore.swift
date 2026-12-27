@@ -4,6 +4,27 @@ import Perception
 import SwiptermKit
 
 nonisolated struct HostMount: Equatable, Hashable, Identifiable, Sendable {
+    struct Folder: Equatable {
+        let path: String
+        let displayName: String
+        let bookmark: Data?
+
+        init(_ mount: HostMount) {
+            path = mount.hostPath
+            displayName = mount.displayHost
+            bookmark = mount.bookmark
+        }
+
+        init(_ url: URL) throws {
+            path = url.path
+            (displayName, bookmark) = try url.withSecurityScopedAccess {
+                let bookmark = try url.bookmarkData(options: .minimalBookmark)
+                let name = try url.resourceValues(forKeys: [.localizedNameKey]).localizedName ?? ""
+                return (name.isEmpty ? url.lastPathComponent : name, bookmark)
+            }
+        }
+    }
+
     var id: String {
         guestPath
     }
@@ -115,9 +136,9 @@ nonisolated enum HostMountError: LocalizedError {
     case alreadyMounted(String)
     case notMounted(String)
     case ambiguousHostPath(String, [String])
-    case hostDirectoryMissing(String)
     case notADirectory(String)
     case inaccessibleToMacOS
+    case startupFailures([String: String])
     case recoveryFailed(cause: any Error, action: String, path: String, recovery: any Error)
 
     var errorDescription: String? {
@@ -132,12 +153,12 @@ nonisolated enum HostMountError: LocalizedError {
             String(localized: "No mount found for \(path).")
         case let .ambiguousHostPath(path, targets):
             String(localized: "\(path) is mounted at multiple paths: \(targets.joined(separator: ", ")).")
-        case let .hostDirectoryMissing(path):
-            String(localized: "\(path) doesn’t exist on this device.")
         case let .notADirectory(path):
             String(localized: "\(path) isn’t a directory.")
         case .inaccessibleToMacOS:
             String(localized: "macOS containers can’t access folders outside Swipterm unless the device is jailbroken.")
+        case let .startupFailures(failures):
+            failures.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: "\n")
         case let .recoveryFailed(cause, action, path, recovery):
             "\(HostMountStore.describe(cause))\n\n\(action)\n\(path)\n\(HostMountStore.describe(recovery))"
         }
@@ -207,9 +228,9 @@ final class HostMountStore {
     @PerceptionIgnored private var activeLeases: [String: SecurityScopedLease] = [:]
     @PerceptionIgnored private let database: DatabaseQueue
 
-    init(database: DatabaseQueue) {
+    init(database: DatabaseQueue) throws {
         self.database = database
-        savedMounts = try! database.read {
+        savedMounts = try database.read {
             try HostMountRecord.order(Column("guestPath")).fetchAll($0).map(\.mount)
         }
     }
@@ -282,12 +303,19 @@ final class HostMountStore {
     }
 
     private nonisolated static func validateHostDirectory(_ path: String, displayName: String?) throws {
-        var isDirectory: ObjCBool = false
+        var info = Darwin.stat()
         let label = HostMount.allowsArbitraryPaths ? path : (displayName ?? path)
-        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else {
-            throw HostMountError.hostDirectoryMissing(label)
+        guard stat(path, &info) == 0 else {
+            let code = errno
+            let detail = "stat: \(String(cString: strerror(code))) (errno \(code))"
+            var userInfo = [NSFilePathErrorKey: path, NSLocalizedDescriptionKey: detail]
+            if code == ENOENT {
+                userInfo[NSLocalizedDescriptionKey] = String(localized: "\(label) doesn’t exist on this device.")
+                userInfo[NSDebugDescriptionErrorKey] = detail
+            }
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: userInfo)
         }
-        guard isDirectory.boolValue else {
+        guard info.st_mode & S_IFMT == S_IFDIR else {
             throw HostMountError.notADirectory(label)
         }
     }
@@ -308,12 +336,8 @@ final class HostMountStore {
             )
             let acquired = SecurityScopedLease(url)
             resolved.hostPath = url.path
-            if isStale, let updated = try? url.bookmarkData(
-                options: .minimalBookmark,
-                includingResourceValuesForKeys: nil,
-                relativeTo: nil
-            ) {
-                resolved.bookmark = updated
+            if isStale {
+                resolved.bookmark = try url.bookmarkData(options: .minimalBookmark)
                 didRefresh = true
             }
             lease = acquired
@@ -333,6 +357,9 @@ final class HostMountStore {
         activeMounts = state.mounted
         activeLeases = state.takeLeases()
         bootFailures = state.failures
+        if !bootFailures.isEmpty {
+            AlertState.report(String(localized: "Couldn’t Mount Directory"), error: HostMountError.startupFailures(bootFailures))
+        }
 
         if !state.refreshed.isEmpty {
             let refreshedRecords = state.refreshed.map { item in
@@ -344,10 +371,15 @@ final class HostMountStore {
                     isReadOnly: item.isReadOnly
                 )
             }
-            try! database.write { db in
-                for record in refreshedRecords {
-                    try record.save(db)
+            do {
+                try database.write { db in
+                    for record in refreshedRecords {
+                        try record.save(db)
+                    }
                 }
+            } catch {
+                AppDatabase.report(error)
+                return
             }
             for item in state.refreshed {
                 if let index = savedMounts.firstIndex(where: { $0.guestPath == item.guestPath }) {
@@ -536,17 +568,18 @@ final class HostMountStore {
 
     nonisolated static func describe(_ error: any Error) -> String {
         guard let error = error as? LinuxError else {
-            return error.localizedDescription
+            return error.diagnosticMessage
         }
+        let detail = "\(error.diagnosticMessage) (Linux errno \(error.rawValue))"
         switch error {
         case .EBUSY:
-            return String(localized: "The directory is in use.")
+            return String(localized: "The directory is in use.") + "\n" + detail
         case .ENOTEMPTY:
-            return String(localized: "The mount point directory isn’t empty.")
+            return String(localized: "The mount point directory isn’t empty.") + "\n" + detail
         case .ENODEV:
-            return String(localized: "This kernel doesn’t support VirtioFS.")
+            return "VirtioFS: \(detail)"
         default:
-            return error.localizedDescription
+            return error.diagnosticMessage
         }
     }
 }

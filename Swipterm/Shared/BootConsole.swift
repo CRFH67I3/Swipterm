@@ -77,7 +77,7 @@ nonisolated struct ConsoleBlankLineFilter {
 }
 
 nonisolated enum ConsoleText {
-    static func plain(_ chunks: [Data]) -> String {
+    static func plain(_ chunks: some Sequence<Data>) -> String {
         var data = Data()
         for chunk in chunks {
             data.append(chunk)
@@ -105,7 +105,7 @@ nonisolated enum ConsoleText {
                 while following == "\r" {
                     following = next()
                 }
-                if following != "\n" {
+                if let following, following != "\n" {
                     line.removeAll()
                 }
                 pending = following
@@ -314,17 +314,12 @@ nonisolated enum ConsoleLayout {
 }
 
 final class ConsoleBuffer {
-    private nonisolated enum CommandFailure: LocalizedError {
-        case exited(Int32)
-        case signaled(Int32)
+    private nonisolated struct Failure: LocalizedError {
+        let summary: String
+        let output: String
 
         var errorDescription: String? {
-            switch self {
-            case let .exited(code):
-                String(localized: "The command exited with status \(code).")
-            case let .signaled(signal):
-                String(localized: "The command was terminated by signal \(signal).")
-            }
+            output.isEmpty ? summary : "\(output)\n\(summary)"
         }
     }
 
@@ -346,10 +341,6 @@ final class ConsoleBuffer {
 
     init(terminalSize: TerminalSize = TerminalSize(columns: 40, rows: 24)) {
         self.terminalSize = terminalSize
-    }
-
-    var text: String {
-        ConsoleText.plain(chunks)
     }
 
     /// Without `showsProgress`, the handler receives a progress bar once, when it ends.
@@ -384,7 +375,8 @@ final class ConsoleBuffer {
         }
     }
 
-    func run(terminal: any TerminalEndpoint, spawn: () async throws -> any GuestProcess) async throws {
+    func run(_ command: String, terminal: any TerminalEndpoint, spawn: () async throws -> any GuestProcess) async throws {
+        let start = chunks.endIndex
         self.terminal = terminal
         defer {
             terminal.close()
@@ -398,37 +390,44 @@ final class ConsoleBuffer {
                 await self.append(visible)
             }
         }
-        let termination: ProcessTermination
+        let summary: String
         do {
             let process = try await spawn()
-            termination = await withTaskCancellationHandler {
+            let termination = await withTaskCancellationHandler {
                 await process.termination
             } onCancel: {
                 process.cancel()
             }
+            if Task.isCancelled {
+                terminal.close()
+            }
+            let drainDeadline = Task {
+                try await Task.sleep(seconds: Self.outputDrainTimeout)
+                terminal.close()
+            }
+            await output.value
+            drainDeadline.cancel()
+            switch termination {
+            case .exited(0):
+                try Task.checkCancellation()
+                return
+            case let .exited(code):
+                summary = "\(command) exited with status \(code)"
+            case let .signaled(signal):
+                summary = "\(command) was terminated by signal \(signal.rawValue)"
+            }
         } catch {
             terminal.close()
             await output.value
-            throw error
+            if error is CancellationError { throw error }
+            summary = "\(command): \(error.diagnosticMessage)"
         }
-        if Task.isCancelled {
-            terminal.close()
-        }
-        let drainDeadline = Task {
-            try? await Task.sleep(seconds: Self.outputDrainTimeout)
-            terminal.close()
-        }
-        await output.value
-        drainDeadline.cancel()
         try Task.checkCancellation()
-        switch termination {
-        case .exited(0):
-            break
-        case let .exited(code):
-            throw CommandFailure.exited(code)
-        case let .signaled(signal):
-            throw CommandFailure.signaled(signal.rawValue)
-        }
+        let outputChunks = chunks[start...]
+        let text = await Task.detached {
+            ConsoleText.plain(outputChunks).trimmingCharacters(in: .whitespacesAndNewlines)
+        }.value
+        throw Failure(summary: summary, output: text)
     }
 
     func append(_ chunk: Data) {
@@ -444,7 +443,8 @@ final class ConsoleBuffer {
         appendLines("\u{1B}[1m==> \(title)\u{1B}[0m\r\n")
     }
 
-    func appendError(_ message: String) {
+    func appendError(_ error: any Error) {
+        let message = (error as? Failure)?.summary ?? error.diagnosticMessage
         endProgress()
         appendLines("\u{1B}[1;31merror:\u{1B}[0m \(message)\r\n")
     }

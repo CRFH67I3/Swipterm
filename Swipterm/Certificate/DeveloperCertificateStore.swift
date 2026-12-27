@@ -1,6 +1,5 @@
 #if DEBUG || SIDELOAD
     import Foundation
-    import os
     import Perception
     import UIKit
 
@@ -13,7 +12,6 @@
             case teamMismatch
         }
 
-        private nonisolated static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Swipterm", category: "certificate")
         private nonisolated static let preferenceKey = "developerCertificate"
         private static let callbackScheme = "swipterm"
         private static let callbackHost = "certificate"
@@ -28,8 +26,19 @@
             return components.url!
         }()
 
-        private(set) var certificate = DeveloperCertificateStore.load()
+        private(set) var certificate: DeveloperCertificate?
+        private(set) var loadFailure: (any Error)?
+        private(set) var importRevision = 0
         var importFailure: String?
+
+        init() {
+            do {
+                certificate = try Self.load()
+            } catch {
+                loadFailure = error
+                AlertState.report(String(localized: "Couldn’t Read Developer Certificate"), error: error)
+            }
+        }
 
         var status: Status {
             Self.status(of: certificate)
@@ -40,16 +49,27 @@
         }
 
         func importFromSideStore() {
-            UIApplication.shared.open(Self.sideStoreURL)
+            UIApplication.shared.open(Self.sideStoreURL) { opened in
+                if !opened {
+                    self.importFailure = String(localized: "iOS couldn’t open SideStore.")
+                }
+            }
         }
 
         func handleCallback(_ url: URL) {
-            guard url.scheme == Self.callbackScheme, url.host == Self.callbackHost,
-                  let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
-                  let encoded = items.first(where: { $0.name == "cert" })?.value,
-                  let pkcs12 = Data(base64Encoded: encoded),
-                  let password = items.first(where: { $0.name == "password" })?.value
+            guard url.scheme == Self.callbackScheme, url.host == Self.callbackHost else { return }
+            guard let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+                  let encoded = items.first(where: { $0.name == "cert" })?.value, !encoded.isEmpty
             else {
+                importFailure = "SideStore certificate callback: missing cert parameter"
+                return
+            }
+            guard let pkcs12 = Data(base64Encoded: encoded) else {
+                importFailure = "SideStore certificate callback: invalid Base64 in cert parameter"
+                return
+            }
+            guard let password = items.first(where: { $0.name == "password" })?.value else {
+                importFailure = "SideStore certificate callback: missing password parameter"
                 return
             }
             importCertificate(pkcs12, password: password)
@@ -59,7 +79,7 @@
             do {
                 try saveImportedCertificate(pkcs12, password: password)
             } catch {
-                importFailure = error.localizedDescription
+                importFailure = error.diagnosticMessage
             }
         }
 
@@ -71,11 +91,14 @@
             )
             try AppDatabase.preferences.update(certificate, for: Self.preferenceKey)
             self.certificate = certificate
+            loadFailure = nil
+            importRevision += 1
         }
 
         func delete() throws {
             try AppDatabase.preferences.update(nil, for: Self.preferenceKey)
             certificate = nil
+            loadFailure = nil
         }
 
         nonisolated static func status(of certificate: DeveloperCertificate?) -> Status {
@@ -88,13 +111,8 @@
             return certificate.expirationDate > Date() ? .valid : .expired
         }
 
-        nonisolated static func load() -> DeveloperCertificate? {
-            do {
-                return try AppDatabase.preferences.read(DeveloperCertificate.self, for: preferenceKey)
-            } catch {
-                logger.error("Couldn’t read the developer certificate: \(error, privacy: .public)")
-                return nil
-            }
+        nonisolated static func load() throws -> DeveloperCertificate? {
+            try AppDatabase.preferences.read(DeveloperCertificate.self, for: preferenceKey)
         }
     }
 #endif

@@ -26,7 +26,10 @@ nonisolated struct TerminalShortcut: Codable, Hashable, Identifiable, Sendable {
 
 extension TerminalShortcut {
     static func suggestions(fileSystem: (any GuestFileSystem)?, user: String) async throws -> [TerminalShortcut] {
-        guard let fileSystem, let home = try await fileSystem.homeDirectory(of: user) else { return [] }
+        guard let fileSystem else { throw ContainerError.noMachine }
+        guard let home = try await fileSystem.homeDirectory(of: user), !home.isEmpty else {
+            throw TerminalFailure(errorDescription: String(localized: "No home directory for \(user)."))
+        }
 
         var suggestions: [TerminalShortcut] = []
         #if DEBUG || SIDELOAD
@@ -37,8 +40,12 @@ extension TerminalShortcut {
                 suggestions.append(TerminalShortcut(name: "Host", command: "swipterm host", icon: icon))
             }
         #endif
-        if let config = try await fileSystem.contentsIfPresent(at: "\(home)/.ssh/config") {
-            for host in sshHosts(in: String(decoding: config, as: UTF8.self)) {
+        let path = "\(home)/.ssh/config"
+        if let config = try await fileSystem.contentsIfPresent(at: path) {
+            guard let contents = String(data: config, encoding: .utf8) else {
+                throw CocoaError(.fileReadInapplicableStringEncoding, userInfo: [NSFilePathErrorKey: path])
+            }
+            for host in sshHosts(in: contents) {
                 suggestions.append(TerminalShortcut(name: "SSH \(host)", command: "ssh \(host)", icon: "network"))
             }
         }

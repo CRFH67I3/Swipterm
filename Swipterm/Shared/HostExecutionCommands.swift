@@ -19,17 +19,22 @@
             "/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin",
         ].joined(separator: ":")
 
-        static func account() -> (user: String, home: String, shell: String) {
+        static func account() throws -> (user: String, home: String, shell: String) {
             let uid = getuid()
-            if let passwd = try? String(contentsOfFile: "/var/jb/etc/passwd", encoding: .utf8) {
+            do {
+                let passwd = try String(contentsOfFile: "/var/jb/etc/passwd", encoding: .utf8)
                 for line in passwd.split(separator: "\n") {
                     let fields = line.split(separator: ":", omittingEmptySubsequences: false)
                     if fields.count >= 7, uid_t(fields[2]) == uid {
                         return (String(fields[0]), String(fields[5]), String(fields[6]))
                     }
                 }
+            } catch CocoaError.fileReadNoSuchFile {}
+            errno = 0
+            guard let entry = getpwuid(uid)?.pointee else {
+                if errno != 0 { throw POSIXError(POSIXErrorCode(rawValue: errno)!) }
+                throw HostCommands.Failure(message: "no host account for user ID \(uid)")
             }
-            let entry = getpwuid(uid)!.pointee
             return (String(cString: entry.pw_name), String(cString: entry.pw_dir), String(cString: entry.pw_shell))
         }
 
@@ -41,7 +46,10 @@
             #if targetEnvironment(simulator)
                 unsetenv("DYLD_ROOT_PATH")
             #endif
-            _ = ioctl(STDIN_FILENO, TIOCSCTTY)
+            if tcgetsid(STDIN_FILENO) != getpid(), ioctl(STDIN_FILENO, TIOCSCTTY) != 0 {
+                perror("swipterm host: TIOCSCTTY")
+                exit(126)
+            }
             execv(argv[2], argv + 3)
             let code = errno
             fputs("swipterm host: \(String(cString: argv[2]!)): \(String(cString: strerror(code)))\n", stderr)
@@ -49,8 +57,8 @@
         }
 
         static func defaultShell() -> String? {
-            let shell = account().shell
-            return isExecutable(shell) ? shell : nil
+            guard let shell = try? account().shell, isExecutable(shell) else { return nil }
+            return shell
         }
 
         static func isExecutable(_ path: String) -> Bool {
@@ -58,9 +66,13 @@
             return stat(path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG && access(path, X_OK) == 0
         }
 
-        static func isDirectory(_ path: String) -> Bool {
+        static func isDirectory(_ path: String) throws -> Bool {
             var info = stat()
-            return stat(path, &info) == 0 && info.st_mode & S_IFMT == S_IFDIR
+            guard stat(path, &info) == 0 else {
+                let code = errno
+                throw HostCommands.Failure(message: "\(path): \(String(cString: strerror(code)))")
+            }
+            return info.st_mode & S_IFMT == S_IFDIR
         }
 
         static func expandPath(_ path: String, relativeTo base: String, home: String) -> String {
@@ -72,11 +84,23 @@
             if command.contains("/") {
                 return expandPath(command, relativeTo: directory, home: home)
             }
+            var failure: HostCommands.Failure?
             for entry in path.split(separator: ":") {
                 let candidate = "\(entry)/\(command)"
-                if isExecutable(candidate) {
-                    return candidate
+                var info = stat()
+                if stat(candidate, &info) == 0 {
+                    guard info.st_mode & S_IFMT == S_IFREG else { continue }
+                    if access(candidate, X_OK) == 0 {
+                        return candidate
+                    }
                 }
+                let code = errno
+                if code != ENOENT, code != ENOTDIR, failure == nil {
+                    failure = HostCommands.Failure(message: "\(candidate): \(String(cString: strerror(code)))", status: 126)
+                }
+            }
+            if let failure {
+                throw failure
             }
             throw HostCommands.Failure(message: "\(command): command not found", status: 127)
         }
@@ -91,14 +115,20 @@
             if let size = try await invocation.enableRawTerminal() {
                 return try await runInTerminal(invocation, size: size, executable: executable, arguments: arguments, environment: environment, directory: directory)
             }
-            let pipes = try (0 ..< 3).map { _ in try makePipe() }
-            let childEnds = [pipes[0].read, pipes[1].write, pipes[2].write]
+            var pipes: [(read: Int32, write: Int32)] = []
             let pid: pid_t
             do {
+                for _ in 0 ..< 3 {
+                    try pipes.append(makePipe())
+                }
+                let childEnds = [pipes[0].read, pipes[1].write, pipes[2].write]
                 pid = try spawn(executable, arguments: arguments, environment: environment, directory: directory, flags: 0) { actions in
                     for (target, descriptor) in childEnds.enumerated() {
-                        posix_spawn_file_actions_adddup2(&actions, descriptor, Int32(target))
+                        try check(posix_spawn_file_actions_adddup2(&actions, descriptor, Int32(target)))
                     }
+                }
+                for descriptor in childEnds {
+                    Darwin.close(descriptor)
                 }
             } catch {
                 for pipe in pipes {
@@ -107,10 +137,7 @@
                 }
                 throw error
             }
-            for descriptor in childEnds {
-                Darwin.close(descriptor)
-            }
-            return await relay(
+            return try await relay(
                 invocation,
                 pid: pid,
                 input: PipeWriter(fileDescriptor: pipes[0].write),
@@ -138,6 +165,13 @@
                 throw POSIXError(POSIXErrorCode(rawValue: errno)!)
             }
             let (masterFD, slaveFD) = (master, slave)
+            let writer = dup(masterFD)
+            guard writer >= 0 else {
+                let error = POSIXError(POSIXErrorCode(rawValue: errno)!)
+                Darwin.close(masterFD)
+                Darwin.close(slaveFD)
+                throw error
+            }
             let helper = Bundle.main.executablePath!
             var helperEnvironment = environment
             #if targetEnvironment(simulator)
@@ -152,11 +186,12 @@
                     directory: directory,
                     flags: POSIX_SPAWN_SETSID
                 ) { actions in
-                    posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, name, O_RDWR, 0)
-                    posix_spawn_file_actions_adddup2(&actions, STDIN_FILENO, STDOUT_FILENO)
-                    posix_spawn_file_actions_adddup2(&actions, STDIN_FILENO, STDERR_FILENO)
+                    try check(posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, name, O_RDWR, 0))
+                    try check(posix_spawn_file_actions_adddup2(&actions, STDIN_FILENO, STDOUT_FILENO))
+                    try check(posix_spawn_file_actions_adddup2(&actions, STDIN_FILENO, STDERR_FILENO))
                 }
             } catch {
+                Darwin.close(writer)
                 Darwin.close(masterFD)
                 Darwin.close(slaveFD)
                 throw error
@@ -164,19 +199,21 @@
             let resizeTask = Task {
                 for await size in invocation.terminalResizes {
                     var windowSize = winsize(ws_row: size.rows, ws_col: size.columns, ws_xpixel: 0, ws_ypixel: 0)
-                    _ = ioctl(slaveFD, TIOCSWINSZ, &windowSize)
+                    guard ioctl(slaveFD, TIOCSWINSZ, &windowSize) == 0 else {
+                        throw POSIXError(POSIXErrorCode(rawValue: errno)!)
+                    }
                 }
             }
-            return await relay(
+            return try await relay(
                 invocation,
                 pid: pid,
-                input: PipeWriter(fileDescriptor: dup(masterFD)),
+                input: PipeWriter(fileDescriptor: writer),
                 outputs: [(PipeReader(fileDescriptor: masterFD), invocation.standardOutput)],
                 terminate: { _ = kill(-pid, SIGHUP) },
                 exited: {
+                    defer { Darwin.close(slaveFD) }
                     resizeTask.cancel()
-                    await resizeTask.value
-                    Darwin.close(slaveFD)
+                    return await resizeTask.result
                 }
             )
         }
@@ -187,40 +224,75 @@
             input: PipeWriter,
             outputs: [(source: PipeReader, destination: PipeWriter)],
             terminate: @escaping @Sendable () -> Void,
-            exited: () async -> Void = {}
-        ) async -> Int32 {
+            exited: () async -> Result<Void, any Error> = { .success(()) }
+        ) async throws -> Int32 {
+            let process = Task {
+                try await withTaskCancellationHandler {
+                    try await waitForExit(pid)
+                } onCancel: {
+                    terminate()
+                }
+            }
             let inputTask = Task {
                 defer { input.close() }
-                while let data = try await invocation.standardInput.read() {
-                    try await input.write(data)
+                do {
+                    while let data = try await invocation.standardInput.read() {
+                        try await input.write(data)
+                    }
+                } catch is CancellationError, POSIXError.EPIPE {
+                    return
+                } catch {
+                    process.cancel()
+                    throw error
                 }
             }
-            let outputTasks = outputs.map { output in
-                Task {
-                    defer { output.source.close() }
-                    while let data = try await output.source.read() {
-                        try await output.destination.write(data)
+            return try await withThrowingTaskGroup(of: Void.self) { group in
+                for output in outputs {
+                    group.addTask {
+                        defer { output.source.close() }
+                        do {
+                            while let data = try await output.source.read() {
+                                try await output.destination.write(data)
+                            }
+                        } catch {
+                            process.cancel()
+                            throw error
+                        }
                     }
                 }
-            }
-            let status = await withTaskCancellationHandler {
-                await withCheckedContinuation { continuation in
-                    DispatchQueue.global().async {
-                        var status: Int32 = 0
-                        while waitpid(pid, &status, 0) < 0, errno == EINTR {}
-                        continuation.resume(returning: status)
-                    }
+                let result = await withTaskCancellationHandler {
+                    await process.result
+                } onCancel: {
+                    process.cancel()
+                    inputTask.cancel()
                 }
-            } onCancel: {
-                terminate()
+                inputTask.cancel()
+                let resizeResult = await exited()
+                let inputResult = await inputTask.result
+                try await group.waitForAll()
+                try inputResult.get()
+                try resizeResult.get()
+                return try result.get()
             }
-            inputTask.cancel()
-            await exited()
-            for task in outputTasks {
-                _ = await task.result
+        }
+
+        private static func waitForExit(_ pid: pid_t) async throws -> Int32 {
+            try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global().async {
+                    var status: Int32 = 0
+                    while waitpid(pid, &status, 0) < 0 {
+                        if errno == EINTR { continue }
+                        continuation.resume(throwing: POSIXError(POSIXErrorCode(rawValue: errno)!))
+                        return
+                    }
+                    let signal = status & 0x7F
+                    continuation.resume(returning: signal == 0 ? status >> 8 & 0xFF : 128 + signal)
+                }
             }
-            let signal = status & 0x7F
-            return signal == 0 ? status >> 8 & 0xFF : 128 + signal
+        }
+
+        private static func check(_ status: Int32) throws {
+            guard status == 0 else { throw POSIXError(POSIXErrorCode(rawValue: status)!) }
         }
 
         private static func spawn(
@@ -229,18 +301,21 @@
             environment: [String: String],
             directory: String,
             flags: Int32,
-            fileActions: (inout posix_spawn_file_actions_t?) -> Void
+            fileActions: (inout posix_spawn_file_actions_t?) throws -> Void
         ) throws -> pid_t {
             var actions: posix_spawn_file_actions_t?
-            posix_spawn_file_actions_init(&actions)
+            try check(posix_spawn_file_actions_init(&actions))
             defer { posix_spawn_file_actions_destroy(&actions) }
-            fileActions(&actions)
+            try fileActions(&actions)
             typealias AddChdir = @convention(c) (UnsafeMutablePointer<posix_spawn_file_actions_t?>, UnsafePointer<CChar>) -> Int32
-            let addChdir = unsafeBitCast(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "posix_spawn_file_actions_addchdir_np"), to: AddChdir.self)
-            _ = addChdir(&actions, directory)
+            guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "posix_spawn_file_actions_addchdir_np") else {
+                throw HostCommands.Failure(message: String(cString: dlerror()))
+            }
+            let addChdir = unsafeBitCast(symbol, to: AddChdir.self)
+            try check(addChdir(&actions, directory))
 
             var attributes: posix_spawnattr_t?
-            posix_spawnattr_init(&attributes)
+            try check(posix_spawnattr_init(&attributes))
             defer { posix_spawnattr_destroy(&attributes) }
             var defaultSignals = sigset_t()
             sigemptyset(&defaultSignals)
@@ -249,13 +324,13 @@
             }
             var mask = sigset_t()
             sigemptyset(&mask)
-            posix_spawnattr_setsigdefault(&attributes, &defaultSignals)
-            posix_spawnattr_setsigmask(&attributes, &mask)
-            posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | flags))
+            try check(posix_spawnattr_setsigdefault(&attributes, &defaultSignals))
+            try check(posix_spawnattr_setsigmask(&attributes, &mask))
+            try check(posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | flags)))
 
             var pid: pid_t = 0
-            let status = withCStrings(arguments) { argv in
-                withCStrings(environment.map { "\($0.key)=\($0.value)" }) { envp in
+            let status = try withCStrings(arguments) { argv in
+                try withCStrings(environment.map { "\($0.key)=\($0.value)" }) { envp in
                     posix_spawn(&pid, executable, &actions, &attributes, argv, envp)
                 }
             }
@@ -268,14 +343,19 @@
             return pid
         }
 
-        private static func withCStrings<Result>(_ strings: [String], _ body: ([UnsafeMutablePointer<CChar>?]) -> Result) -> Result {
-            let pointers = strings.map { strdup($0) } + [nil]
+        private static func withCStrings<Result>(_ strings: [String], _ body: ([UnsafeMutablePointer<CChar>?]) throws -> Result) throws -> Result {
+            var pointers: [UnsafeMutablePointer<CChar>?] = []
             defer {
                 for pointer in pointers {
                     free(pointer)
                 }
             }
-            return body(pointers)
+            for string in strings {
+                guard let pointer = strdup(string) else { throw POSIXError(.ENOMEM) }
+                pointers.append(pointer)
+            }
+            pointers.append(nil)
+            return try body(pointers)
         }
 
         private static func makePipe() throws -> (read: Int32, write: Int32) {
@@ -323,12 +403,12 @@
             }
 
             do {
-                let account = HostExecution.account()
-                let base = (try? await invocation.fileSystem.hostURL(for: invocation.workingDirectory, writable: false, followingLast: true))?.path ?? account.home
+                let account = try HostExecution.account()
+                let base = try await invocation.fileSystem.hostURL(for: invocation.workingDirectory, writable: false, followingLast: true)?.path ?? account.home
                 var directory = base
                 if let requested = options.directory {
                     directory = HostExecution.expandPath(requested, relativeTo: base, home: account.home)
-                    guard HostExecution.isDirectory(directory) else {
+                    guard try HostExecution.isDirectory(directory) else {
                         throw Failure(message: "\(requested): Not a directory")
                     }
                 }
@@ -342,7 +422,7 @@
                     environment["HOME"] = account.home
                     environment["USER"] = account.user
                     environment["LOGNAME"] = account.user
-                    environment["SHELL"] = HostExecution.defaultShell()
+                    environment["SHELL"] = account.shell
                 }
                 environment.merge(options.environment) { $1 }
 
@@ -357,11 +437,8 @@
                     )
                     commandArguments = options.command
                 } else {
-                    guard let shell = HostExecution.defaultShell() else {
-                        throw Failure(message: "no host shell found")
-                    }
-                    executable = shell
-                    commandArguments = ["-" + (shell as NSString).lastPathComponent]
+                    executable = account.shell
+                    commandArguments = ["-" + (account.shell as NSString).lastPathComponent]
                 }
 
                 return try await HostExecution.run(
@@ -375,12 +452,8 @@
                 return 0
             } catch is CancellationError {
                 return 130
-            } catch let error as Failure {
-                try await invocation.standardError.write(Data("swipterm host: \(error.message)\n".utf8))
-                return error.status
             } catch {
-                try await invocation.standardError.write(Data("swipterm host: \(error.localizedDescription)\n".utf8))
-                return 1
+                return await invocation.standardError.report(error, for: "swipterm host")
             }
         }
 
@@ -515,7 +588,7 @@
             if prefix == "~" {
                 return [("~/", "Directory")]
             }
-            let home = HostExecution.account().home
+            guard let home = try? HostExecution.account().home else { return [] }
             let slash = prefix.lastIndex(of: "/")
             let directoryPrefix = slash.map { String(prefix[...$0]) } ?? ""
             let namePrefix = slash.map { String(prefix[prefix.index(after: $0)...]) } ?? prefix
@@ -525,7 +598,7 @@
                 where name.hasPrefix(namePrefix) && (namePrefix.hasPrefix(".") || !name.hasPrefix("."))
             {
                 let path = "\(directory)/\(name)"
-                if HostExecution.isDirectory(path) {
+                if (try? HostExecution.isDirectory(path)) == true {
                     results.append((directoryPrefix + name + "/", "Directory"))
                 } else if !directoriesOnly, HostExecution.isExecutable(path) {
                     results.append((directoryPrefix + name, "Executable"))

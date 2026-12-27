@@ -10,7 +10,7 @@
         case missingCertificate
         case expiredCertificate
         case certificateTeamMismatch
-        case stopped
+        case missingAppGroupsReply
 
         var errorDescription: String? {
             switch self {
@@ -26,8 +26,8 @@
                 String(localized: "The developer certificate has expired.")
             case .certificateTeamMismatch:
                 String(localized: "The developer certificate belongs to a team that didn’t sign Swipterm.")
-            case .stopped:
-                String(localized: "The app extension that runs macOS programs stopped unexpectedly.")
+            case .missingAppGroupsReply:
+                "DarwinWorker.appGroups: extension request ended without an XPC reply"
             }
         }
     }
@@ -40,13 +40,18 @@
         private var isAppGroupVerified = false
         private var signers: [String: DarwinSigner] = [:]
 
-        nonisolated func failure(with certificate: DeveloperCertificate?) -> DarwinExtensionError? {
+        nonisolated var configurationFailure: DarwinExtensionError? {
             if launcher == nil {
                 return .missingExtension
             }
             if AppSigning.appGroup == nil {
                 return .missingAppGroup
             }
+            return nil
+        }
+
+        nonisolated func failure(with certificate: DeveloperCertificate?) -> DarwinExtensionError? {
+            if let configurationFailure { return configurationFailure }
             return switch DeveloperCertificateStore.status(of: certificate) {
             case .notConfigured: .missingCertificate
             case .expired: .expiredCertificate
@@ -56,7 +61,7 @@
         }
 
         func makeWorkers() async throws -> DarwinWorkers {
-            let certificate = DeveloperCertificateStore.load()
+            let certificate = try DeveloperCertificateStore.load()
             if let failure = failure(with: certificate) {
                 throw failure
             }

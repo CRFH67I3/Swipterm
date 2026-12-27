@@ -205,6 +205,19 @@ private struct LegacyFileMover: ViewModifier {
 
 extension View {
     @ViewBuilder
+    func navigationDestinationCompat(isPresented: Binding<Bool>, @ViewBuilder destination: @escaping () -> some View) -> some View {
+        if #available(iOS 17, *) {
+            navigationDestination(isPresented: isPresented, destination: destination)
+        } else {
+            background {
+                NavigationLink(isActive: isPresented, destination: destination) {
+                    EmptyView()
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
     func navigationDestinationCompat<Route: Hashable>(
         for _: Route.Type,
         path: Binding<[Route]>,

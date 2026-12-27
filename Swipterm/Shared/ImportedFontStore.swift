@@ -5,87 +5,177 @@ import Perception
 @Perceptible
 final class ImportedFontStore {
     private(set) var fonts: [ImportedFont] = []
+    private(set) var unavailable: [UnavailableFont] = []
 
-    private let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Fonts", isDirectory: true)
-    private var bootstrapTask: Task<Void, Never>?
+    private let files = ImportedFontFiles()
+    @PerceptionIgnored private var bootstrapTask: Task<Void, any Error>?
     private let settings: AppSettings
 
     init(settings: AppSettings) {
         self.settings = settings
     }
 
-    func bootstrap() async {
+    func bootstrap() async throws {
         if let bootstrapTask {
-            await bootstrapTask.value
+            try await bootstrapTask.value
             return
         }
-        let directory = directory
-        let task = Task<Void, Never> {
-            fonts = await Task.detached {
-                try! FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                for url in Self.contents(of: directory) {
-                    _ = CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        let task = Task {
+            do {
+                (fonts, unavailable) = try await files.load()
+                for failure in unavailable {
+                    AlertState.report(String(localized: "Couldn’t Load Font"), error: failure)
                 }
-                return Self.scan(in: directory)
-            }.value
+            } catch {
+                bootstrapTask = nil
+                throw error
+            }
         }
         bootstrapTask = task
-        await task.value
+        try await task.value
     }
 
-    func importFile(from sourceURL: URL) async throws {
-        try await update { directory in
-            let data = try sourceURL.withSecurityScopedAccess {
-                try Data(contentsOf: sourceURL)
-            }
-            let destination = Self.uniqueDestination(in: directory, basedOn: sourceURL)
-            try data.write(to: destination, options: .atomic)
-            var error: Unmanaged<CFError>?
-            guard CTFontManagerRegisterFontsForURL(destination as CFURL, .process, &error) else {
-                try? FileManager.default.removeItem(at: destination)
-                if let error {
-                    throw error.takeRetainedValue() as Error
+    @discardableResult
+    func importFile(from sourceURL: URL) async throws -> ImportedFont {
+        try await bootstrap()
+        do {
+            let font = try await files.install(from: sourceURL)
+            fonts.append(font)
+            fonts.sort { $0.familyName.localizedCaseInsensitiveCompare($1.familyName) == .orderedAscending }
+            return font
+        } catch let failure as UnavailableFont {
+            unavailable.append(failure)
+            throw failure
+        }
+    }
+
+    func delete(_ url: URL) async throws {
+        let font = fonts.first { $0.fileURL == url }
+        let family = settings.fontFamily
+        let resetsFamily = font?.familyName == family && !fonts.contains { $0.fileURL != url && $0.familyName == family }
+        if resetsFamily {
+            try settings.setFontFamily("")
+        }
+        do {
+            try await files.remove(url, registered: font != nil)
+        } catch let failure as UnavailableFont {
+            fonts.removeAll { $0.fileURL == url }
+            unavailable.append(failure)
+            throw failure
+        } catch let removalError {
+            if resetsFamily, settings.fontFamily.isEmpty {
+                do {
+                    try settings.setFontFamily(family)
+                } catch {
+                    throw CocoaError(.fileWriteUnknown, userInfo: [
+                        NSFilePathErrorKey: url.path,
+                        NSLocalizedDescriptionKey: removalError.diagnosticMessage,
+                        NSUnderlyingErrorKey: error,
+                    ])
                 }
-                throw CocoaError(.fileReadCorruptFile)
             }
-            return Self.scan(in: directory)
+            throw removalError
         }
+        fonts.removeAll { $0.fileURL == url }
+        unavailable.removeAll { $0.fileURL == url }
     }
+}
 
-    func delete(_ font: ImportedFont) async throws {
-        try await update { directory in
-            _ = CTFontManagerUnregisterFontsForURL(font.fileURL as CFURL, .process, nil)
-            try FileManager.default.removeItem(at: font.fileURL)
-            return Self.scan(in: directory)
-        }
-        if settings.fontFamily == font.familyName {
-            settings.fontFamily = ""
-        }
-    }
+nonisolated struct ImportedFont: Identifiable, Hashable, Sendable {
+    var id: URL { fileURL }
 
-    private func update(_ operation: @escaping @Sendable (URL) throws -> [ImportedFont]) async throws {
-        let directory = directory
-        fonts = try await Task.detached { try operation(directory) }.value
-    }
+    let fileURL: URL
+    let familyName: String
+}
 
-    private nonisolated static func contents(of directory: URL) -> [URL] {
-        try! FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
-            .filter { ["ttf", "otf", "ttc", "otc"].contains($0.pathExtension.lowercased()) }
-    }
+nonisolated struct UnavailableFont: Identifiable, LocalizedError {
+    var id: URL { fileURL }
+    let fileURL: URL
+    let reason: String
 
-    private nonisolated static func scan(in directory: URL) -> [ImportedFont] {
-        contents(of: directory)
-            .compactMap { url -> ImportedFont? in
-                guard let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
-                      let descriptor = descriptors.first,
-                      let familyName = CTFontDescriptorCopyAttribute(descriptor, kCTFontFamilyNameAttribute) as? String
-                else { return nil }
-                return ImportedFont(fileURL: url, familyName: familyName)
+    var errorDescription: String? { "\(fileURL.path)\n\(reason)" }
+}
+
+private actor ImportedFontFiles {
+    private let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Fonts", isDirectory: true)
+
+    func load() throws -> ([ImportedFont], [UnavailableFont]) {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let urls = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles])
+        var fonts: [ImportedFont] = []
+        var unavailable: [UnavailableFont] = []
+        for url in urls {
+            do {
+                guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { continue }
+                try fonts.append(register(url))
+            } catch {
+                unavailable.append(UnavailableFont(fileURL: url, reason: error.diagnosticMessage))
             }
-            .sorted { $0.familyName.localizedCaseInsensitiveCompare($1.familyName) == .orderedAscending }
+        }
+        fonts.sort { $0.familyName.localizedCaseInsensitiveCompare($1.familyName) == .orderedAscending }
+        return (fonts, unavailable)
     }
 
-    private nonisolated static func uniqueDestination(in directory: URL, basedOn sourceURL: URL) -> URL {
+    func install(from sourceURL: URL) throws -> ImportedFont {
+        let data = try sourceURL.withSecurityScopedAccess {
+            try Data(contentsOf: sourceURL)
+        }
+        let destination = uniqueDestination(basedOn: sourceURL)
+        try data.write(to: destination, options: .atomic)
+        do {
+            return try register(destination)
+        } catch let registrationError {
+            do {
+                try FileManager.default.removeItem(at: destination)
+            } catch {
+                throw UnavailableFont(fileURL: destination, reason: "\(registrationError.diagnosticMessage)\n\(error.diagnosticMessage)")
+            }
+            throw registrationError
+        }
+    }
+
+    func remove(_ url: URL, registered: Bool) throws {
+        if registered {
+            try unregister(url)
+        }
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch let removalError {
+            guard registered else { throw removalError }
+            do {
+                _ = try register(url)
+            } catch {
+                throw UnavailableFont(fileURL: url, reason: "\(removalError.diagnosticMessage)\n\(error.diagnosticMessage)")
+            }
+            throw removalError
+        }
+    }
+
+    private func register(_ url: URL) throws -> ImportedFont {
+        var error: Unmanaged<CFError>?
+        guard CTFontManagerRegisterFontsForURL(url as CFURL, .process, &error) else {
+            if let error { throw error.takeRetainedValue() as Error }
+            throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: url.path])
+        }
+        guard let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
+              let descriptor = descriptors.first,
+              let familyName = CTFontDescriptorCopyAttribute(descriptor, kCTFontFamilyNameAttribute) as? String, !familyName.isEmpty
+        else {
+            try unregister(url)
+            throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: url.path])
+        }
+        return ImportedFont(fileURL: url, familyName: familyName)
+    }
+
+    private func unregister(_ url: URL) throws {
+        var error: Unmanaged<CFError>?
+        guard CTFontManagerUnregisterFontsForURL(url as CFURL, .process, &error) else {
+            if let error { throw error.takeRetainedValue() as Error }
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: url.path])
+        }
+    }
+
+    private func uniqueDestination(basedOn sourceURL: URL) -> URL {
         let baseName = sourceURL.deletingPathExtension().lastPathComponent
         let pathExtension = sourceURL.pathExtension
         var candidate = directory.appendingPathComponent(sourceURL.lastPathComponent)
@@ -97,13 +187,4 @@ final class ImportedFontStore {
         }
         return candidate
     }
-}
-
-nonisolated struct ImportedFont: Identifiable, Hashable, Sendable {
-    var id: URL {
-        fileURL
-    }
-
-    let fileURL: URL
-    let familyName: String
 }

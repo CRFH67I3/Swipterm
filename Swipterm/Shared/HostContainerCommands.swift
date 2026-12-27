@@ -132,7 +132,7 @@ nonisolated extension HostCommands {
                     guard store.occupancy(of: container.id) == nil else {
                         throw ContainerError.busy(container.metadata.name)
                     }
-                    system.activate(container)
+                    try system.activate(container)
                 }
                 if caller == .host {
                     _ = try await system.bootedRuntime()
@@ -159,12 +159,13 @@ nonisolated extension HostCommands {
             }
         } catch let error as POSIXError where error.code == .EPIPE {
             return 0
-        } catch is CancellationError {
-            return 1
         } catch {
-            let status = (error as? Failure)?.status ?? 1
-            try await invocation.standardError.write(Data("swipterm container: \(Self.describe(error))\n".utf8))
-            return status
+            let failure: any Error = switch error as? LinuxError {
+            case .some(.EBUSY): Failure(message: "the container or the directory is in use")
+            case .some(.ENOTEMPTY): Failure(message: "the directory isn’t empty")
+            default: error
+            }
+            return await invocation.standardError.report(failure, for: "swipterm container")
         }
     }
 
@@ -485,7 +486,7 @@ nonisolated extension HostCommands {
                 do {
                     source = try .image(OCIReference(parsing: image))
                 } catch {
-                    throw Failure(message: error.localizedDescription, status: 2)
+                    throw Failure(message: error.diagnosticMessage, status: 2)
                 }
             } else {
                 let url = linux.url!
@@ -540,8 +541,10 @@ nonisolated extension HostCommands {
             let data: Data
             do {
                 data = try await invocation.fileSystem.contents(of: invocation.path(keyFile))
+            } catch is CancellationError {
+                throw CancellationError()
             } catch {
-                throw Failure(message: "\(keyFile): \(error.localizedDescription)")
+                throw Failure(message: "\(keyFile): \(error.diagnosticMessage)")
             }
             let key = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !key.isEmpty else {
@@ -554,15 +557,20 @@ nonisolated extension HostCommands {
 
     private func runCreation(_ request: ContainerCreation.Request, invocation: Invocation) async throws -> Int32 {
         let creation = try await MainActor.run { try system.create(request)! }
-        let state = try await invocation.show(creation.console) {
-            await withTaskCancellationHandler {
-                await creation.completion()
-            } onCancel: {
-                Task { @MainActor in creation.cancel() }
+        do {
+            let state = try await invocation.show(creation.console) {
+                await withTaskCancellationHandler {
+                    await creation.completion()
+                } onCancel: {
+                    Task { @MainActor in creation.cancel() }
+                }
             }
-        }
-        if case .finished = state {
-            return 0
+            if case .finished = state {
+                return 0
+            }
+        } catch {
+            await creation.cancel()
+            throw error
         }
         await creation.cancel()
         return 1
@@ -641,8 +649,8 @@ nonisolated extension HostCommands {
         linux.kernel = targetKernel
         container.metadata.configuration = .linux(linux)
         let updated = container
-        let needsRestart = await MainActor.run {
-            store.update(updated)
+        let needsRestart = try await MainActor.run {
+            try store.update(updated)
             return updated.id == store.activeContainerID && system.state == .running
         }
         if needsRestart {
@@ -675,7 +683,7 @@ nonisolated extension HostCommands {
         if linux.distributionID == nil, let distribution = readiness.release?.distribution {
             linux.distributionID = distribution.rawValue
             container.metadata.configuration = .linux(linux)
-            await store.update(container)
+            try await store.update(container)
         }
         try await invocation.standardOutput.write(Data((lines.joined(separator: "\n") + "\n").utf8))
         return readiness.isReady ? 0 : 1
@@ -799,19 +807,5 @@ nonisolated extension HostCommands {
             throw Failure(message: "usage: swipterm container \(containerCommandSyntax(command))", status: 2)
         }
         return arguments[0]
-    }
-
-    private static func describe(_ error: any Error) -> String {
-        guard let error = error as? LinuxError else {
-            return error.localizedDescription
-        }
-        switch error {
-        case .EBUSY:
-            return "the container or the directory is in use"
-        case .ENOTEMPTY:
-            return "the directory isn’t empty"
-        default:
-            return error.localizedDescription
-        }
     }
 }

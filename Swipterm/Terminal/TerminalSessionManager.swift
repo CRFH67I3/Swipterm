@@ -13,6 +13,8 @@ final class TerminalSessionManager {
     }
 
     private(set) var activeSession: TerminalSession?
+    var isNotificationAccessDenied = false
+    var configurationIssue: String?
     #if DEBUG || SIDELOAD
         var pendingToolInstallation: ToolInstallationRequest?
     #endif
@@ -33,7 +35,7 @@ final class TerminalSessionManager {
     func addSession(shortcut: TerminalShortcut? = nil, initialInput: String? = nil) -> TerminalSession {
         let numbers = Set(sessions.map(\.number))
         let number = (1...).first { !numbers.contains($0) }!
-        let session = TerminalSession(number: number, shortcut: shortcut, services: services)
+        let session = TerminalSession(number: number, shortcut: shortcut, initialInput: initialInput, services: services)
         let id = session.id
         session.onCleanExit = { [weak self] in
             Task {
@@ -43,7 +45,7 @@ final class TerminalSessionManager {
         }
         sessions.append(session)
         activeSessionID = id
-        session.beginStart(initialInput: initialInput.map { Data($0.utf8) })
+        session.beginStart()
         return session
     }
 

@@ -1,5 +1,6 @@
 #if DEBUG || SIDELOAD
     import CommonCrypto
+    import CoreFoundation
     import CryptoKit
     import Foundation
     import SRP
@@ -12,8 +13,168 @@
 
     nonisolated protocol AppleDeveloperPrompt: Sendable {
         func credentials() async throws -> (account: String, password: String)
+        func verificationCodeSent(to phone: TrustedPhoneNumber?) async throws
         func verificationCode(allowSMS: Bool, incorrect: Bool) async throws -> VerificationAction
         func choosePhoneNumber(_ phones: [TrustedPhoneNumber]) async throws -> TrustedPhoneNumber
+    }
+
+    nonisolated extension HTTPURLResponse {
+        var responseSummary: String {
+            var status = "HTTP \(statusCode)"
+            if statusCode >= 400 { status += " \(HTTPURLResponse.localizedString(forStatusCode: statusCode))" }
+            return [status, mimeType, url?.host].compactMap { $0 }.joined(separator: ", ")
+        }
+    }
+
+    nonisolated extension NSError {
+        /// Authentication frameworks can include the request or response in NSDebugDescription.
+        var appleServiceDiagnostics: [(cause: NSError, message: String)] {
+            var result: [(cause: NSError, message: String)] = []
+            var cause: NSError? = self
+            while let error = cause, !result.contains(where: { $0.cause === error }) {
+                var details = [error.localizedDescription]
+                let fields = [
+                    error.userInfo[kCFErrorDescriptionKey as String] as? String,
+                    error.localizedFailureReason, error.localizedRecoverySuggestion,
+                ]
+                for case let text? in fields where !text.isEmpty && !details.contains(text) {
+                    details.append(text)
+                }
+                var message = "\(error.domain) \(error.code): \(details.joined(separator: "\n"))"
+                if let url = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL {
+                    let location = url.diagnosticLocation
+                    message = message.replacingOccurrences(of: url.absoluteString, with: location)
+                    if !message.contains(location) { message += "\n\(location)" }
+                }
+                result.append((error, message))
+                cause = error.userInfo[NSUnderlyingErrorKey] as? NSError
+            }
+            return result
+        }
+
+        func appleServiceFailure(_ operation: String) -> HostCommands.Failure {
+            HostCommands.Failure(message: ([operation] + appleServiceDiagnostics.map(\.message)).joined(separator: "\n"))
+        }
+    }
+
+    nonisolated struct AppleServiceResponse: Sendable {
+        static let invalidSecurityCodeError = -21669
+
+        let data: Data
+        let http: HTTPURLResponse
+        let operation: String
+        let succeeded: Bool
+        let errors: [ServiceError]
+
+        struct ServiceError: Sendable {
+            let code: String?
+            let message: String
+
+            init?(_ fields: [String: Any], context: [String: Any] = [:]) {
+                let number = (fields["error"] as? NSNumber).flatMap { CFGetTypeID($0) == CFBooleanGetTypeID() ? nil : $0 }
+                let value = fields["resultCode"] ?? fields["code"]
+                let identifier = (value as? String) ?? (value as? Int).map(String.init) ?? number?.stringValue
+                guard identifier != "0" else { return nil }
+                code = identifier.flatMap(Self.diagnosticText)
+                let keys = ["error", "title", "message", "detail", "description", "resultString", "userString", "error_description"]
+                let values = keys.compactMap { (fields[$0] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                guard code != nil || values.contains(where: { !$0.isEmpty }) else { return nil }
+                var details: [String] = []
+                if let code { details.append("code=\(code)") }
+                let messages = values + keys.compactMap { context[$0] as? String }
+                for text in messages.compactMap(Self.diagnosticText) where !details.contains(text) {
+                    details.append(text)
+                }
+                message = details.joined(separator: ": ")
+            }
+
+            init?(plainText data: Data) {
+                guard data.count <= 1024, let body = String(data: data, encoding: .utf8),
+                      let text = Self.diagnosticText(body), text.contains(where: \.isLetter),
+                      text.contains(where: \.isWhitespace) || text.contains(where: { !$0.isASCII }),
+                      text.rangeOfCharacter(from: .controlCharacters) == nil,
+                      text.rangeOfCharacter(from: CharacterSet(charactersIn: "<>{}[]=@\"")) == nil,
+                      text.range(of: #"(?i)\S{32,}|\d{6,}|cookie|token|password|secret|authorization|x-apple-|scnt"#,
+                                 options: .regularExpression) == nil
+                else { return nil }
+                code = nil
+                message = text
+            }
+
+            private static func diagnosticText(_ value: String) -> String? {
+                let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty, !text.hasPrefix("{"),
+                      text.range(of: #"(?i)<(?:!doctype\s+html|html|head|body)\b"#, options: .regularExpression) == nil
+                else { return nil }
+                let headers = #"(?i)\b((?:set-cookie|cookie|authorization|x-apple-[\w-]+|scnt)[ \t]*[:=][ \t]*)[^\r\n]+"#
+                let name = #"(?:[\w-]*token|password|secret|session[-_]?id|(?:verification|security)[-_ ]?code)"#
+                let secrets = #"(?i)(\b(?:bearer|basic)[ \t]+|\b\#(name)["']?[ \t]*[:=][ \t]*)(?:"[^"]*"|'[^']*'|[^\s,;&]+)"#
+                return text
+                    .replacingOccurrences(of: headers, with: "$1[redacted]", options: .regularExpression)
+                    .replacingOccurrences(of: secrets, with: "$1[redacted]", options: .regularExpression)
+            }
+        }
+
+        init(
+            for request: URLRequest, in session: URLSession, operation: String,
+            accepting additionalStatus: Int? = nil, delegate: (any URLSessionTaskDelegate)? = nil
+        ) async throws {
+            self.operation = operation
+            let response: URLResponse
+            do {
+                (data, response) = try await session.data(for: request, delegate: delegate)
+            } catch {
+                try Task.checkCancellation()
+                throw (error as NSError).appleServiceFailure(operation)
+            }
+            guard let http = response as? HTTPURLResponse else {
+                throw HostCommands.Failure(message: "\(operation): Expected HTTP, received \(type(of: response))")
+            }
+            self.http = http
+            let accepted = (200 ..< 300).contains(http.statusCode) || http.statusCode == additionalStatus
+            // Apple Account reports serviceErrors, while Developer downloads use resultCode and resultString.
+            var errors: [ServiceError] = []
+            if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                for key in ["serviceErrors", "errors"] {
+                    if let entries = json[key] as? [[String: Any]] { errors += entries.compactMap { ServiceError($0) } }
+                }
+                if let fields = json["error"] as? [String: Any], let error = ServiceError(fields, context: json) {
+                    errors.append(error)
+                }
+                let errorText = (json["error"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let reportsError = (errorText?.isEmpty == false && errorText != "0") || (json["error"] as? NSNumber)?.boolValue == true
+                if reportsError || json["resultCode"] is Int || json["resultCode"] is String || (!accepted && errors.isEmpty),
+                   let error = ServiceError(json)
+                {
+                    errors.append(error)
+                }
+            } else if !accepted, (400 ... 599).contains(http.statusCode), http.mimeType == "text/plain" || http.mimeType == nil,
+                      let error = ServiceError(plainText: data)
+            {
+                errors.append(error)
+            }
+            self.errors = errors
+            succeeded = accepted && errors.isEmpty
+        }
+
+        var incorrectVerificationCode: Bool {
+            !errors.isEmpty && errors.allSatisfy { $0.code == String(Self.invalidSecurityCodeError) }
+        }
+
+        func failure(_ detail: String? = nil) -> HostCommands.Failure {
+            var message = "\(operation) (\(http.responseSummary))"
+            for error in errors where !error.message.isEmpty { message += "\n\(error.message)" }
+            if let detail { message += "\n\(detail)" }
+            return HostCommands.Failure(message: message)
+        }
+
+        func decode<Value: Decodable>(_ type: Value.Type) throws -> Value {
+            do {
+                return try JSONDecoder().decode(type, from: data)
+            } catch {
+                throw failure(error.diagnosticMessage)
+            }
+        }
     }
 
     nonisolated struct AppleDeveloperSignIn: Sendable {
@@ -21,17 +182,6 @@
         static let serviceURL = URL(string: "\(origin)/appleauth/auth")!
         /// Identifies developer.apple.com to the sign-in service.
         private static let widgetKey = "92f19b477c5c9be6ab17f3ec2b1b2b7db4d00a9a8c973e3d6c90dac08b91de71"
-
-        private struct ErrorResponse: Decodable {
-            struct ServiceError: Decodable, LocalizedError {
-                let code: String?
-                let message: String
-
-                var errorDescription: String? { message }
-            }
-
-            let serviceErrors: [ServiceError]
-        }
 
         private struct IncorrectVerificationCode: Error {}
 
@@ -57,31 +207,29 @@
         @discardableResult
         mutating func request(
             _ method: String, _ path: String, body: (any Encodable & Sendable)? = nil, hashcash: String? = nil
-        ) async throws -> (Data, HTTPURLResponse) {
+        ) async throws -> AppleServiceResponse {
             try Task.checkCancellation()
-            var request = URLRequest(url: URL(string: Self.serviceURL.absoluteString + path)!)
+            let url = URL(string: Self.serviceURL.absoluteString + path)!
+            var request = URLRequest(url: url)
             request.httpMethod = method
             request.allHTTPHeaderFields = headers
             if let body { request.httpBody = try JSONEncoder().encode(body) }
             if let hashcash { request.setValue(hashcash, forHTTPHeaderField: "X-Apple-HC") }
-            let (data, response) = try await session.data(for: request)
-            let http = response as! HTTPURLResponse
-            for name in ["scnt", "X-Apple-ID-Session-Id"] {
-                if let value = http.value(forHTTPHeaderField: name) { headers[name] = value }
-            }
             // A completed password exchange returns 409 when Apple requires a second factor.
-            if http.statusCode == 409, hashcash != nil { return (data, http) }
-            if !(200 ..< 300).contains(http.statusCode) {
-                let error = try? JSONDecoder().decode(ErrorResponse.self, from: data).serviceErrors.first
-                if method == "POST", path.hasSuffix("/securitycode"), http.statusCode == 400 || http.statusCode == 401,
-                   error?.code == nil || error?.code == "-21669"
-                {
+            let response = try await AppleServiceResponse(
+                for: request, in: session, operation: "Apple Developer sign-in \(method) \(url.path)",
+                accepting: hashcash == nil ? nil : 409
+            )
+            for name in ["scnt", "X-Apple-ID-Session-Id"] {
+                if let value = response.http.value(forHTTPHeaderField: name) { headers[name] = value }
+            }
+            guard response.succeeded else {
+                if method == "POST", path.hasSuffix("/securitycode"), response.incorrectVerificationCode {
                     throw IncorrectVerificationCode()
                 }
-                if let error { throw error }
-                try http.requireSuccess()
+                throw response.failure()
             }
-            return (data, http)
+            return response
         }
 
         @concurrent
@@ -138,7 +286,9 @@
                         }
                     }
                 }
-                guard status == kCCSuccess else { throw URLError(.badServerResponse) }
+                guard status == kCCSuccess else {
+                    throw HostCommands.Failure(message: "Apple Developer sign-in: CCKeyDerivationPBKDF returned \(status)")
+                }
                 return key
             }
         }
@@ -153,17 +303,17 @@
 
         private mutating func authenticate(_ credentials: (account: String, password: String)) async throws -> Bool {
             let account = credentials.account
-            let (result, _) = try await request("POST", "/federate", body: Account(accountName: account))
-            if try JSONDecoder().decode(Federation.self, from: result).federated {
+            let result = try await request("POST", "/federate", body: Account(accountName: account))
+            if try result.decode(Federation.self).federated {
                 throw UnsupportedAuthentication()
             }
 
-            let (_, response) = try await request("GET", "/signin?widgetKey=\(Self.widgetKey)")
+            let response = try await request("GET", "/signin?widgetKey=\(Self.widgetKey)")
             let stamp = try Self.hashcash(for: response)
             let client = SRPClient(configuration: SRPConfiguration<SHA256>(.N2048))
             let keys = client.generateKeys()
-            let (data, _) = try await request("POST", "/signin/init", body: Start(accountName: account, a: Data(keys.public.bytes)))
-            let challenge = try JSONDecoder().decode(Challenge.self, from: data)
+            let start = try await request("POST", "/signin/init", body: Start(accountName: account, a: Data(keys.public.bytes)))
+            let challenge = try start.decode(Challenge.self)
             let serverKey = SRPKey(Array(challenge.b))
             let salt = Array(challenge.salt)
             let secret = try client.calculateSharedSecret(
@@ -173,18 +323,20 @@
                 username: account, salt: salt, clientPublicKey: keys.public, serverPublicKey: serverKey, sharedSecret: secret
             )
             let m2 = client.calculateServerProof(clientPublicKey: keys.public, clientProof: m1, sharedSecret: secret)
-            let (_, completion) = try await request(
+            let completion = try await request(
                 "POST", "/signin/complete?isRememberMeEnabled=false",
                 body: Proof(accountName: account, c: challenge.c, m1: Data(m1), m2: Data(m2)), hashcash: stamp
             )
-            return completion.statusCode == 409
+            return completion.http.statusCode == 409
         }
 
-        private static func hashcash(for response: HTTPURLResponse) throws -> String {
-            guard let challenge = response.value(forHTTPHeaderField: "X-Apple-HC-Challenge"),
-                  let bits = response.value(forHTTPHeaderField: "X-Apple-HC-Bits").flatMap(Int.init),
+        private static func hashcash(for response: AppleServiceResponse) throws -> String {
+            guard let challenge = response.http.value(forHTTPHeaderField: "X-Apple-HC-Challenge"), !challenge.isEmpty else {
+                throw response.failure("Missing X-Apple-HC-Challenge")
+            }
+            guard let bits = response.http.value(forHTTPHeaderField: "X-Apple-HC-Bits").flatMap(Int.init),
                   (0 ..< UInt32.bitWidth).contains(bits)
-            else { throw URLError(.badServerResponse) }
+            else { throw response.failure("Missing or invalid X-Apple-HC-Bits") }
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.timeZone = TimeZone(secondsFromGMT: 0)
@@ -198,11 +350,11 @@
                 let first = digest.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).bigEndian }
                 if first.leadingZeroBitCount == bits { return stamp }
             }
-            throw URLError(.badServerResponse)
+            throw response.failure("Hashcash counter exhausted")
         }
 
         private struct VerificationOptions: Decodable {
-            let trustedPhoneNumbers: [TrustedPhoneNumber]?
+            let trustedPhoneNumbers: [TrustedPhoneNumber]
             let noTrustedDevices: Bool?
         }
 
@@ -212,26 +364,35 @@
             let mode = "sms"
         }
 
-        private mutating func sendSMS(to phones: [TrustedPhoneNumber], using prompt: any AppleDeveloperPrompt) async throws -> SMSVerification {
+        private mutating func sendSMS(
+            to phones: [TrustedPhoneNumber], using prompt: any AppleDeveloperPrompt
+        ) async throws -> (request: SMSVerification, phone: TrustedPhoneNumber) {
             let phone = phones.count == 1 ? phones[0] : try await prompt.choosePhoneNumber(phones)
             let sms = SMSVerification(phoneNumber: ["id": phone.id])
             try await request("PUT", "/verify/phone", body: sms)
-            return sms
+            return (sms, phone)
         }
 
         private mutating func verify(using prompt: any AppleDeveloperPrompt) async throws {
-            let (data, _) = try await request("GET", "")
-            let options = try JSONDecoder().decode(VerificationOptions.self, from: data)
-            guard let phones = options.trustedPhoneNumbers else { throw UnsupportedAuthentication() }
-            var sms: SMSVerification?
+            let response = try await request("GET", "")
+            let options = try response.decode(VerificationOptions.self)
+            let phones = options.trustedPhoneNumbers
+            var sms: (request: SMSVerification, phone: TrustedPhoneNumber)?
             if options.noTrustedDevices == true {
                 guard !phones.isEmpty else { throw UnsupportedAuthentication() }
                 // Apple sends a code automatically when the only option is a single phone.
-                sms = phones.count == 1 ? SMSVerification(phoneNumber: ["id": phones[0].id]) : try await sendSMS(to: phones, using: prompt)
+                if phones.count == 1 {
+                    sms = (SMSVerification(phoneNumber: ["id": phones[0].id]), phones[0])
+                } else {
+                    sms = try await sendSMS(to: phones, using: prompt)
+                }
             }
             var incorrect = false
             while true {
                 try Task.checkCancellation()
+                if !incorrect {
+                    try await prompt.verificationCodeSent(to: sms?.phone)
+                }
                 let action = try await prompt.verificationCode(allowSMS: sms == nil && !phones.isEmpty, incorrect: incorrect)
                 incorrect = false
                 switch action {
@@ -239,15 +400,15 @@
                     sms = try await sendSMS(to: phones, using: prompt)
                 case .resend:
                     if let sms {
-                        try await request("PUT", "/verify/phone", body: sms)
+                        try await request("PUT", "/verify/phone", body: sms.request)
                     } else {
                         try await request("PUT", "/verify/trusteddevice/securitycode")
                     }
                 case let .code(code):
                     do {
-                        if var sms {
-                            sms.securityCode = ["code": code]
-                            try await request("POST", "/verify/phone/securitycode", body: sms)
+                        if var request = sms?.request {
+                            request.securityCode = ["code": code]
+                            try await self.request("POST", "/verify/phone/securitycode", body: request)
                         } else {
                             try await request("POST", "/verify/trusteddevice/securitycode", body: ["securityCode": ["code": code]])
                         }

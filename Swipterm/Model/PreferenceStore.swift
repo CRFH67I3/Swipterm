@@ -1,6 +1,5 @@
 import Foundation
 import GRDB
-import os
 
 final nonisolated class PreferenceStore: Sendable {
     private struct Item: Codable, FetchableRecord, PersistableRecord {
@@ -17,7 +16,12 @@ final nonisolated class PreferenceStore: Sendable {
     }
 
     func value<T: Decodable>(_ type: T.Type, for name: String) -> T? {
-        try! read(type, for: name)
+        do {
+            return try read(type, for: name)
+        } catch {
+            AppDatabase.report(error)
+            return nil
+        }
     }
 
     func read<T: Decodable>(_ type: T.Type, for name: String) throws -> T? {
@@ -25,26 +29,25 @@ final nonisolated class PreferenceStore: Sendable {
         do {
             return try JSONDecoder().decode(type, from: item.data)
         } catch {
-            AppDatabase.logger.error("remove unreadable preference \(name, privacy: .public): \(error, privacy: .public)")
-            try update(nil, for: name)
-            return nil
+            throw CocoaError(.coderReadCorrupt, userInfo: [
+                NSLocalizedDescriptionKey: name,
+                NSUnderlyingErrorKey: error,
+            ])
         }
     }
 
-    func set(_ value: some Encodable, for name: String) {
-        try! update(value, for: name)
-    }
-
-    func remove(_ name: String) {
-        try! update(nil, for: name)
-    }
-
     func update(_ value: (any Encodable)?, for name: String) throws {
+        try database.write { db in
+            try Self.update(value, for: name, in: db)
+        }
+    }
+
+    static func update(_ value: (any Encodable)?, for name: String, in db: Database) throws {
         if let value {
             let data = try JSONEncoder().encode(value)
-            try database.write { try Item(name: name, data: data).save($0) }
+            try Item(name: name, data: data).save(db)
         } else {
-            _ = try database.write { try Item.deleteOne($0, key: name) }
+            _ = try Item.deleteOne(db, key: name)
         }
     }
 }

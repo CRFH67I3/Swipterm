@@ -199,17 +199,17 @@ nonisolated struct HostCommands: Sendable {
 
     func register(on runtime: any ContainerRuntime) async throws {
         let fileSystem = runtime.fileSystem
-        try await runtime.registerCommand(named: "swipterm") { invocation in
+        try await runtime.registerHostCommand(named: "swipterm") { invocation in
             try await run(Invocation(invocation, fileSystem: fileSystem))
         }
         for name in ["open", "xdg-open"] {
-            try await runtime.registerCommand(named: name) { invocation in
+            try await runtime.registerHostCommand(named: name) { invocation in
                 try await handleOpen(Invocation(invocation, fileSystem: fileSystem), arguments: invocation.arguments[...], commandName: name, strictHelp: false)
             }
         }
         #if DEBUG || SIDELOAD
             if platform == .macOS {
-                try await runtime.registerCommand(named: "/usr/local/libexec/swipterm-tool") { invocation in
+                try await runtime.registerHostCommand(named: "/usr/local/libexec/swipterm-tool") { invocation in
                     try await requestToolInstallation(invocation)
                 }
             }
@@ -307,19 +307,17 @@ nonisolated struct HostCommands: Sendable {
                 return 2
             }
             switch arguments.first {
-            case nil, "on":
+            case nil, "on", "off":
                 do {
-                    try await location.enableCaffeinateFromCommand()
+                    if arguments.first == "off" {
+                        try await location.setCaffeinateEnabled(false)
+                    } else {
+                        try await location.enableCaffeinateFromCommand()
+                    }
                     return 0
-                } catch is CancellationError {
-                    return 1
                 } catch {
-                    try await invocation.standardError.write(Data("swipterm caffeinate: \(error.localizedDescription)\n".utf8))
-                    return 1
+                    return await invocation.standardError.report(error, for: "swipterm caffeinate")
                 }
-            case "off":
-                await location.setCaffeinateEnabled(false)
-                return 0
             case "status":
                 let enabled = await MainActor.run { settings.isCaffeinateEnabled && location.isKeepingBackgroundAlive }
                 try await invocation.standardOutput.write(Data((enabled ? "enabled\n" : "disabled\n").utf8))
@@ -382,13 +380,13 @@ nonisolated struct HostCommands: Sendable {
         }
         let words = index < arguments.endIndex ? Array(arguments[index...]) : [""]
         if words.first == "font" {
-            await fonts.bootstrap()
+            try? await fonts.bootstrap()
         }
         let needsSystemFonts = words.count >= 2 && words[0] == "font" && words[1] == "use"
         #if DEBUG || SIDELOAD
             let needsXcodeAccounts = words.count >= 4 && words[0] == "xcode" && words[1] == "account"
                 && (words[2] == "login" || words[2] == "logout")
-            let xcodeAccounts = needsXcodeAccounts ? await xcodeAccountCompletionNames() : []
+            let xcodeAccounts = needsXcodeAccounts ? (try? await xcode.accounts()) ?? [] : []
             let xcodeVersions = await xcodeVersionCompletions(for: words)
             let tools = await selectCompletions(words)
         #else
@@ -634,11 +632,8 @@ nonisolated struct HostCommands: Sendable {
             return 0
         } catch let error as POSIXError where error.code == .EPIPE {
             return 0
-        } catch is CancellationError {
-            return 1
         } catch {
-            try await invocation.standardError.write(Data("swipterm location: \(error.localizedDescription)\n".utf8))
-            return 1
+            return await invocation.standardError.report(error, for: "swipterm location")
         }
     }
 

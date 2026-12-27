@@ -6,7 +6,7 @@ struct ReorderableSessionStack<Content: View>: View {
     let sessionManager: TerminalSessionManager
     let axis: Axis
     let spacing: CGFloat
-    var edgeScroller: TabEdgeScroller? = nil
+    var edgeScroller: TabEdgeScroller?
     @ViewBuilder let content: (TerminalSession) -> Content
     @Environment(\.layoutDirection) private var layoutDirection
 
@@ -113,7 +113,11 @@ nonisolated struct SessionDrag: Codable {
     var itemProvider: NSItemProvider {
         let provider = NSItemProvider()
         provider.registerDataRepresentation(forTypeIdentifier: Self.contentType.identifier, visibility: .ownProcess) { completion in
-            completion(try! JSONEncoder().encode(self), nil)
+            do {
+                try completion(JSONEncoder().encode(self), nil)
+            } catch {
+                completion(nil, error)
+            }
             return nil
         }
         return provider
@@ -123,16 +127,26 @@ nonisolated struct SessionDrag: Codable {
     static func load(from providers: [NSItemProvider], completion: @escaping @MainActor (Set<UUID>) -> Void) {
         var pending = providers.count
         var dragged = Set<UUID>()
-        let receive: @MainActor @Sendable (SessionDrag) -> Void = { item in
-            dragged.insert(item.id)
-            pending -= 1
-            guard pending == 0 else { return }
-            completion(dragged)
+        let receive: @MainActor @Sendable (Result<SessionDrag, any Error>) -> Void = { result in
+            switch result {
+            case let .success(item):
+                dragged.insert(item.id)
+                pending -= 1
+                if pending == 0 {
+                    completion(dragged)
+                }
+            case let .failure(error):
+                AlertState.report(String(localized: "Couldn’t Move Session"), error: error)
+            }
         }
         for provider in providers {
-            _ = provider.loadDataRepresentation(forTypeIdentifier: contentType.identifier) { data, _ in
-                let item = try! JSONDecoder().decode(SessionDrag.self, from: data!)
-                Task { @MainActor in receive(item) }
+            _ = provider.loadDataRepresentation(forTypeIdentifier: contentType.identifier) { data, error in
+                let result = Result {
+                    if let error { throw error }
+                    guard let data else { throw CocoaError(.fileReadUnknown) }
+                    return try JSONDecoder().decode(SessionDrag.self, from: data)
+                }
+                Task { @MainActor in receive(result) }
             }
         }
     }
