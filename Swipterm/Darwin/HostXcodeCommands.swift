@@ -266,7 +266,7 @@
             try await xcode.refresh()
             let installed = await xcode.installed
             var matches = installed.filter { [$0.version, $0.build].contains(version) }
-            if matches.isEmpty, version.contains("-"), let release = try? await XcodeRelease.available().first(where: { $0.id == version }) {
+            if matches.isEmpty, version.contains("-"), let release = try await XcodeRelease.available().first(where: { $0.id == version }) {
                 matches = installed.filter { $0.build == release.build }
             }
             guard let match = matches.first else {
