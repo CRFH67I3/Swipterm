@@ -519,7 +519,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -e\naa archive -d \"$SCRIPT_INPUT_FILE_0\" -o \"$SCRIPT_OUTPUT_FILE_0\" -a lzfse -exclude-field uid,gid,xat,acl\ncp \"$SCRIPT_INPUT_FILE_1\" \"$SCRIPT_OUTPUT_FILE_1\"\n";
+			shellScript = "set -eo pipefail\nexport PATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin\"\naa archive -d \"$SCRIPT_INPUT_FILE_0\" -a raw -exclude-field uid,gid,xat,acl | xz -T1 -8e -c > \"$SCRIPT_OUTPUT_FILE_0\"\ncp \"$SCRIPT_INPUT_FILE_1\" \"$SCRIPT_OUTPUT_FILE_1\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
