@@ -441,6 +441,11 @@ final class ContainerStore {
         return archiveURL
     }
 
+    @concurrent
+    nonisolated static func installedKernels(for id: String) async throws -> [String] {
+        try LinuxRootImage.installedKernels(at: rootURL(for: id, platform: .linux))
+    }
+
     func readiness(of container: Container, linux: LinuxContainerConfiguration) async throws -> ContainerReadiness {
         guard occupancy(of: container.id) == nil, container.id != activeContainerID else {
             throw ContainerError.busy(container.metadata.name)

@@ -599,20 +599,9 @@ nonisolated extension HostCommands {
             return active
         }
         var linux = try Self.requireLinux(container)
-        let containerID = container.id
-        let installedKernels = await Task.detached {
-            (try? LinuxRootImage.installedKernels(at: ContainerStore.rootURL(for: containerID, platform: .linux))) ?? []
-        }.value
-
         if positional.count <= 1 {
-            let resolved = linux.effectiveKernel.resolved(in: installedKernels)
-            if resolved != linux.effectiveKernel {
-                linux.kernel = resolved
-                container.metadata.configuration = .linux(linux)
-                let updated = container
-                await MainActor.run { store.update(updated) }
-            }
-            let currentName = switch resolved {
+            let installedKernels = try await ContainerStore.installedKernels(for: container.id)
+            let currentName = switch linux.effectiveKernel.resolved(in: installedKernels) {
             case .swipterm: "swipterm"
             case .container: "container"
             case let .release(release): release
@@ -632,19 +621,21 @@ nonisolated extension HostCommands {
 
         let selection = positional[1]
         let targetKernel: ContainerKernel
-        switch selection {
-        case "swipterm":
+        if selection == "swipterm" {
             targetKernel = .swipterm
-        case "container":
-            guard !installedKernels.isEmpty else {
-                throw Failure(message: "no Linux kernel is installed in \(container.metadata.name)")
+        } else {
+            let installedKernels = try await ContainerStore.installedKernels(for: container.id)
+            if selection == "container" {
+                guard !installedKernels.isEmpty else {
+                    throw Failure(message: "no Linux kernel is installed in \(container.metadata.name)")
+                }
+                targetKernel = .container
+            } else {
+                guard installedKernels.contains(selection) else {
+                    throw Failure(message: "kernel \(selection) is not installed in \(container.metadata.name)")
+                }
+                targetKernel = .release(selection)
             }
-            targetKernel = .container
-        default:
-            guard installedKernels.contains(selection) else {
-                throw Failure(message: "kernel \(selection) is not installed in \(container.metadata.name)")
-            }
-            targetKernel = .release(selection)
         }
 
         linux.kernel = targetKernel

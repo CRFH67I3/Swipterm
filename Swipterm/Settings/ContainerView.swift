@@ -1,6 +1,5 @@
 import Perception
 import SwiftUI
-import SwiptermKit
 
 struct ContainerView: View {
     let container: Container
@@ -66,7 +65,7 @@ struct ContainerView: View {
                 }
                 if let linux = container.metadata.linux {
                     Section("Configuration") {
-                        let selectedKernel = linux.effectiveKernel
+                        let selectedKernel = installedKernels.map { linux.effectiveKernel.resolved(in: $0) } ?? linux.effectiveKernel
                         Picker("Kernel", selection: Binding {
                             selectedKernel
                         } set: { kernel in
@@ -80,6 +79,8 @@ struct ContainerView: View {
                                         Text(verbatim: release).tag(ContainerKernel.release(release))
                                     }
                                 }
+                            } else if case let .release(release) = selectedKernel {
+                                Text(verbatim: release).tag(selectedKernel)
                             }
                         }
                         .disabled(installedKernels == nil)
@@ -155,17 +156,12 @@ struct ContainerView: View {
             }
             .alert(isPresentingExportAlert || isSavingArchive ? .constant(nil) : $alert)
             .task {
-                guard var linux = container.metadata.linux else { return }
-                let kernels = await Task.detached(priority: .utility) {
-                    (try? LinuxRootImage.installedKernels(at: ContainerStore.rootURL(for: container.id, platform: .linux))) ?? []
-                }.value
-                installedKernels = kernels
-                let kernel = linux.effectiveKernel.resolved(in: kernels)
-                if kernel != linux.effectiveKernel {
-                    linux.kernel = kernel
-                    var updated = container
-                    updated.metadata.configuration = .linux(linux)
-                    store.update(updated)
+                guard container.metadata.linux != nil else { return }
+                do {
+                    installedKernels = try await ContainerStore.installedKernels(for: container.id)
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    alert = AlertState(String(localized: "Kernel"), errorMessage: error.localizedDescription)
                 }
             }
         }

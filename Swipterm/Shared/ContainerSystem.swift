@@ -617,15 +617,13 @@ final class ContainerSystem {
         generation: UInt64
     ) async {
         var selectedKernel = kernel ?? linux.effectiveKernel
-        if case .release = selectedKernel {
-            let root = ContainerStore.rootURL(for: container.id, platform: .linux)
-            let releases = await Task.detached { (try? LinuxRootImage.installedKernels(at: root)) ?? [] }.value
-            guard self.generation == generation else { return }
-            selectedKernel = selectedKernel.resolved(in: releases)
-        }
-        let runtimeKernel = selectedKernel.runtimeKernel
         do {
-            try await bootRoot(container, kernel: runtimeKernel, generation: generation)
+            if case .release = selectedKernel {
+                let releases = try await ContainerStore.installedKernels(for: container.id)
+                guard self.generation == generation else { return }
+                selectedKernel = selectedKernel.resolved(in: releases)
+            }
+            try await bootRoot(container, kernel: selectedKernel.runtimeKernel, generation: generation)
             store.runtime = runtime?.linux
             state = .running
             startUsageSampling()
@@ -636,6 +634,7 @@ final class ContainerSystem {
             console = ConsoleBuffer()
             await shutDownDetachedRuntime()
             guard self.generation == generation else { return }
+            let runtimeKernel = selectedKernel.runtimeKernel
             let alternatives = await Task.detached { Self.kernelAlternatives(in: container, excluding: runtimeKernel) }.value
             guard self.generation == generation else { return }
             state = .failed(BootFailure(platform: .linux, message: error.localizedDescription, kernelAlternatives: alternatives))
