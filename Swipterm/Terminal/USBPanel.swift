@@ -136,8 +136,6 @@ struct USBPanel: View {
         Task {
             do {
                 try await monitor.attach(device)
-            } catch USBError.localNetworkDenied {
-                alert = .noLocalNetworkAccess
             } catch {
                 alert = AlertState(String(localized: "Couldn’t Attach Device"), errorMessage: USBMonitor.describe(error))
             }
@@ -236,8 +234,6 @@ private struct USBServersView: View {
         Task {
             do {
                 try await monitor.reconnectServer(address)
-            } catch USBError.localNetworkDenied {
-                alert = .noLocalNetworkAccess
             } catch {
                 showFailure(USBMonitor.describe(error), of: address)
             }
@@ -347,8 +343,6 @@ private struct USBAddServerView: View {
             do {
                 try await monitor.addServer(address)
                 dismiss()
-            } catch USBError.localNetworkDenied {
-                alert = .noLocalNetworkAccess
             } catch {
                 alert = AlertState(String(localized: "Couldn’t Add Server"), errorMessage: USBMonitor.describe(error))
             }
