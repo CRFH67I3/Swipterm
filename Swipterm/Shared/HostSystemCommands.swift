@@ -459,7 +459,7 @@ nonisolated extension HostCommands {
                 var rows = [["PROCESS", "ENERGY", "FG CPU", "BG CPU", "SHARE"]]
                 for item in snapshot.processes {
                     rows.append([
-                        item.process,
+                        item.process.isEmpty ? "-" : item.process,
                         Self.formatEnergyCLI(item.energyNanojoules),
                         Self.formatDurationCLI(item.foregroundCPUMicroseconds),
                         Self.formatDurationCLI(item.backgroundCPUMicroseconds),

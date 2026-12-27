@@ -84,7 +84,7 @@ struct PowerUsageView: View {
                         ForEach(snapshot.processes) { item in
                             HStack(alignment: .center, spacing: 12) {
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(verbatim: item.process)
+                                    (item.process.isEmpty ? Text("Unknown") : Text(verbatim: item.process))
                                         .lineLimit(1)
                                     Text(verbatim: Self.processSubtitle(for: item))
                                         .font(.caption)
