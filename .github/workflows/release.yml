@@ -28,7 +28,7 @@ jobs:
           source .github/github.sh
           retry gh release download nightly -D build --clobber \
             -p Swipterm.ipa -p Swipterm.tipa -p Swipterm-iphoneos-arm64.deb -p Swipterm-iphoneos-arm64e.deb \
-            -p Swipterm-iOS.dSYMs.zip -p metadata.json -p icon.png
+            -p Swipterm-iOS.dSYMs.zip -p metadata.json
           go run ./internal/cmd/ci verify_nightly
           TAG=v$(jq -r .version build/metadata.json)
           DRAFT=$(retry drafts "$TAG")
@@ -45,6 +45,6 @@ jobs:
           go run ./internal/cmd/ci restamp_debs
           go run ./internal/cmd/ci metadata
           retry gh release create "$TAG" --draft --target "$(git rev-parse HEAD)" --notes "$NOTES" \
-            build/Swipterm.ipa build/Swipterm.tipa build/Swipterm-iphoneos-arm64.deb build/Swipterm-iphoneos-arm64e.deb build/Swipterm-iOS.dSYMs.zip build/metadata.json build/icon.png
+            build/Swipterm.ipa build/Swipterm.tipa build/Swipterm-iphoneos-arm64.deb build/Swipterm-iphoneos-arm64e.deb build/Swipterm-iOS.dSYMs.zip build/metadata.json
         env:
           GH_TOKEN: ${{ github.token }}

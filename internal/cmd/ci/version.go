@@ -86,7 +86,7 @@ func calculateVersion(ctx context.Context) {
 		if err != nil {
 			log.Fatal(err)
 		}
-		if os.Getenv("GITHUB_EVENT_NAME") == "workflow_dispatch" && released.Version == version &&
+		if released.Version == version &&
 			released.Commit != "" && fetchNightly(released.Commit) && sameApp(released.Commit, "HEAD") {
 			appChanged = false
 		}

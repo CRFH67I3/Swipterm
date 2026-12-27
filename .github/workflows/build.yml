@@ -1,11 +1,19 @@
 name: Build
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  XCODE_SHA256: c04a30720cd197c880d288b67346fccc023b634e8106d0053c4f115c22db745d
 
 jobs:
   calculate_version:
@@ -13,9 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       app_changed: ${{ steps.outputs.outputs.app_changed }}
-      app_store: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATES_P12 != '' }}
       build_number: ${{ steps.outputs.outputs.build_number }}
-      testflight_version: ${{ steps.outputs.outputs.testflight_version }}
       version: ${{ steps.outputs.outputs.version }}
     steps:
       - name: Checkout
@@ -34,126 +40,11 @@ jobs:
           ASC_KEY: ${{ secrets.ASC_KEY }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           GH_TOKEN: ${{ github.token }}
-  build_ios:
-    name: Build iOS (App Store)
-    if: false && needs.calculate_version.outputs.app_changed == 'true' && needs.calculate_version.outputs.app_store == 'true'
-    runs-on: xcode-27
-    needs:
-      - calculate_version
-    steps:
-      - name: Checkout
-        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
-        with:
-          fetch-depth: 1
-      - name: Select Xcode
-        run: .github/select_xcode.sh
-      - name: Setup Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Cache Go modules
-        uses: actions/cache@v4
-        with:
-          path: ~/go/pkg/mod
-          key: go-mod-${{ hashFiles('go.sum') }}
-          restore-keys: go-mod-
-      - name: Install Apple provisioning profiles
-        run: |-
-          PROFILES_ZIP_PATH=$RUNNER_TEMP/AppleProvisioningProfiles.zip
-          echo -n "$APPLE_PROVISIONING_PROFILES" | base64 --decode -o "$PROFILES_ZIP_PATH"
-          PROFILES_PATH="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
-          mkdir -p "$PROFILES_PATH"
-          unzip -o -q "$PROFILES_ZIP_PATH" -d "$PROFILES_PATH"
-        env:
-          APPLE_PROVISIONING_PROFILES: ${{ secrets.APPLE_PROVISIONING_PROFILES }}
-      - name: Setup Apple certificates
-        run: |-
-          KEYCHAIN_PATH=$RUNNER_TEMP/apple-signing.keychain-db
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          echo -n "$APPLE_DEVELOPMENT_CERTIFICATES_P12" | base64 --decode -o "$RUNNER_TEMP/AppleDevelopment.p12"
-          echo -n "$APPLE_DISTRIBUTION_CERTIFICATES_P12" | base64 --decode -o "$RUNNER_TEMP/AppleDistribution.p12"
-          security import "$RUNNER_TEMP/AppleDevelopment.p12" -P "$APPLE_DEVELOPMENT_P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-          security import "$RUNNER_TEMP/AppleDistribution.p12" -P "$APPLE_DISTRIBUTION_P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security list-keychains -d user -s "$KEYCHAIN_PATH"
-          security default-keychain -d user -s "$KEYCHAIN_PATH"
-          security find-identity -v -p codesigning "$KEYCHAIN_PATH"
-        env:
-          APPLE_DEVELOPMENT_CERTIFICATES_P12: ${{ secrets.APPLE_DEVELOPMENT_CERTIFICATES_P12 }}
-          APPLE_DEVELOPMENT_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPMENT_P12_PASSWORD }}
-          APPLE_DISTRIBUTION_CERTIFICATES_P12: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATES_P12 }}
-          APPLE_DISTRIBUTION_P12_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_P12_PASSWORD }}
-          KEYCHAIN_PASSWORD: ${{ secrets.APPLE_KEYCHAIN_PASSWORD }}
-      - name: Setup App Store Connect key
-        run: |-
-          ASC_PRIVATE_KEYS_DIR=$RUNNER_TEMP/private_keys
-          mkdir -p "$ASC_PRIVATE_KEYS_DIR"
-          ASC_KEY_PATH=$ASC_PRIVATE_KEYS_DIR/ApiKey_$ASC_KEY_ID.p8
-          echo -n "$ASC_KEY" | base64 --decode -o "$ASC_KEY_PATH"
-          {
-            echo "API_PRIVATE_KEYS_DIR=$ASC_PRIVATE_KEYS_DIR"
-            echo "ASC_KEY_PATH=$ASC_KEY_PATH"
-            echo "ASC_KEY_ID=$ASC_KEY_ID"
-          } >> "$GITHUB_ENV"
-        env:
-          ASC_KEY: ${{ secrets.ASC_KEY }}
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-      - name: Get Xcode version
-        id: xcode
-        run: echo "build=$(xcodebuild -version | tail -1 | cut -d ' ' -f 3)" >> "$GITHUB_OUTPUT"
-      - name: Cache Swift packages
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/SourcePackages
-          key: spm-${{ steps.xcode.outputs.build }}-${{ hashFiles('Swipterm.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-          restore-keys: spm-${{ steps.xcode.outputs.build }}-
-      - name: Cache Swift compilation
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/CompilationCache
-          key: swift-app-store-${{ steps.xcode.outputs.build }}-${{ hashFiles('Swipterm/**', 'Swipterm.xcodeproj/**') }}
-          restore-keys: swift-app-store-${{ steps.xcode.outputs.build }}-
-      - name: Calculate project versions
-        run: |-
-          PROJECT_VERSION=$(go run ./internal/cmd/ci next_project_version "${{ needs.calculate_version.outputs.version }}")
-          TESTFLIGHT_PROJECT_VERSION=$(go run ./internal/cmd/ci next_project_version "${{ needs.calculate_version.outputs.testflight_version }}")
-          echo "PROJECT_VERSION=$PROJECT_VERSION"
-          echo "TESTFLIGHT_PROJECT_VERSION=$TESTFLIGHT_PROJECT_VERSION"
-          {
-            echo "PROJECT_VERSION=$PROJECT_VERSION"
-            echo "TESTFLIGHT_PROJECT_VERSION=$TESTFLIGHT_PROJECT_VERSION"
-          } >> "$GITHUB_ENV"
-      - name: Build App Store
-        run: make archive_ios export_ios
-        env:
-          XCODEBUILD_FLAGS: -clonedSourcePackagesDirPath ${{ runner.temp }}/SourcePackages MARKETING_VERSION=${{ needs.calculate_version.outputs.version }} CURRENT_PROJECT_VERSION=${{ env.PROJECT_VERSION }} COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH=${{ runner.temp }}/CompilationCache COMPILATION_CACHE_LIMIT_SIZE=2G
-      - name: Upload App Store build
-        run: |-
-          xcrun altool --upload-app \
-            -f build/Swipterm-iOS/*.ipa \
-            -t ios \
-            --api-key "$ASC_KEY_ID" \
-            --api-issuer 00000000-0000-0000-0000-000000000000
-      - name: Build TestFlight
-        run: make archive_ios export_ios
-        env:
-          XCODEBUILD_FLAGS: -clonedSourcePackagesDirPath ${{ runner.temp }}/SourcePackages MARKETING_VERSION=${{ needs.calculate_version.outputs.testflight_version }} CURRENT_PROJECT_VERSION=${{ env.TESTFLIGHT_PROJECT_VERSION }} SWIPTERM_BUILD_CONDITION=TESTFLIGHT COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH=${{ runner.temp }}/CompilationCache COMPILATION_CACHE_LIMIT_SIZE=2G
-      - name: Upload TestFlight build
-        run: |-
-          xcrun altool --upload-app \
-            -f build/Swipterm-iOS/*.ipa \
-            -t ios \
-            --api-key "$ASC_KEY_ID" \
-            --api-issuer 00000000-0000-0000-0000-000000000000
-      - name: Publish to TestFlight
-        run: go run ./internal/cmd/ci publish_testflight "${{ needs.calculate_version.outputs.testflight_version }}" "$TESTFLIGHT_PROJECT_VERSION"
   build_ios_ipa:
     name: Build iOS (IPA)
     if: needs.calculate_version.outputs.app_changed == 'true'
-    runs-on: blacksmith-6vcpu-macos-27
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
     needs:
       - calculate_version
     steps:
@@ -161,51 +52,66 @@ jobs:
         uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5
         with:
           fetch-depth: 1
-      - name: Select Xcode
-        run: .github/select_xcode.sh
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache: false
-      - name: Cache Go modules
-        uses: actions/cache@v4
-        with:
-          path: ~/go/pkg/mod
-          key: go-mod-${{ hashFiles('go.sum') }}
-          restore-keys: go-mod-
-      - name: Get Xcode version
-        id: xcode
-        run: echo "build=$(xcodebuild -version | tail -1 | cut -d ' ' -f 3)" >> "$GITHUB_OUTPUT"
+      - name: Build packaging tool
+        run: GOOS=darwin GOARCH=arm64 go build -o build/ci ./internal/cmd/ci
       - name: Cache Swift packages
+        id: packages
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/SourcePackages
-          key: spm-${{ steps.xcode.outputs.build }}-${{ hashFiles('Swipterm.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-          restore-keys: spm-${{ steps.xcode.outputs.build }}-
-      - name: Cache Swift compilation
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/CompilationCache
-          key: swift-ios-${{ steps.xcode.outputs.build }}-${{ hashFiles('Swipterm/**', 'Swipterm.xcodeproj/**') }}
-          restore-keys: swift-ios-${{ steps.xcode.outputs.build }}-
+          path: build/SourcePackages
+          key: spm-${{ env.XCODE_SHA256 }}-${{ hashFiles('Swipterm.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
       - name: Cache asset catalog
         uses: actions/cache@v4
         with:
           path: build/Assets.car
-          key: assets-ios-${{ steps.xcode.outputs.build }}-${{ hashFiles('Swipterm/Resources/AppIcon.icon/**', 'Swipterm/Assets.xcassets/**', 'Swipterm.xcodeproj/project.pbxproj') }}
-      - name: Install XZ
-        run: command -v xz || brew install xz
+          key: assets-ios-${{ env.XCODE_SHA256 }}-${{ hashFiles('Swipterm/Resources/AppIcon.icon/**', 'Swipterm/Assets.xcassets/**', 'Swipterm.xcodeproj/project.pbxproj') }}
+      - name: Cache XZ
+        id: xz
+        uses: actions/cache@v4
+        with:
+          path: build/xz
+          key: xz-darwin-arm64-5.8.5
+      - name: Prepare XZ sources
+        if: steps.xz.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL --retry 3 https://github.com/tukaani-project/xz/releases/download/v5.8.5/xz-5.8.5.tar.gz -o build/xz.tar.gz
+          echo '7393bd41ebac79c9817547f27b599a55db5574978f5902453f5a9e6665fec789  build/xz.tar.gz' | sha256sum -c
+          tar -xzf build/xz.tar.gz -C build
       - name: Build
-        run: make archive_ios_ipa icon
-        env:
-          ASSETS_CAR: build/Assets.car
-          XCODEBUILD_FLAGS: -clonedSourcePackagesDirPath ${{ runner.temp }}/SourcePackages MARKETING_VERSION=${{ needs.calculate_version.outputs.version }} CURRENT_PROJECT_VERSION=${{ needs.calculate_version.outputs.build_number }} COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH=${{ runner.temp }}/CompilationCache COMPILATION_CACHE_LIMIT_SIZE=2G
-      - name: Package dSYMs
-        run: |-
-          ditto build/Swipterm-Sideload.xcarchive/dSYMs build/dSYMs/Sideload
-          ditto build/Swipterm-Jailbreak.xcarchive/dSYMs build/dSYMs/Jailbreak
-          ditto -c -k --keepParent build/dSYMs build/Swipterm-iOS.dSYMs.zip
+        id: xcode
+        uses: owngoal-dev/xcodebuild-linux-action-arm64@9330dd25b2eff6801d138036dacbc00ae6a6e3cd
+        with:
+          toolchain-sha256: ${{ env.XCODE_SHA256 }}
+          toolchain-extras-asset: ''
+          enable-network: 'false'
+          prepare-swiftpm: ${{ steps.packages.outputs.cache-hit != 'true' }}
+          timeout: '4200'
+          command: |-
+            set -e
+            if [ ! -x build/xz ]; then
+              (cd build/xz-5.8.5 && ./configure --quiet --disable-shared --disable-nls --disable-doc && make -s -j4)
+              cp build/xz-5.8.5/src/xz/xz build/xz
+            fi
+            mkdir -p /opt/homebrew/bin
+            cp build/xz /opt/homebrew/bin/
+            if [ -d build/SourcePackages ]; then
+              ln -s "$PWD/build/SourcePackages" /work/SourcePackages
+            fi
+            # iDroid fails to map the Clang CAS index when the second archive replays modules.
+            export XCODEBUILD_FLAGS="-quiet -clonedSourcePackagesDirPath /work/SourcePackages -disableAutomaticPackageResolution -skipPackageUpdates \
+              MARKETING_VERSION=${{ needs.calculate_version.outputs.version }} CURRENT_PROJECT_VERSION=${{ needs.calculate_version.outputs.build_number }} \
+              COMPILATION_CACHE_ENABLE_CACHING=NO"
+            make archive_ios_ipa CI_TOOL=build/ci ASSETS_CAR=build/Assets.car
+            ditto build/Swipterm-Sideload.xcarchive/dSYMs build/dSYMs/Sideload
+            ditto build/Swipterm-Jailbreak.xcarchive/dSYMs build/dSYMs/Jailbreak
+            ditto -c -k --keepParent build/dSYMs build/Swipterm-iOS.dSYMs.zip
+      - name: Save Swift packages for caching
+        if: steps.packages.outputs.cache-hit != 'true'
+        run: mv "${{ steps.xcode.outputs.root }}${{ steps.xcode.outputs.source-packages }}" build/
       - name: Upload build
         uses: actions/upload-artifact@v4
         with:
@@ -216,7 +122,6 @@ jobs:
             build/Swipterm-iphoneos-arm64.deb
             build/Swipterm-iphoneos-arm64e.deb
             build/Swipterm-iOS.dSYMs.zip
-            build/icon.png
           if-no-files-found: error
   publish_nightly:
     name: Publish nightly
@@ -256,7 +161,7 @@ jobs:
           git tag -f nightly "$GITHUB_SHA"
           retry git push -f origin refs/tags/nightly
           DRAFT=$(retry create_draft nightly-draft --prerelease --target "$GITHUB_SHA" --title "Nightly build" --notes "$NOTES" \
-            build/Swipterm.ipa build/Swipterm.tipa build/Swipterm-iphoneos-arm64.deb build/Swipterm-iphoneos-arm64e.deb build/Swipterm-iOS.dSYMs.zip build/metadata.json build/icon.png)
+            build/Swipterm.ipa build/Swipterm.tipa build/Swipterm-iphoneos-arm64.deb build/Swipterm-iphoneos-arm64e.deb build/Swipterm-iOS.dSYMs.zip build/metadata.json)
           if PREVIOUS=$(retry gh api "repos/$GITHUB_REPOSITORY/releases/tags/nightly" --jq .url); then
             retry delete "$PREVIOUS"
           fi
@@ -301,7 +206,6 @@ jobs:
       contents: read
     needs:
       - calculate_version
-      - build_ios
       - build_ios_ipa
     steps:
       - name: Checkout
