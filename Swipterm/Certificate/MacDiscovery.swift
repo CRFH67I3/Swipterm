@@ -98,21 +98,13 @@
         func start() {
             guard browser == nil else { return }
             browse()
-            search = Task {
-                try? await Task.sleep(seconds: Self.searchPresentationDelay)
-                guard !Task.isCancelled else { return }
-                hasSearched = true
-            }
         }
 
         func stop() {
             restart?.cancel()
             restart = nil
-            search?.cancel()
-            search = nil
             cancelBrowsing()
             state = .idle
-            hasSearched = false
         }
 
         private func browse() {
@@ -144,6 +136,9 @@
         }
 
         private func cancelBrowsing() {
+            search?.cancel()
+            search = nil
+            hasSearched = false
             computers.removeAll()
             browser?.cancel()
             browser = nil
@@ -176,6 +171,13 @@
             case .ready:
                 isReady = true
                 state = .browsing
+                search?.cancel()
+                hasSearched = false
+                search = Task {
+                    try? await Task.sleep(seconds: Self.searchPresentationDelay)
+                    guard !Task.isCancelled else { return }
+                    hasSearched = true
+                }
             default:
                 break
             }

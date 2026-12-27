@@ -88,37 +88,39 @@
                         }
                         .disabled(isImporting)
 
-                        Section("Network") {
-                            if discovery.computers.isEmpty {
-                                discoveryPlaceholder
-                            }
-                            ForEach(discovery.computers) { computer in
-                                Button {
-                                    select(computer)
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        Image(systemName: computer.systemImage)
-                                            .foregroundStyle(.secondary)
-                                            .frame(width: 24)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(verbatim: computer.name)
-                                                .lineLimit(1)
-                                            if let address = computer.displayAddress {
-                                                Text(verbatim: address)
-                                                    .font(.footnote.monospaced())
-                                                    .foregroundStyle(.secondary)
+                        if discovery.state == .browsing {
+                            Section("Network") {
+                                if discovery.computers.isEmpty {
+                                    discoveryPlaceholder
+                                }
+                                ForEach(discovery.computers) { computer in
+                                    Button {
+                                        select(computer)
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            Image(systemName: computer.systemImage)
+                                                .foregroundStyle(.secondary)
+                                                .frame(width: 24)
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(verbatim: computer.name)
                                                     .lineLimit(1)
+                                                if let address = computer.displayAddress {
+                                                    Text(verbatim: address)
+                                                        .font(.footnote.monospaced())
+                                                        .foregroundStyle(.secondary)
+                                                        .lineLimit(1)
+                                                }
+                                            }
+                                            Spacer()
+                                            if let address = computer.displayAddress, address == parsedEndpoint?.displayAddress {
+                                                Image(systemName: "checkmark")
+                                                    .foregroundStyle(.tint)
                                             }
                                         }
-                                        Spacer()
-                                        if let address = computer.displayAddress, address == parsedEndpoint?.displayAddress {
-                                            Image(systemName: "checkmark")
-                                                .foregroundStyle(.tint)
-                                        }
                                     }
+                                    .foregroundStyle(.primary)
+                                    .disabled(computer.displayAddress == nil || isImporting)
                                 }
-                                .foregroundStyle(.primary)
-                                .disabled(computer.displayAddress == nil || isImporting)
                             }
                         }
                     }
@@ -147,8 +149,22 @@
                     discovery.stop()
                 }
                 .onChangeCompat(of: discovery.state) { newState in
-                    if newState == .permissionDenied {
+                    switch newState {
+                    case .permissionDenied:
                         alert = .noLocalNetworkAccess
+                    case let .failed(message):
+                        alert = AlertState(
+                            String(localized: "Search Failed"),
+                            errorMessage: message,
+                            actions: [
+                                AlertState.Action(label: String(localized: "Try Again"), role: nil) {
+                                    discovery.stop()
+                                    discovery.start()
+                                },
+                            ]
+                        )
+                    case .idle, .browsing:
+                        break
                     }
                 }
             }
@@ -156,14 +172,7 @@
 
         @ViewBuilder
         private var discoveryPlaceholder: some View {
-            if case let .failed(message) = discovery.state {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Search Failed")
-                    Text(message)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            } else if discovery.hasSearched || discovery.state == .permissionDenied {
+            if discovery.hasSearched {
                 Text("No Macs Found")
                     .foregroundStyle(.secondary)
             } else {
@@ -203,8 +212,6 @@
                     dismiss()
                 } catch is CancellationError {
                     return
-                } catch MacCertificateError.localNetworkDenied {
-                    alert = .noLocalNetworkAccess
                 } catch {
                     alert = AlertState(
                         String(localized: "Couldn’t Import Developer Certificate"),
@@ -216,8 +223,6 @@
 
         private static func describe(_ error: Error) -> String {
             switch error {
-            case MacCertificateError.authenticationFailed:
-                String(localized: "The username or password is incorrect.")
             case MacCertificateError.certificateNotFound:
                 if let teamIdentifier = AppSigning.teamIdentifier {
                     String(localized: "No matching developer certificate for team \(teamIdentifier) was found on this Mac.")
