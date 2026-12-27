@@ -165,7 +165,6 @@
                         .navigationBarTitleDisplayMode(.inline)
                     }
                 }
-                .presentationDetentsCompat([.medium, .large], dragIndicator: .visible)
                 .sheet(item: $signInRelease, onDismiss: finishPreparation) { release in
                     AppleDeveloperSignInView { prompt, _ in
                         prepared = try await store.prepare(.release(release), authentication: .password(prompt))

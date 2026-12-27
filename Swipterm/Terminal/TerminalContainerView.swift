@@ -401,27 +401,30 @@ private struct TerminalDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .modifier(TerminalToolbarBehavior(allowsVertical: splitState.isLandscape))
             .sheet(item: Perception.Bindable(splitState).sheet) { sheet in
-                switch sheet {
-                case .shortcuts:
-                    NavigationStackCompat {
-                        ManageShortcutsView(services: sessionManager.services)
-                    }
-                case .network:
-                    NetworkPanel(monitor: sessionManager.services.system.network)
-                case .usb:
-                    USBPanel(monitor: sessionManager.services.system.usb)
-                case .mount:
-                    MountPanel()
-                        .environment(sessionManager.services.hostMounts)
-                #if DEBUG || SIDELOAD
-                    case .xcode:
-                        XcodePanel(store: sessionManager.services.xcode) { installation in
-                            splitState.sheet = nil
-                            let session = sessionManager.addSession(initialInput: installation.command + "\r")
-                            session.preparedXcodeInstallation = installation
+                Group {
+                    switch sheet {
+                    case .shortcuts:
+                        NavigationStackCompat {
+                            ManageShortcutsView(services: sessionManager.services)
                         }
-                #endif
+                    case .network:
+                        NetworkPanel(monitor: sessionManager.services.system.network)
+                    case .usb:
+                        USBPanel(monitor: sessionManager.services.system.usb)
+                    case .mount:
+                        MountPanel()
+                            .environment(sessionManager.services.hostMounts)
+                    #if DEBUG || SIDELOAD
+                        case .xcode:
+                            XcodePanel(store: sessionManager.services.xcode) { installation in
+                                splitState.sheet = nil
+                                let session = sessionManager.addSession(initialInput: installation.command + "\r")
+                                session.preparedXcodeInstallation = installation
+                            }
+                    #endif
+                    }
                 }
+                .presentationDetentsCompat([.large], dragIndicator: .visible)
             }
             #if DEBUG || SIDELOAD
             .alert(
