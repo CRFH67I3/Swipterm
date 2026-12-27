@@ -19,13 +19,7 @@
         }
 
         private var statusText: LocalizedStringKey {
-            if store.loadFailure != nil { return "Unavailable" }
-            return switch store.status {
-            case .notConfigured: "Not Configured (certificate)"
-            case .valid: "Configured (certificate)"
-            case .expired: "Expired"
-            case .teamMismatch: "Team Mismatch"
-            }
+            store.isConfigured ? "Configured (certificate)" : "Not Configured (certificate)"
         }
     }
 
@@ -39,7 +33,7 @@
         var body: some View {
             WithPerceptionTracking {
                 Group {
-                    if store.status == .valid {
+                    if store.isConfigured {
                         CertificatePage(isConfigured: true) {
                             Button {
                                 isReimporting = true
@@ -57,7 +51,7 @@
                         DeveloperCertificateSetupView()
                     }
                 }
-                .toolbarItemCompat(isPresent: store.certificate != nil || store.loadFailure != nil, placement: .navigationBarTrailing) {
+                .toolbarItemCompat(isPresent: store.hasStoredCertificate, placement: .navigationBarTrailing) {
                     Button(role: .destructive) {
                         isConfirmingDelete = true
                     } label: {
@@ -87,7 +81,7 @@
         @Environment(DeveloperCertificateStore.self) private var store
         @State private var isPresentingFileImporter = false
         @State private var isPresentingMacImporter = false
-        @State private var importRevisionBeforeMacSheet: Int?
+        @State private var revisionBeforeMacSheet: Int?
         @State private var isPresentingPassword = false
         @State private var pendingFile = Data()
 
@@ -107,7 +101,7 @@
                         }
                     }
                     Button {
-                        importRevisionBeforeMacSheet = store.importRevision
+                        revisionBeforeMacSheet = store.revision
                         isPresentingMacImporter = true
                     } label: {
                         Text("Import from Mac")
@@ -123,14 +117,14 @@
                         store.importFailure = error.diagnosticMessage
                     }
                 }
-                .sheet(isPresented: $isPresentingMacImporter, onDismiss: { importRevisionBeforeMacSheet = nil }) {
+                .sheet(isPresented: $isPresentingMacImporter, onDismiss: { revisionBeforeMacSheet = nil }) {
                     MacCertificateImportView()
                 }
                 .valueAlert(String(localized: "Password"), isPresented: $isPresentingPassword) { password in
                     store.importCertificate(pendingFile, password: password)
                 }
-                .onChangeCompat(of: importRevisionBeforeMacSheet ?? store.importRevision) {
-                    onImported?()
+                .onChangeCompat(of: revisionBeforeMacSheet ?? store.revision) {
+                    if store.isConfigured { onImported?() }
                 }
             }
         }

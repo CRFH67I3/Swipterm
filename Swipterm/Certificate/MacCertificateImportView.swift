@@ -199,6 +199,9 @@
             task = Task {
                 defer { task = nil }
                 do {
+                    guard !AppSigning.requiredCertificateSHA1s.isEmpty else {
+                        throw DeveloperCertificate.Failure.incompatible
+                    }
                     let imported = try await MacCertificateImport.fetch(
                         host: endpoint.host,
                         port: endpoint.port,
@@ -208,7 +211,7 @@
                         preferredSHA1Fingerprints: AppSigning.requiredCertificateSHA1s
                     )
                     guard !Task.isCancelled else { return }
-                    try store.saveImportedCertificate(imported.pkcs12, password: imported.password)
+                    try await store.saveImportedCertificate(imported.pkcs12, password: imported.password)
                     dismiss()
                 } catch is CancellationError {
                     return

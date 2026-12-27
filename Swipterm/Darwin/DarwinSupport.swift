@@ -42,19 +42,14 @@
             #endif
         }
 
-        private func requireExtensions() throws {
-            if let failure = try extensions?.failure(with: DeveloperCertificateStore.load()) {
-                throw failure
-            }
-        }
-
+        @MainActor
         func createVolume(at url: URL) throws {
-            try requireExtensions()
+            try extensions?.requireConfiguration()
             _ = try DarwinDataVolume.create(at: url)
         }
 
         func importVolume(from archive: URL, to url: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
-            try requireExtensions()
+            try await extensions?.requireConfiguration()
             _ = try await DarwinDataVolume.create(at: url, importing: archive, progress: progress)
         }
 

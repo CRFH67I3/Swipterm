@@ -123497,317 +123497,6 @@
         }
       }
     },
-    "Team Mismatch" : {
-      "comment" : "Status of the developer certificate: it belongs to a team other than the one that signed the app",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الفريق غير مطابق"
-          }
-        },
-        "bg" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Несъответстващ екип"
-          }
-        },
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "টিম মিলছে না"
-          }
-        },
-        "ca" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’equip no coincideix"
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tým nesouhlasí"
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Teamet stemmer ikke overens"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Team stimmt nicht überein"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Αναντιστοιχία ομάδας"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El equipo no coincide"
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El equipo no coincide"
-          }
-        },
-        "fa" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "عدم تطابق تیم"
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tiimi ei täsmää"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Équipe non concordante"
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Équipe non concordante"
-          }
-        },
-        "gu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ટીમ મેળ ખાતી નથી"
-          }
-        },
-        "he" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "הצוות אינו תואם"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "टीम मेल नहीं खाती"
-          }
-        },
-        "hr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tim se ne podudara"
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A csapat nem egyezik"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tim Tidak Cocok"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il team non corrisponde"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "チームの不一致"
-          }
-        },
-        "kk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Топ сәйкес емес"
-          }
-        },
-        "kn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ತಂಡ ಹೊಂದಿಕೆಯಾಗುತ್ತಿಲ್ಲ"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "팀 불일치"
-          }
-        },
-        "lt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Komanda nesutampa"
-          }
-        },
-        "ml" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ടീം പൊരുത്തപ്പെടുന്നില്ല"
-          }
-        },
-        "mr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "टीम जुळत नाही"
-          }
-        },
-        "ms" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pasukan Tidak Sepadan"
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Teamet stemmer ikke"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Team komt niet overeen"
-          }
-        },
-        "or" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ଟିମ୍ ମେଳ ଖାଉନାହିଁ"
-          }
-        },
-        "pa" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ਟੀਮ ਮੇਲ ਨਹੀਂ ਖਾਂਦੀ"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Niezgodny zespół"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A Equipe Não Corresponde"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A equipa não corresponde"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Echipa nu corespunde"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Команда не совпадает"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tím sa nezhoduje"
-          }
-        },
-        "sl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ekipa se ne ujema"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Teamet matchar inte"
-          }
-        },
-        "ta" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "குழு பொருந்தவில்லை"
-          }
-        },
-        "te" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "టీమ్ సరిపోలలేదు"
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ทีมไม่ตรงกัน"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ekip Eşleşmiyor"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Команда не збігається"
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ٹیم مماثل نہیں ہے"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nhóm không khớp"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "团队不匹配"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "團隊不符"
-          }
-        },
-        "zh-HK" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "團隊不符"
-          }
-        }
-      }
-    },
     "Teams" : {
       "localizations" : {
         "ar" : {
@@ -125358,316 +125047,6 @@
         }
       }
     },
-    "The developer certificate belongs to a team that didn’t sign Swipterm." : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تنتمي شهادة المطور إلى فريق ليس هو الذي وقّع Swipterm."
-          }
-        },
-        "bg" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Сертификатът за разработчик принадлежи на екип, който не е подписал Swipterm."
-          }
-        },
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ডেভেলপার সার্টিফিকেটটি এমন একটি টিমের, যারা Swipterm সাইন করেনি।"
-          }
-        },
-        "ca" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El certificat de desenvolupador pertany a un equip que no ha signat el Swipterm."
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vývojářský certifikát patří týmu, který Swipterm nepodepsal."
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Udviklercertifikatet tilhører et team, som ikke har signeret Swipterm."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Das Entwicklerzertifikat gehört zu einem Team, das Swipterm nicht signiert hat."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Το πιστοποιητικό προγραμματιστή ανήκει σε ομάδα η οποία δεν έχει υπογράψει το Swipterm."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El certificado de desarrollador pertenece a un equipo que no ha firmado Swipterm."
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El certificado de desarrollador pertenece a un equipo que no firmó Swipterm."
-          }
-        },
-        "fa" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "گواهی توسعه‌دهنده متعلق به تیمی است که Swipterm را امضا نکرده است."
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kehittäjävarmenne kuuluu tiimille, joka ei ole allekirjoittanut Swipterm-appia."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le certificat de développeur appartient à une équipe qui n’a pas signé Swipterm."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le certificat de développeur appartient à une équipe qui n’a pas signé Swipterm."
-          }
-        },
-        "gu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "આ ડેવલપર સર્ટિફિકેટ એવી ટીમનું છે, જેણે Swipterm સાઇન કર્યું નથી."
-          }
-        },
-        "he" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "אישור המפתח שייך לצוות שלא חתם על Swipterm."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "यह डेवलपर सर्टिफ़िकेट ऐसी टीम का है जिसने Swipterm को साइन नहीं किया है।"
-          }
-        },
-        "hr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Certifikat razvojnog programera pripada timu koji nije potpisao aplikaciju Swipterm."
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A fejlesztői tanúsítvány olyan csapathoz tartozik, amely nem írta alá a Swipterm appot."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sertifikat pengembang ini milik tim yang tidak menandatangani Swipterm."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il certificato sviluppatore appartiene a un team che non ha firmato Swipterm."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このデベロッパ証明書は、Swiptermに署名していないチームのものです。"
-          }
-        },
-        "kk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Әзірлеуші сертификаты Swipterm қолданбасына қол қоймаған топқа тиесілі."
-          }
-        },
-        "kn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ಈ ಡೆವಲಪರ್ ಪ್ರಮಾಣಪತ್ರವು Swipterm ಅನ್ನು ಸೈನ್ ಮಾಡಿರದ ತಂಡಕ್ಕೆ ಸೇರಿದೆ."
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 개발자 인증서는 Swipterm에 서명하지 않은 팀의 인증서입니다."
-          }
-        },
-        "lt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kūrėjo sertifikatas priklauso komandai, kuri nepasirašė „Swipterm“."
-          }
-        },
-        "ml" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ഈ ഡെവലപ്പർ സർട്ടിഫിക്കറ്റ് Swipterm സൈൻ ചെയ്തിട്ടില്ലാത്ത ഒരു ടീമിന്റേതാണ്."
-          }
-        },
-        "mr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "हे डेव्हलपर सर्टिफिकेट अशा टीमचे आहे, जिने Swipterm साइन केलेले नाही."
-          }
-        },
-        "ms" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sijil pembangun ini milik pasukan yang tidak menandatangani Swipterm."
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Utviklersertifikatet tilhører et team som ikke har signert Swipterm."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Het ontwikkelaarscertificaat hoort bij een team dat Swipterm niet heeft ondertekend."
-          }
-        },
-        "or" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ଏହି ଡେଭେଲପର୍ ସାର୍ଟିଫିକେଟ୍ ଏପରି ଏକ ଟିମ୍‌ର ଅଟେ, ଯାହା Swipterm ସାଇନ୍ କରିନାହିଁ।"
-          }
-        },
-        "pa" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ਇਹ ਡਿਵੈਲਪਰ ਸਰਟੀਫਿਕੇਟ ਅਜਿਹੀ ਟੀਮ ਦਾ ਹੈ, ਜਿਸਨੇ Swipterm ਨੂੰ ਸਾਈਨ ਨਹੀਂ ਕੀਤਾ ਹੈ।"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Certyfikat programisty należy do zespołu, który nie podpisał aplikacji Swipterm."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O certificado de desenvolvedor pertence a uma equipe que não assinou o Swipterm."
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O certificado de programador pertence a uma equipa que não assinou o Swipterm."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Certificatul de dezvoltator aparține unei echipe care nu a semnat Swipterm."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Сертификат разработчика принадлежит команде, которая не подписывала Swipterm."
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vývojársky certifikát patrí tímu, ktorý Swipterm nepodpísal."
-          }
-        },
-        "sl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Potrdilo razvijalca pripada ekipi, ki ni podpisala aplikacije Swipterm."
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Utvecklarcertifikatet tillhör ett team som inte har signerat Swipterm."
-          }
-        },
-        "ta" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "இந்த டெவலப்பர் சான்றிதழ் Swipterm-ஐக் கையொப்பமிடாத ஒரு குழுவுக்குச் சொந்தமானது."
-          }
-        },
-        "te" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ఈ డెవలపర్ సర్టిఫికెట్ Swiptermను సైన్ చేయని టీమ్‌కు చెందినది."
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ใบรับรองนักพัฒนานี้เป็นของทีมที่ไม่ได้เป็นผู้ลงนาม Swipterm"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Geliştirici sertifikası, Swipterm’i imzalamamış olan bir ekibe ait."
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Сертифікат розробника належить команді, яка не підписувала Swipterm."
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "یہ ڈیولپر سرٹیفکیٹ ایسی ٹیم کا ہے جس نے Swipterm کو سائن نہیں کیا۔"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chứng nhận nhà phát triển thuộc về một nhóm không ký Swipterm."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此开发者证书所属的团队并非签名 Swipterm 的团队。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此開發者憑證所屬的團隊並非簽署 Swipterm 的團隊。"
-          }
-        },
-        "zh-HK" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此開發者證書所屬的團隊並非簽署 Swipterm 的團隊。"
-          }
-        }
-      }
-    },
     "The developer certificate has expired." : {
       "localizations" : {
         "ar" : {
@@ -125974,6 +125353,316 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開發者證書已過期。"
+          }
+        }
+      }
+    },
+    "The developer certificate isn’t valid yet." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "لم تبدأ صلاحية شهادة المطور بعد."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Сертификатът за разработчик все още не е валиден."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "ডেভেলপার সার্টিফিকেটের মেয়াদ এখনও শুরু হয়নি।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "El certificat de desenvolupador encara no és vàlid."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Vývojářský certifikát zatím není platný."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Udviklercertifikatet er endnu ikke gyldigt."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Das Entwicklerzertifikat ist noch nicht gültig."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Το πιστοποιητικό προγραμματιστή δεν ισχύει ακόμη."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "El certificado de desarrollador aún no es válido."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "El certificado de desarrollador aún no es válido."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "دورهٔ اعتبار گواهی توسعه‌دهنده هنوز شروع نشده است."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Kehittäjävarmenne ei ole vielä voimassa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Le certificat de développeur n’est pas encore valide."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Le certificat de développeur n’est pas encore valide."
+          }
+        },
+        "gu" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "ડેવલપર સર્ટિફિકેટની માન્યતાનો સમયગાળો હજી શરૂ થયો નથી."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "אישור המפתח עדיין לא נכנס לתוקף."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "डेवलपर सर्टिफ़िकेट की वैधता अवधि अभी शुरू नहीं हुई है।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Certifikat razvojnog programera još ne vrijedi."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "A fejlesztői tanúsítvány még nem érvényes."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Sertifikat pengembang belum berlaku."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Il certificato sviluppatore non è ancora valido."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "デベロッパ証明書の有効期間がまだ始まっていません。"
+          }
+        },
+        "kk" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Әзірлеуші сертификатының жарамдылық мерзімі әлі басталған жоқ."
+          }
+        },
+        "kn" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "ಡೆವಲಪರ್ ಪ್ರಮಾಣಪತ್ರದ ಮಾನ್ಯತೆಯ ಅವಧಿ ಇನ್ನೂ ಪ್ರಾರಂಭವಾಗಿಲ್ಲ."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "개발자 인증서의 유효 기간이 아직 시작되지 않았습니다."
+          }
+        },
+        "lt" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Kūrėjo sertifikatas dar negalioja."
+          }
+        },
+        "ml" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "ഡെവലപ്പർ സർട്ടിഫിക്കറ്റിന്റെ കാലാവധി ഇതുവരെ ആരംഭിച്ചിട്ടില്ല."
+          }
+        },
+        "mr" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "डेव्हलपर सर्टिफिकेटचा वैधता कालावधी अद्याप सुरू झालेला नाही."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Sijil pembangun belum berkuat kuasa."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Utviklersertifikatet er ikke gyldig ennå."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Het ontwikkelaarscertificaat is nog niet geldig."
+          }
+        },
+        "or" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "ଡେଭେଲପର୍ ସାର୍ଟିଫିକେଟ୍‌ର ବୈଧତା ଅବଧି ଏପର୍ଯ୍ୟନ୍ତ ଆରମ୍ଭ ହୋଇନାହିଁ।"
+          }
+        },
+        "pa" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "ਡਿਵੈਲਪਰ ਸਰਟੀਫਿਕੇਟ ਦੀ ਮਿਆਦ ਅਜੇ ਸ਼ੁਰੂ ਨਹੀਂ ਹੋਈ ਹੈ।"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Certyfikat programisty nie jest jeszcze ważny."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "O certificado de desenvolvedor ainda não é válido."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "O certificado de programador ainda não é válido."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Certificatul de dezvoltator nu este încă valabil."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Срок действия сертификата разработчика еще не начался."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Vývojársky certifikát ešte nie je platný."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Potrdilo razvijalca še ni veljavno."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Utvecklarcertifikatet är inte giltigt än."
+          }
+        },
+        "ta" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "டெவலப்பர் சான்றிதழ் செல்லுபடியாகும் காலம் இன்னும் தொடங்கவில்லை."
+          }
+        },
+        "te" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "డెవలపర్ సర్టిఫికెట్ చెల్లుబాటు వ్యవధి ఇంకా ప్రారంభం కాలేదు."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "ใบรับรองนักพัฒนายังไม่เริ่มมีผล"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Geliştirici sertifikası henüz geçerli değil."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Термін дії сертифіката розробника ще не розпочався."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "ڈیولپر سرٹیفکیٹ کی میعاد ابھی شروع نہیں ہوئی ہے۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Chứng nhận nhà phát triển chưa có hiệu lực."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "开发者证书尚未生效。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "開發者憑證尚未生效。"
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "開發者證書尚未生效。"
           }
         }
       }
@@ -129384,6 +129073,316 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此 Swipterm 副本不包含用於執行 macOS 程式的 App 延伸功能。"
+          }
+        }
+      }
+    },
+    "This developer certificate can’t be used with this copy of Swipterm." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "لا يمكن استخدام شهادة المطور هذه مع هذه النسخة من Swipterm."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Този сертификат за разработчик не може да се използва с това копие на Swipterm."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swipterm-এর এই কপির সঙ্গে এই ডেভেলপার সার্টিফিকেটটি ব্যবহার করা যাবে না।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Aquest certificat de desenvolupador no es pot utilitzar amb aquesta còpia del Swipterm."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Tento vývojářský certifikát nelze použít s touto kopií Swiptermu."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Dette udviklercertifikat kan ikke bruges med denne kopi af Swipterm."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Dieses Entwicklerzertifikat kann mit dieser Kopie von Swipterm nicht verwendet werden."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Αυτό το πιστοποιητικό προγραμματιστή δεν μπορεί να χρησιμοποιηθεί με αυτό το αντίγραφο του Swipterm."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "No se puede usar este certificado de desarrollador con esta copia de Swipterm."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "No se puede usar este certificado de desarrollador con esta copia de Swipterm."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "نمی‌توان از این گواهی توسعه‌دهنده با این نسخه از Swipterm استفاده کرد."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Tätä kehittäjävarmennetta ei voi käyttää tämän Swipterm-kopion kanssa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Ce certificat de développeur ne peut pas être utilisé avec cette copie de Swipterm."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Ce certificat de développeur ne peut pas être utilisé avec cette copie de Swipterm."
+          }
+        },
+        "gu" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swiptermની આ કૉપિ સાથે આ ડેવલપર સર્ટિફિકેટનો ઉપયોગ કરી શકાતો નથી."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "לא ניתן להשתמש באישור מפתח זה עם עותק זה של Swipterm."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swipterm की इस कॉपी के साथ इस डेवलपर सर्टिफ़िकेट का इस्तेमाल नहीं किया जा सकता।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Ovaj certifikat razvojnog programera ne može se upotrebljavati s ovom kopijom aplikacije Swipterm."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Ez a fejlesztői tanúsítvány nem használható a Swipterm ezen példányával."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Sertifikat pengembang ini tidak dapat digunakan dengan salinan Swipterm ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Impossibile usare questo certificato sviluppatore con questa copia di Swipterm."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "このSwiptermでは、このデベロッパ証明書を使用できません。"
+          }
+        },
+        "kk" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Бұл әзірлеуші сертификатын Swipterm қолданбасының осы көшірмесімен пайдалану мүмкін емес."
+          }
+        },
+        "kn" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swipterm ಆ್ಯಪ್‌ನ ಈ ಪ್ರತಿಯೊಂದಿಗೆ ಈ ಡೆವಲಪರ್ ಪ್ರಮಾಣಪತ್ರವನ್ನು ಬಳಸಲು ಸಾಧ್ಯವಿಲ್ಲ."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "이 Swipterm 사본에서는 이 개발자 인증서를 사용할 수 없습니다."
+          }
+        },
+        "lt" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Šio kūrėjo sertifikato negalima naudoti su šia „Swipterm“ kopija."
+          }
+        },
+        "ml" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swipterm-ന്റെ ഈ പകർപ്പിനൊപ്പം ഈ ഡെവലപ്പർ സർട്ടിഫിക്കറ്റ് ഉപയോഗിക്കാനാകില്ല."
+          }
+        },
+        "mr" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swipterm च्या या प्रतीसोबत हे डेव्हलपर सर्टिफिकेट वापरता येत नाही."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Sijil pembangun ini tidak boleh digunakan dengan salinan Swipterm ini."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Dette utviklersertifikatet kan ikke brukes med denne kopien av Swipterm."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Dit ontwikkelaarscertificaat kan niet worden gebruikt met deze kopie van Swipterm."
+          }
+        },
+        "or" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swiptermର ଏହି କପି ସହିତ ଏହି ଡେଭେଲପର୍ ସାର୍ଟିଫିକେଟ୍ ବ୍ୟବହାର କରାଯାଇପାରିବ ନାହିଁ।"
+          }
+        },
+        "pa" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swipterm ਦੀ ਇਸ ਕਾਪੀ ਨਾਲ ਇਹ ਡਿਵੈਲਪਰ ਸਰਟੀਫਿਕੇਟ ਨਹੀਂ ਵਰਤਿਆ ਜਾ ਸਕਦਾ।"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Tego certyfikatu programisty nie można użyć z tą kopią aplikacji Swipterm."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Não é possível usar este certificado de desenvolvedor com esta cópia do Swipterm."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Não é possível usar este certificado de programador com esta cópia do Swipterm."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Acest certificat de dezvoltator nu poate fi utilizat cu această copie a aplicației Swipterm."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Этот сертификат разработчика нельзя использовать с этой копией Swipterm."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Tento vývojársky certifikát sa nedá použiť s touto kópiou Swiptermu."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Tega potrdila razvijalca ni mogoče uporabiti s to kopijo aplikacije Swipterm."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Det här utvecklarcertifikatet kan inte användas med den här kopian av Swipterm."
+          }
+        },
+        "ta" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swipterm-இன் இந்த நகலுடன் இந்த டெவலப்பர் சான்றிதழைப் பயன்படுத்த முடியாது."
+          }
+        },
+        "te" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "ఈ Swipterm కాపీతో ఈ డెవలపర్ సర్టిఫికెట్‌ను ఉపయోగించలేరు."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "ไม่สามารถใช้ใบรับรองนักพัฒนานี้กับ Swipterm ชุดนี้ได้"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Bu geliştirici sertifikası Swipterm’in bu kopyasıyla kullanılamaz."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Цей сертифікат розробника не можна використовувати з цією копією Swipterm."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "یہ ڈیولپر سرٹیفکیٹ Swipterm کی اس کاپی کے ساتھ استعمال نہیں کیا جا سکتا ہے۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Không thể sử dụng chứng nhận nhà phát triển này với bản sao Swipterm này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "此开发者证书无法用于当前的 Swipterm 副本。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "此開發者憑證無法用於目前的 Swipterm 副本。"
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "此開發者證書無法用於目前的 Swipterm 副本。"
           }
         }
       }

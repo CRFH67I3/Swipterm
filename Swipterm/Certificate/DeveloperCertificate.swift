@@ -1,14 +1,33 @@
 #if DEBUG || SIDELOAD
     import CommonCrypto
+    import CryptoKit
     import Foundation
     import Security
+    import SwiptermDarwin
 
-    nonisolated struct DeveloperCertificate: Codable {
+    nonisolated struct DeveloperCertificate: Sendable {
+        struct Archive: Codable, Sendable {
+            let pkcs12: Data
+            let password: String
+        }
+
+        let signer: DarwinSigner
+        let validity: Range<Date>
+
+        @concurrent
+        func isUsable() async -> Bool {
+            validity.contains(Date()) && (try? signer.validate()) != nil
+        }
+
         enum Failure: LocalizedError {
             case importFailed(OSStatus)
             case certificateReadFailed(OSStatus)
             case missingIdentity
             case teamMismatch(String)
+            case notYetValid
+            case expired
+            case incompatible
+            case validationFailed(any Error)
 
             var errorDescription: String? {
                 switch self {
@@ -22,6 +41,14 @@
                     return Self.describe("SecIdentityCopyCertificate", status)
                 case .missingIdentity:
                     return String(localized: "The file doesn’t contain a developer certificate and its private key.")
+                case .notYetValid:
+                    return String(localized: "The developer certificate isn’t valid yet.")
+                case .expired:
+                    return String(localized: "The developer certificate has expired.")
+                case .incompatible:
+                    return String(localized: "This developer certificate can’t be used with this copy of Swipterm.")
+                case let .validationFailed(error):
+                    return Failure.incompatible.localizedDescription + "\n" + error.diagnosticMessage
                 case let .teamMismatch(teamIdentifier):
                     return String(localized: "The certificate belongs to team \(teamIdentifier), which didn’t sign Swipterm.")
                 }
@@ -36,92 +63,123 @@
             }
         }
 
-        let pkcs12: Data
-        let password: String
-        let name: String
-        let teamIdentifier: String
-        let expirationDate: Date
+        actor Validator {
+            private struct CachedSigner {
+                weak var signer: DarwinSigner?
+            }
 
-        init(
-            pkcs12: Data,
-            password: String,
-            teamIdentifier: String?,
-            preferredSHA1Fingerprints: [String] = AppSigning.requiredCertificateSHA1s
-        ) throws {
-            var options: [CFString: Any] = [kSecImportExportPassphrase: password]
-            if #available(iOS 18, *) {
-                options[kSecImportToMemoryOnly] = true
+            private var signers: [String: CachedSigner] = [:]
+
+            func validate(_ archive: Archive) throws -> DeveloperCertificate {
+                var options: [CFString: Any] = [kSecImportExportPassphrase: archive.password]
+                if #available(iOS 18, *) {
+                    options[kSecImportToMemoryOnly] = true
+                }
+                var imported: CFArray?
+                let status = SecPKCS12Import(archive.pkcs12 as CFData, options as CFDictionary, &imported)
+                guard status == errSecSuccess, let items = imported as? [[String: Any]] else {
+                    throw Failure.importFailed(status)
+                }
+                let identities = try items.compactMap(Identity.init)
+                guard let first = identities.first else { throw Failure.missingIdentity }
+                let candidates = identities.filter { $0.teamIdentifier == AppSigning.teamIdentifier }
+                guard !candidates.isEmpty else { throw Failure.teamMismatch(first.teamIdentifier) }
+
+                var failure: (any Error)?
+                for fingerprint in AppSigning.requiredCertificateSHA1s {
+                    for identity in candidates where identity.fingerprint == fingerprint {
+                        do {
+                            return try validate(identity, in: archive)
+                        } catch {
+                            if failure == nil { failure = error }
+                        }
+                    }
+                }
+                throw failure ?? Failure.incompatible
             }
-            var imported: CFArray?
-            let status = SecPKCS12Import(pkcs12 as CFData, options as CFDictionary, &imported)
-            guard status == errSecSuccess, let items = imported as? [[String: Any]] else {
-                throw Failure.importFailed(status)
+
+            private func validate(_ identity: Identity, in archive: Archive) throws -> DeveloperCertificate {
+                let now = Date()
+                guard now >= identity.validity.lowerBound else { throw Failure.notYetValid }
+                guard now < identity.validity.upperBound else { throw Failure.expired }
+
+                var hash = SHA256()
+                hash.update(data: archive.pkcs12)
+                hash.update(data: identity.certificateData)
+                let name = hash.finalize().map { String(format: "%02x", $0) }.joined()
+                let directory = DarwinExtensionBackend.caches.appendingPathComponent("DarwinSignedCache", isDirectory: true)
+                let signer: DarwinSigner
+                if let cached = signers[name]?.signer {
+                    signer = cached
+                } else {
+                    signer = try DarwinSigner(
+                        identity: identity.value,
+                        certificateChain: identity.chain,
+                        directory: directory.appendingPathComponent(name, isDirectory: true),
+                        capacity: 4 << 30
+                    )
+                }
+                do {
+                    try signer.validate()
+                } catch {
+                    throw Failure.validationFailed(error)
+                }
+                if signers.isEmpty {
+                    let fileManager = FileManager.default
+                    for item in try fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) where item.lastPathComponent != name {
+                        try fileManager.removeItem(at: item)
+                    }
+                }
+                signers[name] = CachedSigner(signer: signer)
+                return DeveloperCertificate(signer: signer, validity: identity.validity)
             }
-            let leaves = try items.compactMap { item -> Leaf? in
-                guard let identity = item[kSecImportItemIdentity as String] else { return nil }
-                var certificate: SecCertificate?
-                let status = SecIdentityCopyCertificate(identity as! SecIdentity, &certificate)
-                guard status == errSecSuccess, let certificate else { throw Failure.certificateReadFailed(status) }
-                return Leaf(certificate)
-            }
-            guard let first = leaves.first else {
-                throw Failure.missingIdentity
-            }
-            let teamLeaves = leaves.filter { $0.teamIdentifier == teamIdentifier }
-            let preferred = preferredSHA1Fingerprints.lazy
-                .compactMap { fingerprint in teamLeaves.first { $0.sha1 == fingerprint } }
-                .first
-            guard let leaf = preferred ?? teamLeaves.first else {
-                throw Failure.teamMismatch(first.teamIdentifier)
-            }
-            self.pkcs12 = pkcs12
-            self.password = password
-            name = leaf.name
-            self.teamIdentifier = leaf.teamIdentifier
-            expirationDate = leaf.expirationDate
         }
     }
 
-    private nonisolated struct Leaf {
+    private nonisolated struct Identity {
         private static let organizationalUnit: [UInt8] = [0x55, 0x04, 0x0B]
 
-        let name: String
+        let value: SecIdentity
+        let chain: [SecCertificate]
+        let certificateData: Data
         let teamIdentifier: String
-        let expirationDate: Date
-        let sha1: String
+        let validity: Range<Date>
+        let fingerprint: String
 
-        init?(_ certificate: SecCertificate) {
-            let data = SecCertificateCopyData(certificate) as Data
-            var input = DERReader(data)
-            guard let name = SecCertificateCopySubjectSummary(certificate) as String?,
-                  var outer = input.next(.sequence),
-                  var body = outer.next(.sequence)
-            else {
-                return nil
+        init?(_ item: [String: Any]) throws {
+            guard let identity = item[kSecImportItemIdentity as String] else { return nil }
+            value = identity as! SecIdentity
+            chain = item[kSecImportItemCertChain as String] as? [SecCertificate] ?? []
+            var certificate: SecCertificate?
+            let status = SecIdentityCopyCertificate(value, &certificate)
+            guard status == errSecSuccess, let certificate else {
+                throw DeveloperCertificate.Failure.certificateReadFailed(status)
             }
+            certificateData = SecCertificateCopyData(certificate) as Data
+            fingerprint = sha1Hex(certificateData)
+            var input = DERReader(certificateData)
+            guard var outer = input.next(.sequence), var body = outer.next(.sequence) else { return nil }
             _ = body.next(.version)
             guard body.next(.integer) != nil,
                   body.next(.sequence) != nil,
                   body.next(.sequence) != nil,
-                  var validity = body.next(.sequence),
-                  validity.next(.utcTime) != nil,
-                  let expiration = validity.next(.utcTime),
-                  let expirationDate = Self.date(expiration.string),
+                  var dates = body.next(.sequence),
+                  let start = dates.next(.utcTime).flatMap({ Self.date($0.string) }),
+                  let end = dates.next(.utcTime).flatMap({ Self.date($0.string) }),
+                  start < end,
                   var subject = body.next(.sequence)
             else {
                 return nil
             }
+            validity = start ..< end
             while var attributes = subject.next(.set) {
                 while var attribute = attributes.next(.sequence) {
                     guard attribute.next(.objectIdentifier)?.bytes.elementsEqual(Self.organizationalUnit) == true,
-                          let value = attribute.next()
+                          let unit = attribute.next()
                     else {
                         continue
                     }
-                    self.name = name
-                    teamIdentifier = value.string
-                    self.expirationDate = expirationDate
-                    sha1 = sha1Hex(data)
+                    teamIdentifier = unit.string
                     return
                 }
             }
@@ -134,66 +192,6 @@
             formatter.timeZone = TimeZone(secondsFromGMT: 0)
             formatter.dateFormat = "yyMMddHHmmss'Z'"
             return formatter.date(from: string)
-        }
-    }
-
-    nonisolated struct DERReader {
-        enum Tag: UInt8 {
-            case integer = 0x02
-            case objectIdentifier = 0x06
-            case utcTime = 0x17
-            case sequence = 0x30
-            case set = 0x31
-            case version = 0xA0
-        }
-
-        struct Element {
-            let tag: UInt8
-            let encoding: ArraySlice<UInt8>
-            let content: DERReader
-        }
-
-        private(set) var bytes: ArraySlice<UInt8>
-
-        var string: String {
-            String(decoding: bytes, as: UTF8.self)
-        }
-
-        init(_ data: Data) {
-            bytes = [UInt8](data)[...]
-        }
-
-        private init(bytes: ArraySlice<UInt8>) {
-            self.bytes = bytes
-        }
-
-        mutating func next(_ tag: Tag) -> DERReader? {
-            bytes.first == tag.rawValue ? next() : nil
-        }
-
-        mutating func next() -> DERReader? {
-            nextElement()?.content
-        }
-
-        mutating func nextElement(_ tag: Tag) -> Element? {
-            bytes.first == tag.rawValue ? nextElement() : nil
-        }
-
-        mutating func nextElement() -> Element? {
-            let start = bytes
-            guard let tag = bytes.first else { return nil }
-            var remaining = bytes.dropFirst()
-            guard var length = remaining.popFirst().map(Int.init) else { return nil }
-            if length >= 0x80 {
-                let count = length & 0x7F
-                guard count > 0, count <= 4, remaining.count >= count else { return nil }
-                length = remaining.prefix(count).reduce(0) { $0 << 8 | Int($1) }
-                remaining = remaining.dropFirst(count)
-            }
-            guard remaining.count >= length else { return nil }
-            let content = remaining.prefix(length)
-            bytes = remaining.dropFirst(length)
-            return Element(tag: tag, encoding: start[start.startIndex ..< bytes.startIndex], content: DERReader(bytes: content))
         }
     }
 

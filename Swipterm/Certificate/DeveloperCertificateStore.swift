@@ -1,18 +1,14 @@
 #if DEBUG || SIDELOAD
     import Foundation
     import Perception
+    import SwiptermDarwin
     import UIKit
 
     @Perceptible
     final class DeveloperCertificateStore {
-        nonisolated enum Status {
-            case notConfigured
-            case valid
-            case expired
-            case teamMismatch
-        }
+        static let shared = DeveloperCertificateStore()
 
-        private nonisolated static let preferenceKey = "developerCertificate"
+        private static let preferenceKey = "developerCertificate"
         private static let callbackScheme = "swipterm"
         private static let callbackHost = "certificate"
         private static let sideStoreURL: URL = {
@@ -26,22 +22,58 @@
             return components.url!
         }()
 
-        private(set) var certificate: DeveloperCertificate?
-        private(set) var loadFailure: (any Error)?
-        private(set) var importRevision = 0
-        var importFailure: String?
-
-        init() {
-            do {
-                certificate = try Self.load()
-            } catch {
-                loadFailure = error
-                AlertState.report(String(localized: "Couldn’t Read Developer Certificate"), error: error)
+        @PerceptionIgnored private let validator = DeveloperCertificate.Validator()
+        @PerceptionIgnored private var expiration: Task<Void, Never>?
+        private var certificate: DeveloperCertificate? {
+            didSet {
+                expiration?.cancel()
+                guard let date = certificate?.validity.upperBound else { return }
+                expiration = Task {
+                    try? await Task.sleep(seconds: max(0, date.timeIntervalSinceNow))
+                    guard !Task.isCancelled else { return }
+                    await refresh()
+                }
             }
         }
 
-        var status: Status {
-            Self.status(of: certificate)
+        private(set) var hasStoredCertificate = false
+        private(set) var revision = 0
+        var importFailure: String?
+
+        private init() {}
+
+        var isConfigured: Bool {
+            certificate?.validity.contains(Date()) == true
+        }
+
+        func refresh() async {
+            let revision = revision
+            if let certificate, await certificate.isUsable() { return }
+            guard revision == self.revision else { return }
+            let archive: DeveloperCertificate.Archive?
+            do {
+                archive = try AppDatabase.preferences.read(DeveloperCertificate.Archive.self, for: Self.preferenceKey)
+            } catch {
+                certificate = nil
+                hasStoredCertificate = true
+                AlertState.report(String(localized: "Couldn’t Read Developer Certificate"), error: error)
+                return
+            }
+            hasStoredCertificate = archive != nil
+            guard let archive else {
+                certificate = nil
+                return
+            }
+            let result = try? await validator.validate(archive)
+            if revision == self.revision {
+                certificate = result
+            }
+        }
+
+        func requireSigner() async throws -> DarwinSigner {
+            await refresh()
+            guard let certificate, isConfigured else { throw DarwinExtensionError.missingCertificate }
+            return certificate.signer
         }
 
         var canImportFromSideStore: Bool {
@@ -76,44 +108,34 @@
         }
 
         func importCertificate(_ pkcs12: Data, password: String) {
-            do {
-                try saveImportedCertificate(pkcs12, password: password)
-            } catch {
-                importFailure = error.diagnosticMessage
+            Task {
+                do {
+                    try await saveImportedCertificate(pkcs12, password: password)
+                } catch is CancellationError {
+                    return
+                } catch {
+                    importFailure = error.diagnosticMessage
+                }
             }
         }
 
-        func saveImportedCertificate(_ pkcs12: Data, password: String) throws {
-            let certificate = try DeveloperCertificate(
-                pkcs12: pkcs12,
-                password: password,
-                teamIdentifier: AppSigning.teamIdentifier
-            )
-            guard certificate.expirationDate > Date() else { throw DarwinExtensionError.expiredCertificate }
-            try AppDatabase.preferences.update(certificate, for: Self.preferenceKey)
-            self.certificate = certificate
-            loadFailure = nil
-            importRevision += 1
+        func saveImportedCertificate(_ pkcs12: Data, password: String) async throws {
+            let revision = revision
+            let archive = DeveloperCertificate.Archive(pkcs12: pkcs12, password: password)
+            let validated = try await validator.validate(archive)
+            try Task.checkCancellation()
+            guard revision == self.revision else { throw CancellationError() }
+            try AppDatabase.preferences.update(archive, for: Self.preferenceKey)
+            self.revision += 1
+            certificate = validated
+            hasStoredCertificate = true
         }
 
         func delete() throws {
             try AppDatabase.preferences.update(nil, for: Self.preferenceKey)
+            revision += 1
             certificate = nil
-            loadFailure = nil
-        }
-
-        nonisolated static func status(of certificate: DeveloperCertificate?) -> Status {
-            guard let certificate else {
-                return .notConfigured
-            }
-            if certificate.teamIdentifier != AppSigning.teamIdentifier {
-                return .teamMismatch
-            }
-            return certificate.expirationDate > Date() ? .valid : .expired
-        }
-
-        nonisolated static func load() throws -> DeveloperCertificate? {
-            try AppDatabase.preferences.read(DeveloperCertificate.self, for: preferenceKey)
+            hasStoredCertificate = false
         }
     }
 #endif

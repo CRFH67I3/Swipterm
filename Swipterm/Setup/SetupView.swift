@@ -396,7 +396,7 @@ struct SetupView: View {
 
     #if DEBUG || SIDELOAD
         private var needsCertificate: Bool {
-            draft.platform == .macOS && DarwinSupport.shared?.extensions != nil && certificates.status != .valid
+            draft.platform == .macOS && DarwinSupport.shared?.extensions != nil && !certificates.isConfigured
         }
 
         private var needsJITSetup: Bool {

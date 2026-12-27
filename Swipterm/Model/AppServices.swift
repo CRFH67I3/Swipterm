@@ -35,7 +35,7 @@ final class AppServices {
         portForwarding = PortForwardingStore(database: database)
         hostMounts = try HostMountStore(database: database)
         #if DEBUG || SIDELOAD
-            certificates = DeveloperCertificateStore()
+            certificates = .shared
             jit = JITController(store: preferences)
             xcode = XcodeStore(containers: containers)
         #endif
@@ -89,6 +89,7 @@ final class AppServices {
                 async let jobs = containers.load()
                 #if DEBUG || SIDELOAD
                     system.onWillBoot = jit.willBoot
+                    await certificates.refresh()
                 #endif
                 do {
                     try await fonts.bootstrap()

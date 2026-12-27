@@ -67,6 +67,7 @@ nonisolated enum MacOSStorage: Sendable {
 nonisolated protocol MacOSSupport: Sendable {
     var storage: MacOSStorage { get }
 
+    @MainActor
     func createVolume(at url: URL) throws
     func importVolume(from archive: URL, to url: URL, progress: @escaping @Sendable (Double) -> Void) async throws
     func exportVolume(at url: URL, to archive: URL, metadata: Data, progress: @escaping @Sendable (Double) -> Void) async throws

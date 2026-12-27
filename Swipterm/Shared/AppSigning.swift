@@ -177,56 +177,81 @@
             }
         }
 
+        private static let signedDataOID: [UInt8] = [0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x02]
+        private static let subjectKeyIdentifierOID: [UInt8] = [0x55, 0x1D, 0x0E]
+
         private static func extractLeafCertificateSHA1(fromCMS cms: Data) -> String? {
             var input = DERReader(cms)
             guard var contentInfo = input.next(.sequence),
-                  contentInfo.next(.objectIdentifier) != nil,
-                  var content = contentInfo.next(.version),
+                  contentInfo.next(.objectIdentifier)?.bytes.elementsEqual(signedDataOID) == true,
+                  var content = contentInfo.next(.context0),
                   var signedData = content.next(.sequence),
                   signedData.next(.integer) != nil,
                   signedData.next(.set) != nil,
                   signedData.next(.sequence) != nil,
-                  var certificates = signedData.next(.version)
+                  let certificates = signedData.next(.context0)
             else {
                 return nil
             }
-            struct ParsedCert {
-                let encoding: ArraySlice<UInt8>
-                let issuer: ArraySlice<UInt8>
-                let serial: ArraySlice<UInt8>
-            }
-            var certs: [ParsedCert] = []
-            while let certElement = certificates.nextElement(.sequence) {
-                var certBody = certElement.content
-                guard var tbs = certBody.next(.sequence) else { continue }
-                _ = tbs.next(.version)
-                guard let serial = tbs.nextElement(.integer),
-                      tbs.next(.sequence) != nil,
-                      let issuer = tbs.nextElement(.sequence)
-                else {
-                    continue
+            _ = signedData.next(.crls)
+            guard var signerInfos = signedData.next(.set) else { return nil }
+            while let signerInfo = signerInfos.next(.sequence) {
+                guard let signer = SignerIdentifier(signerInfo) else { continue }
+                var candidates = certificates
+                while let certificate = candidates.nextElement() {
+                    if signer.matches(certificate) {
+                        return sha1Hex(certificate.encoding)
+                    }
                 }
-                certs.append(ParsedCert(encoding: certElement.encoding, issuer: issuer.encoding, serial: serial.encoding))
             }
-            guard !certs.isEmpty else { return nil }
+            return nil
+        }
 
-            // Optional [1] IMPLICIT crls before signerInfos SET.
-            if signedData.bytes.first == 0xA1 {
-                _ = signedData.next()
+        private enum SignerIdentifier {
+            case issuerAndSerialNumber(issuer: ArraySlice<UInt8>, serial: ArraySlice<UInt8>)
+            case subjectKeyIdentifier(ArraySlice<UInt8>)
+
+            init?(_ signerInfo: DERReader) {
+                var signerInfo = signerInfo
+                guard signerInfo.next(.integer) != nil else { return nil }
+                if var identifier = signerInfo.next(.sequence) {
+                    guard let issuer = identifier.next(.sequence),
+                          let serial = identifier.next(.integer)
+                    else { return nil }
+                    self = .issuerAndSerialNumber(issuer: issuer.bytes, serial: serial.bytes)
+                } else if let identifier = signerInfo.next(.subjectKeyIdentifier) {
+                    self = .subjectKeyIdentifier(identifier.bytes)
+                } else {
+                    return nil
+                }
             }
-            if var signerInfos = signedData.next(.set),
-               var signerInfo = signerInfos.next(.sequence),
-               signerInfo.next(.integer) != nil,
-               var sid = signerInfo.next(.sequence),
-               let signerIssuer = sid.nextElement(.sequence),
-               let signerSerial = sid.nextElement(.integer),
-               let match = certs.first(where: {
-                   $0.issuer.elementsEqual(signerIssuer.encoding) && $0.serial.elementsEqual(signerSerial.encoding)
-               })
-            {
-                return sha1Hex(match.encoding)
+
+            func matches(_ certificate: DERReader.Element) -> Bool {
+                var content = certificate.content
+                guard certificate.tag == DERReader.Tag.sequence.rawValue,
+                      var body = content.next(.sequence)
+                else { return false }
+                switch self {
+                case let .issuerAndSerialNumber(issuer, serial):
+                    _ = body.next(.version)
+                    return body.next(.integer)?.bytes == serial
+                        && body.next(.sequence) != nil
+                        && body.next(.sequence)?.bytes == issuer
+                case let .subjectKeyIdentifier(identifier):
+                    while let field = body.nextElement() {
+                        guard field.tag == DERReader.Tag.extensions.rawValue else { continue }
+                        var wrapper = field.content
+                        guard var extensions = wrapper.next(.sequence) else { return false }
+                        while var item = extensions.next(.sequence) {
+                            guard item.next(.objectIdentifier)?.bytes.elementsEqual(subjectKeyIdentifierOID) == true else { continue }
+                            _ = item.next(.boolean)
+                            guard var value = item.next(.octetString) else { return false }
+                            return value.next(.octetString)?.bytes == identifier
+                        }
+                    }
+                    return false
+                }
             }
-            return sha1Hex(certs[0].encoding)
         }
     }
 
