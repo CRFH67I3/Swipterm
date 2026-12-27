@@ -4,7 +4,6 @@
     import SwiptermDarwin
     import System
 
-    /// Extracts the base system, which iOS doesn’t install as loose files because of its absolute symbolic links.
     actor DarwinSystemInstaller {
         private let directory: URL
         private var root = DarwinSystem.rootURL
