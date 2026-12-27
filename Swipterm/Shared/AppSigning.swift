@@ -3,8 +3,6 @@
     import MachO
 
     nonisolated enum AppSigning {
-        private static let baseAppGroupIdentifier = "group.io.nekohasekai.swipterm"
-
         static let teamIdentifier = profileTeamIdentifier ?? entitledTeamIdentifier
 
         static let signingCertificateSHA1: String? = executableSigningCertificateSHA1()
@@ -23,12 +21,8 @@
         }()
 
         static let appGroup: (identifier: String, containerURL: URL)? = {
-            let entitled = AppEntitlements.value(for: "com.apple.security.application-groups") as? [String] ?? []
-            var candidates = [baseAppGroupIdentifier]
-            if let teamIdentifier {
-                candidates.append("\(baseAppGroupIdentifier).\(teamIdentifier)")
-            }
-            for identifier in candidates where entitled.contains(identifier) {
+            let groups = AppEntitlements.value(for: "com.apple.security.application-groups") as? [String] ?? []
+            for identifier in groups {
                 if let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier) {
                     return (identifier, containerURL)
                 }
