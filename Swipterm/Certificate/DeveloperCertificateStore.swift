@@ -89,6 +89,7 @@
                 password: password,
                 teamIdentifier: AppSigning.teamIdentifier
             )
+            guard certificate.expirationDate > Date() else { throw DarwinExtensionError.expiredCertificate }
             try AppDatabase.preferences.update(certificate, for: Self.preferenceKey)
             self.certificate = certificate
             loadFailure = nil

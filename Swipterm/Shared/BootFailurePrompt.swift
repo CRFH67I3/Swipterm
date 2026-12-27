@@ -43,9 +43,6 @@ private struct BootFailureSheet: View {
     @State private var kernelsHeight: CGFloat?
     @State private var containersHeight: CGFloat?
     @State private var createContainerHeight: CGFloat?
-    #if DEBUG || SIDELOAD
-        @State private var developerCertificateHeight: CGFloat?
-    #endif
     @State private var navBarHeight: CGFloat = 56
     @State private var newContainerDraft = SetupDraft()
     @State private var isImportingContainer = false
@@ -58,15 +55,16 @@ private struct BootFailureSheet: View {
     }
 
     private var activeDetents: Set<SheetDetent> {
-        let height: CGFloat? = switch path.last {
-        case .kernels: kernelsHeight
-        case .containers: containersHeight
-        case .createContainer: createContainerHeight
-        case .creation: UIScreen.main.bounds.height
+        let height: CGFloat?
+        switch path.last {
+        case .kernels: height = kernelsHeight
+        case .containers: height = containersHeight
+        case .createContainer: height = createContainerHeight
+        case .creation: height = UIScreen.main.bounds.height
         #if DEBUG || SIDELOAD
-            case .developerCertificate: developerCertificateHeight
+            case .developerCertificate: return [.large]
         #endif
-        case nil: formHeight
+        case nil: height = formHeight
         }
         if let height {
             return [.height(height)]
@@ -154,7 +152,6 @@ private struct BootFailureSheet: View {
                         #if DEBUG || SIDELOAD
                             case .developerCertificate:
                                 DeveloperCertificateView()
-                                    .modifier(FormHeightReaderModifier(formHeight: $developerCertificateHeight, navBarHeight: $navBarHeight))
                         #endif
                         }
                     }
