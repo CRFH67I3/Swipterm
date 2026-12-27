@@ -118,6 +118,7 @@ nonisolated enum HostMountError: LocalizedError {
     case hostDirectoryMissing(String)
     case notADirectory(String)
     case inaccessibleToMacOS
+    case recoveryFailed(cause: any Error, action: String, path: String, recovery: any Error)
 
     var errorDescription: String? {
         switch self {
@@ -137,6 +138,8 @@ nonisolated enum HostMountError: LocalizedError {
             String(localized: "\(path) isn’t a directory.")
         case .inaccessibleToMacOS:
             String(localized: "macOS containers can’t access folders outside Swipterm unless the device is jailbroken.")
+        case let .recoveryFailed(cause, action, path, recovery):
+            "\(HostMountStore.describe(cause))\n\n\(action)\n\(path)\n\(HostMountStore.describe(recovery))"
         }
     }
 }
@@ -370,191 +373,138 @@ final class HostMountStore {
     }
 
     func mount(_ item: HostMount, persist: Bool) async throws {
-        if runtime != nil, let existing = activeMounts.first(where: { $0.guestPath == item.guestPath }) {
-            guard existing.hostPath == item.hostPath,
-                  existing.isReadOnly == item.isReadOnly,
-                  persist
-            else {
+        if let existing = activeMounts.first(where: { $0.guestPath == item.guestPath }) {
+            guard existing.hostPath == item.hostPath, existing.isReadOnly == item.isReadOnly, persist else {
                 throw HostMountError.alreadyMounted(item.guestPath)
             }
-            try await save(item)
+            try await save(item, replacing: item.guestPath)
             return
         }
         if persist, savedMounts.contains(where: { $0.guestPath == item.guestPath }) {
             throw HostMountError.alreadyMounted(item.guestPath)
         }
-
-        let (resolved, lease, _) = try Self.prepareAccess(for: item)
-        if let runtime {
-            do {
-                try await runtime.mount(
-                    URL(fileURLWithPath: resolved.hostPath),
-                    at: resolved.guestPath,
-                    readOnly: resolved.isReadOnly
-                )
-            } catch {
-                lease?.release()
-                throw error
-            }
-            if self.runtime === runtime {
-                activeLeases.removeValue(forKey: resolved.guestPath)?.release()
-                if let lease {
-                    activeLeases[resolved.guestPath] = lease
-                }
-                activeMounts.removeAll { $0.guestPath == resolved.guestPath }
-                activeMounts.append(resolved)
-                bootFailures.removeValue(forKey: resolved.guestPath)
-            } else {
-                lease?.release()
-            }
-        } else {
-            lease?.release()
-            if !persist {
-                throw ContainerError.noMachine
-            }
-        }
-
-        if persist {
-            try await save(resolved)
-        }
+        try await replace(at: item.guestPath, with: item, persist: persist)
     }
 
-    @discardableResult
-    func update(from originalGuestPath: String, to item: HostMount) async throws -> HostMount {
+    func update(from originalGuestPath: String, to item: HostMount) async throws {
         if item.guestPath != originalGuestPath {
-            if runtime != nil, activeMounts.contains(where: { $0.guestPath == item.guestPath }) {
-                throw HostMountError.alreadyMounted(item.guestPath)
-            }
             if savedMounts.contains(where: { $0.guestPath == item.guestPath }) {
                 throw HostMountError.alreadyMounted(item.guestPath)
             }
-        }
-
-        let (resolved, lease, _) = try Self.prepareAccess(for: item)
-        if let runtime {
-            let existingActive = activeMounts.first { $0.guestPath == originalGuestPath }
-            if let existingActive,
-               existingActive.guestPath == resolved.guestPath,
-               existingActive.hostPath == resolved.hostPath,
-               existingActive.isReadOnly == resolved.isReadOnly
-            {
-                if let lease {
-                    activeLeases.removeValue(forKey: resolved.guestPath)?.release()
-                    activeLeases[resolved.guestPath] = lease
+            if let existing = activeMounts.first(where: { $0.guestPath == item.guestPath }) {
+                guard existing.hostPath == item.hostPath, existing.isReadOnly == item.isReadOnly,
+                      !activeMounts.contains(where: { $0.guestPath == originalGuestPath })
+                else {
+                    throw HostMountError.alreadyMounted(item.guestPath)
                 }
-                if let index = activeMounts.firstIndex(where: { $0.guestPath == resolved.guestPath }) {
-                    activeMounts[index] = resolved
-                }
-                bootFailures.removeValue(forKey: resolved.guestPath)
-            } else {
-                if existingActive != nil {
-                    do {
-                        try await runtime.unmount(at: originalGuestPath)
-                    } catch {
-                        lease?.release()
-                        throw error
-                    }
-                    if self.runtime === runtime {
-                        activeMounts.removeAll { $0.guestPath == originalGuestPath }
-                        activeLeases.removeValue(forKey: originalGuestPath)?.release()
-                    }
-                }
-                do {
-                    try await runtime.mount(
-                        URL(fileURLWithPath: resolved.hostPath),
-                        at: resolved.guestPath,
-                        readOnly: resolved.isReadOnly
-                    )
-                } catch {
-                    lease?.release()
-                    if let existingActive, self.runtime === runtime {
-                        if let (restored, restoredLease, _) = try? Self.prepareAccess(for: existingActive),
-                           (try? await runtime.mount(
-                               URL(fileURLWithPath: restored.hostPath),
-                               at: restored.guestPath,
-                               readOnly: restored.isReadOnly
-                           )) != nil
-                        {
-                            if let restoredLease {
-                                activeLeases[restored.guestPath] = restoredLease
-                            }
-                            activeMounts.append(restored)
-                        }
-                    }
-                    throw error
-                }
-                if self.runtime === runtime {
-                    activeLeases.removeValue(forKey: resolved.guestPath)?.release()
-                    if let lease {
-                        activeLeases[resolved.guestPath] = lease
-                    }
-                    activeMounts.removeAll { $0.guestPath == resolved.guestPath }
-                    activeMounts.append(resolved)
-                    bootFailures.removeValue(forKey: originalGuestPath)
-                    bootFailures.removeValue(forKey: resolved.guestPath)
-                } else {
-                    lease?.release()
-                }
+                try await save(existing, replacing: originalGuestPath)
+                return
             }
-        } else {
-            lease?.release()
         }
-
-        let record = HostMountRecord(
-            guestPath: resolved.guestPath,
-            hostPath: resolved.hostPath,
-            displayName: resolved.displayName,
-            bookmark: resolved.bookmark,
-            isReadOnly: resolved.isReadOnly
-        )
-        let deletingOld = originalGuestPath != resolved.guestPath
-        try! await database.write { db in
-            if deletingOld {
-                _ = try HostMountRecord.filter(Column("guestPath") == originalGuestPath).deleteAll(db)
-            }
-            try record.save(db)
-        }
-        savedMounts.removeAll { $0.guestPath == originalGuestPath || $0.guestPath == resolved.guestPath }
-        savedMounts.append(resolved)
-        savedMounts.sort { $0.guestPath < $1.guestPath }
-        return resolved
-    }
-
-    private func save(_ item: HostMount) async throws {
-        let record = HostMountRecord(
-            guestPath: item.guestPath,
-            hostPath: item.hostPath,
-            displayName: item.displayName,
-            bookmark: item.bookmark,
-            isReadOnly: item.isReadOnly
-        )
-        try! await database.write { try record.save($0) }
-        savedMounts.removeAll { $0.guestPath == item.guestPath }
-        savedMounts.append(item)
-        savedMounts.sort { $0.guestPath < $1.guestPath }
+        try await replace(at: originalGuestPath, with: item, persist: true)
     }
 
     func unmount(guestPath: String, removeSaved: Bool) async throws {
-        let isMountedLive = runtime != nil && activeMounts.contains { $0.guestPath == guestPath }
+        let isMounted = activeMounts.contains { $0.guestPath == guestPath }
         let isSaved = savedMounts.contains { $0.guestPath == guestPath }
-        guard isMountedLive || (removeSaved && isSaved) else {
+        guard isMounted || (removeSaved && isSaved) else {
             throw HostMountError.notMounted(guestPath)
         }
+        try await replace(at: guestPath, with: nil, persist: removeSaved)
+    }
 
-        if isMountedLive, let runtime {
-            try await runtime.unmount(at: guestPath)
-            if self.runtime === runtime {
-                activeMounts.removeAll { $0.guestPath == guestPath }
-                activeLeases.removeValue(forKey: guestPath)?.release()
-            }
+    private func replace(at path: String, with item: HostMount?, persist: Bool) async throws {
+        let prepared = try item.map(Self.prepareAccess(for:))
+        let next = prepared?.resolved
+        guard let runtime else {
+            guard persist else { throw ContainerError.noMachine }
+            try await save(next, replacing: path)
+            return
         }
 
-        if removeSaved {
-            _ = try! await database.write {
-                try HostMountRecord.filter(Column("guestPath") == guestPath).deleteAll($0)
+        let previous = activeMounts.first { $0.guestPath == path }
+        let changesMount = previous?.guestPath != next?.guestPath || previous?.hostPath != next?.hostPath
+            || previous?.isReadOnly != next?.isReadOnly
+        if changesMount, let previous {
+            try await runtime.unmount(at: previous.guestPath)
+        }
+
+        var mounted = false
+        do {
+            if changesMount, let next {
+                try await runtime.mount(URL(fileURLWithPath: next.hostPath), at: next.guestPath, readOnly: next.isReadOnly)
+                mounted = true
             }
-            savedMounts.removeAll { $0.guestPath == guestPath }
-            bootFailures.removeValue(forKey: guestPath)
+            if persist {
+                try await save(next, replacing: path)
+            }
+        } catch let cause {
+            guard changesMount, self.runtime === runtime else { throw cause }
+            if mounted, let next {
+                do {
+                    try await runtime.unmount(at: next.guestPath)
+                } catch {
+                    guard self.runtime === runtime else { throw cause }
+                    setActive(next, lease: prepared?.lease, replacing: path)
+                    throw HostMountError.recoveryFailed(
+                        cause: cause, action: String(localized: "Couldn’t Unmount Directory"),
+                        path: next.guestPath, recovery: error
+                    )
+                }
+            }
+            if let previous, self.runtime === runtime {
+                do {
+                    try await runtime.mount(URL(fileURLWithPath: previous.hostPath), at: path, readOnly: previous.isReadOnly)
+                } catch {
+                    guard self.runtime === runtime else { throw cause }
+                    setActive(nil, lease: nil, replacing: path)
+                    bootFailures[path] = Self.describe(error)
+                    throw HostMountError.recoveryFailed(
+                        cause: cause, action: String(localized: "Couldn’t Restore Previous Mount"),
+                        path: path, recovery: error
+                    )
+                }
+            }
+            throw cause
+        }
+        if self.runtime === runtime {
+            setActive(next, lease: prepared?.lease, replacing: path)
+        }
+    }
+
+    private func setActive(_ item: HostMount?, lease: SecurityScopedLease?, replacing path: String) {
+        activeMounts.removeAll { $0.guestPath == path }
+        activeLeases.removeValue(forKey: path)?.release()
+        bootFailures.removeValue(forKey: path)
+        if let item {
+            activeMounts.append(item)
+            activeLeases[item.guestPath] = lease
+            bootFailures.removeValue(forKey: item.guestPath)
+        }
+    }
+
+    private func save(_ item: HostMount?, replacing path: String) async throws {
+        let record = item.map {
+            HostMountRecord(
+                guestPath: $0.guestPath,
+                hostPath: $0.hostPath,
+                displayName: $0.displayName,
+                bookmark: $0.bookmark,
+                isReadOnly: $0.isReadOnly
+            )
+        }
+        try await database.write { db in
+            if record?.guestPath != path {
+                _ = try HostMountRecord.filter(Column("guestPath") == path).deleteAll(db)
+            }
+            if let record {
+                try record.save(db)
+            }
+        }
+        savedMounts.removeAll { $0.guestPath == path || $0.guestPath == item?.guestPath }
+        if let item {
+            savedMounts.append(item)
+            savedMounts.sort { $0.guestPath < $1.guestPath }
         }
     }
 
@@ -593,8 +543,6 @@ final class HostMountStore {
             return String(localized: "The directory is in use.")
         case .ENOTEMPTY:
             return String(localized: "The mount point directory isn’t empty.")
-        case .ENOSPC:
-            return String(localized: "Too many directories are mounted.")
         case .ENODEV:
             return String(localized: "This kernel doesn’t support VirtioFS.")
         default:

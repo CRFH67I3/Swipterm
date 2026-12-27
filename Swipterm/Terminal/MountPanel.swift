@@ -99,26 +99,22 @@ private struct HostMountEditorView: View {
         let bookmark: Data?
     }
 
-    private let isNew: Bool
+    private let original: HostMount?
 
     @Environment(HostMountStore.self) private var hostMounts
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focusedField: Field?
-    @State private var committed: HostMount?
-    @State private var pendingTarget: HostMount?
     @State private var hostPath: String
     @State private var pickedFolder: PickedFolder?
     @State private var guestPath: String
     @State private var isReadOnly: Bool
     @State private var isChoosingFolder = false
     @State private var isBusy = false
-    @State private var isDeleted = false
     @State private var alert: AlertState?
 
     init(existing: HostMountStore.Entry?) {
-        isNew = existing == nil
+        original = existing?.mount
         if let existing {
-            _committed = State(initialValue: existing.mount)
             _hostPath = State(initialValue: existing.mount.hostPath)
             _pickedFolder = State(initialValue: PickedFolder(
                 path: existing.mount.hostPath,
@@ -128,7 +124,6 @@ private struct HostMountEditorView: View {
             _guestPath = State(initialValue: existing.mount.guestPath)
             _isReadOnly = State(initialValue: existing.mount.isReadOnly)
         } else {
-            _committed = State(initialValue: nil)
             _hostPath = State(initialValue: "")
             _pickedFolder = State(initialValue: nil)
             _guestPath = State(initialValue: "")
@@ -141,8 +136,11 @@ private struct HostMountEditorView: View {
         return HostMount.defaultGuestPath(forHostPath: path, displayName: pickedFolder?.displayName)
     }
 
-    private var canAdd: Bool {
-        guard !isBusy else { return false }
+    private var canSave: Bool {
+        if let original {
+            return original.hostPath != hostPath || original.guestPath != guestPath
+                || original.isReadOnly != isReadOnly || original.bookmark != pickedFolder?.bookmark
+        }
         if HostMount.allowsArbitraryPaths {
             return HostMount.normalizedHostPath(hostPath) != nil
         }
@@ -151,7 +149,7 @@ private struct HostMountEditorView: View {
 
     var body: some View {
         WithPerceptionTracking {
-            let liveFailure = committed.flatMap { current in
+            let liveFailure = original.flatMap { current in
                 hostMounts.entries.first { $0.mount.guestPath == current.guestPath }?.failure
             }
             Form {
@@ -168,9 +166,6 @@ private struct HostMountEditorView: View {
                                     .textInputAutocapitalization(.never)
                                     .disableAutocorrection(true)
                                     .submitLabel(.done)
-                                    .onSubmit {
-                                        commitIfEditing()
-                                    }
                                     .onChangeCompat(of: hostPath) { newValue in
                                         if pickedFolder?.path != newValue {
                                             pickedFolder = nil
@@ -216,18 +211,9 @@ private struct HostMountEditorView: View {
                             .textInputAutocapitalization(.never)
                             .disableAutocorrection(true)
                             .submitLabel(.done)
-                            .onSubmit {
-                                commitIfEditing()
-                            }
                     }
 
-                    Toggle("Read-Only", isOn: Binding {
-                        isReadOnly
-                    } set: { newValue in
-                        focusedField = nil
-                        isReadOnly = newValue
-                        commitIfEditing()
-                    })
+                    Toggle("Read-Only", isOn: $isReadOnly)
                 } footer: {
                     if let liveFailure {
                         Text(liveFailure)
@@ -235,31 +221,31 @@ private struct HostMountEditorView: View {
                     }
                 }
 
-                if !isNew {
+                if original != nil {
                     Section {
                         Button("Delete", role: .destructive) {
                             deleteMount()
                         }
-                        .disabled(isBusy)
                     }
                 }
             }
+            .disabled(isBusy)
             .scrollDismissesKeyboardInteractivelyCompat()
-            .navigationTitle(committed.map { Text(verbatim: $0.guestPath) } ?? Text("New Mount"))
+            .navigationTitle(original.map { Text(verbatim: $0.guestPath) } ?? Text("New Mount"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarItemCompat(isPresent: isNew, placement: .confirmationAction) {
-                Button("Add") {
-                    addMount()
+            .navigationBarBackButtonHidden()
+            .interactiveDismissDisabled(isBusy)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .disabled(isBusy)
                 }
-                .disabled(!canAdd)
-            }
-            .onChangeCompat(of: focusedField) { field in
-                if field == nil {
-                    commitIfEditing()
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(original == nil ? "Add" : "Save") {
+                        saveMount()
+                    }
+                    .disabled(isBusy || !canSave)
                 }
-            }
-            .onDisappear {
-                commitIfEditing(reportErrors: false)
             }
             .background {
                 FolderPicker(isPresented: $isChoosingFolder) { url in
@@ -277,27 +263,20 @@ private struct HostMountEditorView: View {
                                 bookmark: bookmark
                             )
                         }
-                        if let current = committed {
-                            let previousDefault = HostMount.defaultGuestPath(
-                                forHostPath: current.hostPath,
-                                displayName: current.displayName
+                        if let original, guestPath == defaultGuestPath {
+                            let candidate = HostMount.defaultGuestPath(
+                                forHostPath: folder.path,
+                                displayName: folder.displayName
                             )
-                            if guestPath == previousDefault {
-                                let candidate = HostMount.defaultGuestPath(
-                                    forHostPath: folder.path,
-                                    displayName: folder.displayName
-                                )
-                                let occupied = hostMounts.entries.contains {
-                                    $0.mount.guestPath == candidate && $0.mount.guestPath != current.guestPath
-                                }
-                                if !occupied {
-                                    guestPath = candidate
-                                }
+                            let occupied = hostMounts.entries.contains {
+                                $0.mount.guestPath == candidate && $0.mount.guestPath != original.guestPath
+                            }
+                            if !occupied {
+                                guestPath = candidate
                             }
                         }
                         pickedFolder = folder
                         hostPath = folder.path
-                        commitIfEditing()
                     } catch {
                         alert = AlertState(
                             String(localized: "Couldn’t Access Folder"),
@@ -310,21 +289,21 @@ private struct HostMountEditorView: View {
         }
     }
 
-    private func buildMount() -> Result<HostMount, HostMountError> {
+    private func buildMount() throws -> HostMount {
         let normalizedHost: String
         let displayName: String?
         let bookmark: Data?
 
         if let pickedFolder, !HostMount.allowsArbitraryPaths || pickedFolder.path == hostPath {
             normalizedHost = pickedFolder.path
-            displayName = HostMount.allowsArbitraryPaths ? committed?.displayName ?? pickedFolder.displayName : pickedFolder.displayName
+            displayName = pickedFolder.displayName
             bookmark = pickedFolder.bookmark
         } else if HostMount.allowsArbitraryPaths, let normalized = HostMount.normalizedHostPath(hostPath) {
             normalizedHost = normalized
             displayName = nil
             bookmark = nil
         } else {
-            return .failure(.invalidHostPath(hostPath))
+            throw HostMountError.invalidHostPath(hostPath)
         }
 
         let rawGuest = guestPath.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -334,103 +313,43 @@ private struct HostMountEditorView: View {
         } else if let normalized = HostMount.normalizedGuestPath(rawGuest) {
             resolvedGuest = normalized
         } else {
-            return .failure(.invalidGuestPath(rawGuest))
+            throw HostMountError.invalidGuestPath(rawGuest)
         }
 
-        return .success(HostMount(
+        return HostMount(
             hostPath: normalizedHost,
             guestPath: resolvedGuest,
             isReadOnly: isReadOnly,
             displayName: displayName,
             bookmark: bookmark
-        ))
-    }
-
-    private func revert(to mount: HostMount) {
-        hostPath = mount.hostPath
-        pickedFolder = PickedFolder(
-            path: mount.hostPath,
-            displayName: mount.displayHost,
-            bookmark: mount.bookmark
         )
-        guestPath = mount.guestPath
-        isReadOnly = mount.isReadOnly
     }
 
-    private func addMount() {
-        switch buildMount() {
-        case let .failure(error):
-            alert = AlertState(
-                String(localized: "Couldn’t Mount Directory"),
-                errorMessage: error.localizedDescription
-            )
-        case let .success(item):
-            isBusy = true
-            Task {
-                defer { isBusy = false }
-                do {
+    private func saveMount() {
+        focusedField = nil
+        isBusy = true
+        Task {
+            defer { isBusy = false }
+            do {
+                let item = try buildMount()
+                if let original {
+                    try await hostMounts.update(from: original.guestPath, to: item)
+                } else {
                     try await hostMounts.mount(item, persist: true)
-                    dismiss()
-                } catch {
-                    alert = AlertState(
-                        String(localized: "Couldn’t Mount Directory"),
-                        errorMessage: HostMountStore.describe(error)
-                    )
                 }
-            }
-        }
-    }
-
-    private func commitIfEditing(reportErrors: Bool = true) {
-        guard !isNew, !isDeleted, let current = committed else { return }
-        switch buildMount() {
-        case let .failure(error):
-            revert(to: current)
-            if reportErrors {
+                dismiss()
+            } catch {
                 alert = AlertState(
                     String(localized: "Couldn’t Mount Directory"),
-                    errorMessage: error.localizedDescription
+                    errorMessage: HostMountStore.describe(error)
                 )
-            }
-        case let .success(item):
-            if item == current || item == pendingTarget {
-                guestPath = item.guestPath
-                hostPath = item.hostPath
-                return
-            }
-            pendingTarget = item
-            guestPath = item.guestPath
-            hostPath = item.hostPath
-            let hostMounts = hostMounts
-            Task {
-                do {
-                    let resolved = try await hostMounts.update(from: current.guestPath, to: item)
-                    if pendingTarget == item {
-                        pendingTarget = nil
-                    }
-                    committed = resolved
-                    guestPath = resolved.guestPath
-                    hostPath = resolved.hostPath
-                } catch {
-                    if pendingTarget == item {
-                        pendingTarget = nil
-                    }
-                    revert(to: current)
-                    if reportErrors {
-                        alert = AlertState(
-                            String(localized: "Couldn’t Mount Directory"),
-                            errorMessage: HostMountStore.describe(error)
-                        )
-                    }
-                }
             }
         }
     }
 
     private func deleteMount() {
-        guard let current = committed else { return }
+        guard let current = original else { return }
         focusedField = nil
-        isDeleted = true
         isBusy = true
         Task {
             defer { isBusy = false }
@@ -441,7 +360,6 @@ private struct HostMountEditorView: View {
                 )
                 dismiss()
             } catch {
-                isDeleted = false
                 alert = AlertState(
                     String(localized: "Couldn’t Unmount Directory"),
                     errorMessage: HostMountStore.describe(error)

@@ -810,8 +810,6 @@ nonisolated extension HostCommands {
             return "the container or the directory is in use"
         case .ENOTEMPTY:
             return "the directory isn’t empty"
-        case .ENOSPC:
-            return "too many disks are attached"
         default:
             return error.localizedDescription
         }
