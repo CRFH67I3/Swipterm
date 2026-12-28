@@ -724,7 +724,7 @@ nonisolated extension HostCommands {
 
             let fileSystem = invocation.fileSystem
             let rawDest = positional.first
-            let destPath = rawDest.map(invocation.path) ?? invocation.workingDirectory
+            let destPath = invocation.path(rawDest ?? ".")
 
             let targetIsDirectory: Bool
             if let stat = try await fileSystem.fileType(at: destPath) {
@@ -748,7 +748,7 @@ nonisolated extension HostCommands {
                 let parent = (destPath as NSString).deletingLastPathComponent
                 let parentPath = parent.isEmpty ? "/" : parent
                 guard try await fileSystem.fileType(at: parentPath) == .directory else {
-                    throw Failure(message: "\(parentPath): No such directory")
+                    throw Failure(message: "\(invocation.displayPath(parentPath)): No such directory")
                 }
                 targetIsDirectory = false
             }
@@ -783,7 +783,7 @@ nonisolated extension HostCommands {
             guard !writtenPaths.isEmpty else {
                 return 1
             }
-            let output = writtenPaths.joined(separator: "\n") + "\n"
+            let output = writtenPaths.map { invocation.displayPath($0) + "\n" }.joined()
             try await invocation.standardOutput.write(Data(output.utf8))
             return 0
         } catch let error as POSIXError where error.code == .EPIPE {

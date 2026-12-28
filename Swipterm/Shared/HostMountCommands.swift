@@ -90,7 +90,7 @@ nonisolated extension HostCommands {
             }
 
             if positional.isEmpty, !hasFlags {
-                let output = try await MainActor.run { try listHostMounts() }
+                let output = try await MainActor.run { try listHostMounts(for: invocation) }
                 if !output.isEmpty {
                     try await invocation.standardOutput.write(Data(output.utf8))
                 }
@@ -126,7 +126,7 @@ nonisolated extension HostCommands {
                 )
                 try await hostMounts.mount(item, persist: persist)
                 try await invocation.standardOutput.write(
-                    Data("Mounted \(item.displayHost) \(item.isReadOnly ? "read-only" : "read-write") at \(item.guestPath)\n".utf8)
+                    Data("Mounted \(invocation.displayPath(item.displayHost)) \(item.isReadOnly ? "read-only" : "read-write") at \(item.guestPath)\n".utf8)
                 )
                 return 0
             }
@@ -136,7 +136,7 @@ nonisolated extension HostCommands {
                 return 2
             }
 
-            guard let hostPath = HostMount.normalizedHostPath(caller == .host ? invocation.path(positional[0]) : positional[0]) else {
+            guard let hostPath = invocation.hostPath(positional[0]) else {
                 throw HostMountError.invalidHostPath(positional[0])
             }
             let guestPath: String
@@ -152,7 +152,7 @@ nonisolated extension HostCommands {
             let item = HostMount(hostPath: hostPath, guestPath: guestPath, isReadOnly: readOnly)
             try await hostMounts.mount(item, persist: persist)
             try await invocation.standardOutput.write(
-                Data("Mounted \(item.hostPath) \(item.isReadOnly ? "read-only" : "read-write") at \(item.guestPath)\n".utf8)
+                Data("Mounted \(invocation.displayPath(item.hostPath)) \(item.isReadOnly ? "read-only" : "read-write") at \(item.guestPath)\n".utf8)
             )
             return 0
         } catch {
@@ -192,6 +192,7 @@ nonisolated extension HostCommands {
                 }
                 return try hostMounts.resolveUnmountTarget(
                     positional[0],
+                    hostPath: invocation.hostPath(positional[0]),
                     workingDirectory: invocation.guestWorkingDirectory
                 )
             }
@@ -204,7 +205,7 @@ nonisolated extension HostCommands {
     }
 
     @MainActor
-    private func listHostMounts() throws -> String {
+    private func listHostMounts(for invocation: Invocation) throws -> String {
         guard store.activeContainerID != nil else { throw ContainerError.noMachine }
         let entries = hostMounts.entries
         guard !entries.isEmpty else { return "" }
@@ -213,7 +214,7 @@ nonisolated extension HostCommands {
         for entry in entries {
             let mode = entry.isMounted ? (entry.mount.isReadOnly ? "ro" : "rw") : "unmounted"
             rows.append([
-                entry.mount.displayHost,
+                invocation.displayPath(entry.mount.displayHost),
                 entry.mount.guestPath,
                 mode,
                 entry.isSaved ? "yes" : "no",
@@ -222,7 +223,7 @@ nonisolated extension HostCommands {
         return Self.table(rows)
     }
 
-    static func mountCompletionCandidates(for words: [String]) -> [(value: String, description: String)] {
+    static func mountCompletionCandidates(for words: [String], caller: Caller) -> [(value: String, description: String)] {
         let current = words[words.count - 1]
         let prior = words.dropLast()
         if current.hasPrefix("-") {
@@ -247,7 +248,7 @@ nonisolated extension HostCommands {
         guard HostMount.allowsArbitraryPaths, !usedPick, prior.filter({ !$0.hasPrefix("-") }).isEmpty else {
             return []
         }
-        return hostDirectoryCandidates(for: current)
+        return hostDirectoryCandidates(for: current, caller: caller)
     }
 
     static func unmountCompletionCandidates(
@@ -265,17 +266,19 @@ nonisolated extension HostCommands {
         return mounts.filter { $0.guestPath.hasPrefix(current) }.map { ($0.guestPath, $0.hostLabel) }
     }
 
-    private static func hostDirectoryCandidates(for prefix: String) -> [(value: String, description: String)] {
+    private static func hostDirectoryCandidates(for prefix: String, caller: Caller) -> [(value: String, description: String)] {
         let fm = FileManager.default
         if prefix.isEmpty {
             var defaults: [(String, String)] = [
                 ("/var/mobile/Documents", "Host Documents"),
                 ("/var/mobile", "Host home directory"),
             ]
-            if fm.fileExists(atPath: "/var/jb") {
-                defaults.append(("/var/jb", "Jailbreak root"))
+            if let root = JailbreakRoot.directory {
+                defaults.append((root, "Jailbreak root"))
             }
-            return defaults.filter { fm.fileExists(atPath: $0.0) }
+            return defaults
+                .filter { fm.fileExists(atPath: $0.0) }
+                .map { (caller == .host ? JailbreakRoot.shellPath($0.0) : $0.0, $0.1) }
         }
         guard prefix.hasPrefix("/") else { return [] }
         let directory: String
@@ -289,7 +292,8 @@ nonisolated extension HostCommands {
             directory = parent.isEmpty ? "/" : parent
             namePrefix = ns.lastPathComponent
         }
-        guard let names = try? fm.contentsOfDirectory(atPath: directory) else { return [] }
+        let hostDirectory = caller == .host ? JailbreakRoot.hostPath(directory) : directory
+        guard let names = try? fm.contentsOfDirectory(atPath: hostDirectory) else { return [] }
         let showHidden = namePrefix.hasPrefix(".")
         var matches: [(String, String)] = []
         for name in names.sorted() {
@@ -299,7 +303,7 @@ nonisolated extension HostCommands {
             guard name.hasPrefix(namePrefix) else { continue }
             let full = directory == "/" ? "/\(name)" : "\(directory)/\(name)"
             var isDir: ObjCBool = false
-            if fm.fileExists(atPath: full, isDirectory: &isDir), isDir.boolValue {
+            if fm.fileExists(atPath: "\(hostDirectory)/\(name)", isDirectory: &isDir), isDir.boolValue {
                 matches.append((full, "Host directory"))
                 if matches.count >= 64 {
                     break

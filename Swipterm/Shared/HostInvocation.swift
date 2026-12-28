@@ -80,7 +80,7 @@ nonisolated extension HostCommands {
             origin = .host(descriptors)
             self.arguments = arguments
             self.environment = environment
-            self.workingDirectory = workingDirectory
+            self.workingDirectory = JailbreakRoot.shellPath(workingDirectory)
             fileSystem = HostFileSystem()
             standardInput = PipeReader(fileDescriptor: descriptors.input)
             standardOutput = PipeWriter(fileDescriptor: descriptors.output)
@@ -96,7 +96,25 @@ nonisolated extension HostCommands {
         }
 
         func path(_ raw: String) -> String {
-            Self.resolve(raw, in: workingDirectory, home: environment["HOME"])
+            let path = Self.resolve(raw, in: workingDirectory, home: environment["HOME"])
+            return switch origin {
+            case .guest: path
+            case .host: JailbreakRoot.hostPath(path)
+            }
+        }
+
+        func displayPath(_ path: String) -> String {
+            switch origin {
+            case .guest: path
+            case .host: JailbreakRoot.shellPath(path)
+            }
+        }
+
+        func hostPath(_ raw: String) -> String? {
+            switch origin {
+            case .guest: HostMount.normalizedHostPath(raw)
+            case .host: path(raw)
+            }
         }
 
         func guestPath(_ raw: String) -> String {

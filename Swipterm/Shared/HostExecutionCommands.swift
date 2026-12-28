@@ -14,28 +14,29 @@
             #endif
         }
 
-        static let searchPath = [
-            "/var/jb/usr/local/sbin", "/var/jb/usr/local/bin", "/var/jb/usr/sbin", "/var/jb/usr/bin", "/var/jb/sbin", "/var/jb/bin",
-            "/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin",
-        ].joined(separator: ":")
+        static let searchPath = [JailbreakRoot.directory, ""].compactMap(\.self).flatMap { root in
+            ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"].map { JailbreakRoot.shellPath(root + $0) }
+        }.joined(separator: ":")
 
         static func account() throws -> (user: String, home: String, shell: String) {
             let uid = getuid()
-            do {
-                let passwd = try String(contentsOfFile: "/var/jb/etc/passwd", encoding: .utf8)
-                for line in passwd.split(separator: "\n") {
-                    let fields = line.split(separator: ":", omittingEmptySubsequences: false)
-                    if fields.count >= 7, uid_t(fields[2]) == uid {
-                        return (String(fields[0]), String(fields[5]), String(fields[6]))
+            if let root = JailbreakRoot.directory {
+                do {
+                    let passwd = try String(contentsOfFile: root + "/etc/passwd", encoding: .utf8)
+                    for line in passwd.split(separator: "\n") {
+                        let fields = line.split(separator: ":", omittingEmptySubsequences: false)
+                        if fields.count >= 7, uid_t(fields[2]) == uid {
+                            return (String(fields[0]), String(fields[5]), String(fields[6]))
+                        }
                     }
-                }
-            } catch CocoaError.fileReadNoSuchFile {}
+                } catch CocoaError.fileReadNoSuchFile {}
+            }
             errno = 0
             guard let entry = getpwuid(uid)?.pointee else {
                 if errno != 0 { throw POSIXError(POSIXErrorCode(rawValue: errno)!) }
                 throw HostCommands.Failure(message: "no host account for user ID \(uid)")
             }
-            return (String(cString: entry.pw_name), String(cString: entry.pw_dir), String(cString: entry.pw_shell))
+            return (String(cString: entry.pw_name), JailbreakRoot.shellPath(String(cString: entry.pw_dir)), JailbreakRoot.shellPath(String(cString: entry.pw_shell)))
         }
 
         static func runTerminalHelperIfNeeded() {
@@ -52,12 +53,12 @@
             }
             execv(argv[2], argv + 3)
             let code = errno
-            fputs("swipterm host: \(String(cString: argv[2]!)): \(String(cString: strerror(code)))\n", stderr)
+            fputs("swipterm host: \(JailbreakRoot.shellPath(String(cString: argv[2]!))): \(String(cString: strerror(code)))\n", stderr)
             exit(code == ENOENT ? 127 : 126)
         }
 
         static func defaultShell() -> String? {
-            guard let shell = try? account().shell, isExecutable(shell) else { return nil }
+            guard let shell = try? account().shell, isExecutable(JailbreakRoot.hostPath(shell)) else { return nil }
             return shell
         }
 
@@ -70,14 +71,15 @@
             var info = stat()
             guard stat(path, &info) == 0 else {
                 let code = errno
-                throw HostCommands.Failure(message: "\(path): \(String(cString: strerror(code)))")
+                throw HostCommands.Failure(message: "\(JailbreakRoot.shellPath(path)): \(String(cString: strerror(code)))")
             }
             return info.st_mode & S_IFMT == S_IFDIR
         }
 
         static func expandPath(_ path: String, relativeTo base: String, home: String) -> String {
             let expanded = path == "~" ? home : path.hasPrefix("~/") ? home + path.dropFirst() : path
-            return URL(fileURLWithPath: expanded, relativeTo: URL(fileURLWithPath: base, isDirectory: true)).standardizedFileURL.path
+            let path = URL(fileURLWithPath: expanded, relativeTo: URL(fileURLWithPath: JailbreakRoot.shellPath(base), isDirectory: true)).standardizedFileURL.path
+            return JailbreakRoot.hostPath(path)
         }
 
         static func resolveExecutable(_ command: String, directory: String, home: String, path: String) throws -> String {
@@ -86,7 +88,7 @@
             }
             var failure: HostCommands.Failure?
             for entry in path.split(separator: ":") {
-                let candidate = "\(entry)/\(command)"
+                let candidate = JailbreakRoot.hostPath("\(entry)/\(command)")
                 var info = stat()
                 if stat(candidate, &info) == 0 {
                     guard info.st_mode & S_IFMT == S_IFREG else { continue }
@@ -96,7 +98,7 @@
                 }
                 let code = errno
                 if code != ENOENT, code != ENOTDIR, failure == nil {
-                    failure = HostCommands.Failure(message: "\(candidate): \(String(cString: strerror(code)))", status: 126)
+                    failure = HostCommands.Failure(message: "\(JailbreakRoot.shellPath(candidate)): \(String(cString: strerror(code)))", status: 126)
                 }
             }
             if let failure {
@@ -336,7 +338,7 @@
             }
             guard status == 0 else {
                 throw HostCommands.Failure(
-                    message: "\(executable): \(String(cString: strerror(status)))",
+                    message: "\(JailbreakRoot.shellPath(executable)): \(String(cString: strerror(status)))",
                     status: status == ENOENT ? 127 : 126
                 )
             }
@@ -404,7 +406,7 @@
 
             do {
                 let account = try HostExecution.account()
-                let base = try await invocation.fileSystem.hostURL(for: invocation.workingDirectory, writable: false, followingLast: true)?.path ?? account.home
+                let base = try await invocation.fileSystem.hostURL(for: invocation.workingDirectory, writable: false, followingLast: true)?.path ?? JailbreakRoot.hostPath(account.home)
                 var directory = base
                 if let requested = options.directory {
                     directory = HostExecution.expandPath(requested, relativeTo: base, home: account.home)
@@ -423,6 +425,7 @@
                     environment["USER"] = account.user
                     environment["LOGNAME"] = account.user
                     environment["SHELL"] = account.shell
+                    environment["PWD"] = JailbreakRoot.shellPath(directory)
                 }
                 environment.merge(options.environment) { $1 }
 
@@ -437,7 +440,7 @@
                     )
                     commandArguments = options.command
                 } else {
-                    executable = account.shell
+                    executable = JailbreakRoot.hostPath(account.shell)
                     commandArguments = ["-" + (account.shell as NSString).lastPathComponent]
                 }
 
@@ -574,8 +577,8 @@
             var seen: Set<String> = []
             var results: [(value: String, description: String)] = []
             for directory in HostExecution.searchPath.split(separator: ":").map(String.init) {
-                for name in (try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? []
-                    where name.hasPrefix(current) && !seen.contains(name) && HostExecution.isExecutable("\(directory)/\(name)")
+                for name in (try? FileManager.default.contentsOfDirectory(atPath: JailbreakRoot.hostPath(directory))) ?? []
+                    where name.hasPrefix(current) && !seen.contains(name) && HostExecution.isExecutable(JailbreakRoot.hostPath("\(directory)/\(name)"))
                 {
                     seen.insert(name)
                     results.append((name, directory))
@@ -592,7 +595,7 @@
             let slash = prefix.lastIndex(of: "/")
             let directoryPrefix = slash.map { String(prefix[...$0]) } ?? ""
             let namePrefix = slash.map { String(prefix[prefix.index(after: $0)...]) } ?? prefix
-            let directory = HostExecution.expandPath(directoryPrefix.isEmpty ? "." : directoryPrefix, relativeTo: home, home: home)
+            let directory = HostExecution.expandPath(directoryPrefix.isEmpty ? "." : directoryPrefix, relativeTo: JailbreakRoot.hostPath(home), home: home)
             var results: [(value: String, description: String)] = []
             for name in ((try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? []).sorted()
                 where name.hasPrefix(namePrefix) && (namePrefix.hasPrefix(".") || !name.hasPrefix("."))

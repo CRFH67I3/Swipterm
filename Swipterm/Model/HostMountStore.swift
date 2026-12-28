@@ -16,7 +16,7 @@ nonisolated struct HostMount: Equatable, Hashable, Identifiable, Sendable {
         }
 
         init(_ url: URL) throws {
-            path = url.path
+            path = JailbreakRoot.currentPath(url.path)
             (displayName, bookmark) = try url.withSecurityScopedAccess {
                 let bookmark = try url.bookmarkData(options: .minimalBookmark)
                 let name = try url.resourceValues(forKeys: [.localizedNameKey]).localizedName ?? ""
@@ -176,7 +176,7 @@ private nonisolated struct HostMountRecord: Codable, FetchableRecord, Persistabl
 
     var mount: HostMount {
         HostMount(
-            hostPath: hostPath,
+            hostPath: JailbreakRoot.currentPath(hostPath),
             guestPath: guestPath,
             isReadOnly: isReadOnly,
             displayName: displayName,
@@ -335,7 +335,7 @@ final class HostMountStore {
                 bookmarkDataIsStale: &isStale
             )
             let acquired = SecurityScopedLease(url)
-            resolved.hostPath = url.path
+            resolved.hostPath = JailbreakRoot.currentPath(url.path)
             if isStale {
                 resolved.bookmark = try url.bookmarkData(options: .minimalBookmark)
                 didRefresh = true
@@ -540,14 +540,14 @@ final class HostMountStore {
         }
     }
 
-    func resolveUnmountTarget(_ reference: String, workingDirectory: String) throws -> String {
+    func resolveUnmountTarget(_ reference: String, hostPath: String?, workingDirectory: String) throws -> String {
         let candidates = entries.map(\.mount)
         if let guestPath = HostMount.normalizedGuestPath(reference, relativeTo: workingDirectory),
            candidates.contains(where: { $0.guestPath == guestPath })
         {
             return guestPath
         }
-        if let hostPath = HostMount.normalizedHostPath(reference) {
+        if let hostPath {
             let matches = candidates.filter { $0.hostPath == hostPath }.map(\.guestPath)
             if matches.count == 1 {
                 return matches[0]

@@ -397,7 +397,7 @@ nonisolated struct HostCommands: Sendable {
         let state = await MainActor.run {
             let otherContainers = store.containers.filter { $0.id != store.activeContainerID }.map { ($0.metadata.name, $0.metadata.platform) }
             let allContainers = store.containers.map { ($0.metadata.name, $0.id, $0.metadata.platform) }
-            let activeMounts = hostMounts.entries.map { ($0.mount.guestPath, $0.mount.displayHost) }
+            let activeMounts = hostMounts.entries.map { ($0.mount.guestPath, invocation.displayPath($0.mount.displayHost)) }
             var unforwardedPorts: [(String, String)] = []
             var forwardedPorts: [(String, String)] = []
             for port in system.network.ports {
@@ -500,7 +500,7 @@ nonisolated struct HostCommands: Sendable {
             )
 
         case "mount":
-            return mountCompletionCandidates(for: Array(words.dropFirst()))
+            return mountCompletionCandidates(for: Array(words.dropFirst()), caller: caller)
 
         case "umount":
             return unmountCompletionCandidates(for: Array(words.dropFirst()), mounts: state.mounts)
