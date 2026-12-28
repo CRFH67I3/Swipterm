@@ -617,7 +617,7 @@ private struct TerminalDetailView: View {
                 }
                 powerSection
             } label: {
-                Label("Other", systemImage: "ellipsis")
+                Label("More", systemImage: "ellipsis")
             }
             .menuOrder(.fixed)
         }

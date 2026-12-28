@@ -95,12 +95,12 @@ struct ContainerView: View {
                 }
                 Section("Actions") {
                     if !isActive {
-                        Button("Activate") {
+                        Button("Set as Current") {
                             do {
                                 try system.activate(container)
                                 dismissSettings()
                             } catch {
-                                alert = AlertState(String(localized: "Couldn’t Activate Container"), errorMessage: error.diagnosticMessage)
+                                alert = AlertState(String(localized: "Couldn’t Switch Container"), errorMessage: error.diagnosticMessage)
                             }
                         }
                         .disabled(occupancy != nil)

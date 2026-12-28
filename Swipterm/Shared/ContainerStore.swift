@@ -22,7 +22,7 @@ nonisolated enum ContainerError: LocalizedError {
         case let .busy(name):
             String(localized: "\(name) is in use.")
         case let .active(name):
-            String(localized: "\(name) is the active container.")
+            String(localized: "\(name) is the current container.")
         case let .readOnly(name):
             String(localized: "\(name) is mounted read-only; unmount it first.")
         case let .notMounted(name):

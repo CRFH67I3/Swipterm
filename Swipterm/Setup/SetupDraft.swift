@@ -130,7 +130,7 @@ struct SetupDraft {
     private var usernameProblem: String? {
         guard !username.isEmpty else { return nil }
         if platform == .linux, username == "root" {
-            return String(localized: "To use root, turn on Don’t Use Separate User.")
+            return String(localized: "Turn on “Use root” instead of entering root as the username.")
         }
         if platform == .macOS, Container.macOSSystemUsers.contains(username) {
             return String(localized: "\(username) is a system account. Choose another username.")

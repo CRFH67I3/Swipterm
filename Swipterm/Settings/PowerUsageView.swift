@@ -51,7 +51,7 @@ struct PowerUsageView: View {
                             Label("Reset Statistics", systemImage: "arrow.counterclockwise")
                         }
                     } label: {
-                        Label("Others", systemImage: "ellipsis")
+                        Label("More", systemImage: "ellipsis")
                     }
                 }
             }

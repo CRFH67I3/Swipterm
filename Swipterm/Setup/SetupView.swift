@@ -96,7 +96,7 @@ struct SetupView: View {
 
                 Section("User") {
                     if draft.platform == .linux {
-                        Toggle("Don’t Use Separate User", isOn: clearingFocus($draft.linux.usesRootUser))
+                        Toggle("Use root", isOn: clearingFocus($draft.linux.usesRootUser))
                     }
                     if draft.platform != .linux || !draft.linux.usesRootUser {
                         LabeledContentCompat("Username") {

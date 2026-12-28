@@ -239,7 +239,7 @@ private struct USBServersView: View {
                     .listStyle(.insetGrouped)
                 }
             }
-            .navigationTitle("Import from USB/IP Server")
+            .navigationTitle("USB/IP Client")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -396,7 +396,7 @@ private struct USBAddServerView: View {
                 let local = monitor.entries.filter { $0.device.source == .local }
                 Form {
                     Section {
-                        Toggle("Enabled", isOn: Binding {
+                        Toggle("Enable", isOn: Binding {
                             monitor.isExportEnabled
                         } set: { enabled in
                             do {
@@ -444,7 +444,7 @@ private struct USBAddServerView: View {
                         }
                     }
                 }
-                .navigationTitle("Export as USB/IP Server")
+                .navigationTitle("USB/IP Server")
                 .navigationBarTitleDisplayMode(.inline)
                 .alert($alert)
                 .onAppear { localHostName.start() }

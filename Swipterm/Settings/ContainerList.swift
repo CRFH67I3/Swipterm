@@ -53,7 +53,7 @@ struct ContainerLabel: View {
                 Text(verbatim: container.metadata.name)
                     .lineLimit(1)
                 if container.id == store.activeContainerID {
-                    ContainerBadge(title: "Active", foreground: .tint, background: .tint.opacity(0.15))
+                    ContainerBadge(title: "Current", foreground: .tint, background: .tint.opacity(0.15))
                 } else {
                     switch store.occupancy(of: container.id) {
                     case .mounted:
