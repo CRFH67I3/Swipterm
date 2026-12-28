@@ -659,7 +659,7 @@ final class ContainerStore {
     private nonisolated static var macOSContainersDirectoryURL: URL? {
         switch ContainerPlatform.macOSSupport?.storage {
         case .unrestricted: containersDirectoryURL
-        case let .shared(shared): shared.appendingPathComponent("Library/Application Support/Containers", isDirectory: true)
+        case let .shared(shared): MacOSStorage.containersDirectoryURL(in: shared)
         case .unavailable, nil: nil
         }
     }

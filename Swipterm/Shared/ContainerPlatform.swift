@@ -62,6 +62,17 @@ nonisolated enum MacOSStorage: Sendable {
     case unrestricted
     case shared(URL)
     case unavailable
+
+    static func containersDirectoryURL(in shared: URL) -> URL {
+        shared.appendingPathComponent("Library/Application Support/Containers", isDirectory: true)
+    }
+
+    static func hasContainers(in shared: URL) -> Bool {
+        let containers = try? FileManager.default.contentsOfDirectory(
+            at: containersDirectoryURL(in: shared), includingPropertiesForKeys: nil, options: .skipsHiddenFiles
+        )
+        return containers?.isEmpty == false
+    }
 }
 
 nonisolated protocol MacOSSupport: Sendable {

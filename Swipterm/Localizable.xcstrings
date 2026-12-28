@@ -76041,6 +76041,316 @@
         }
       }
     },
+    "iOS doesn’t allow Swipterm to use its App Group (%@). To use macOS containers, sign Swipterm with a provisioning profile that includes this App Group." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "لا يسمح iOS لـ Swipterm باستخدام App Group الخاص به (%@). لاستخدام حاويات macOS، يرجى توقيع Swipterm باستخدام ملف تعريف تزويد يتضمن App Group هذا."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS не позволява на Swipterm да използва своята App Group (%@). За да използвате контейнери с macOS, подпишете Swipterm с профил за осигуряване, който включва тази App Group."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS Swipterm-কে এর App Group (%@) ব্যবহার করার অনুমতি দেয় না। macOS কন্টেনার ব্যবহার করতে এই App Group আছে এমন প্রভিশনিং প্রোফাইল দিয়ে Swipterm সাইন করুন।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "L’iOS no permet que el Swipterm utilitzi el seu App Group (%@). Per utilitzar contenidors del macOS, signa el Swipterm amb un perfil d’aprovisionament que inclogui aquest App Group."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS nedovoluje Swiptermu používat jeho skupinu App Group (%@). Chcete-li používat kontejnery macOS, podepište Swipterm pomocí zřizovacího profilu, který tuto skupinu App Group obsahuje."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS tillader ikke, at Swipterm bruger sin App Group (%@). Signer Swipterm med en klargøringsprofil, der indeholder denne App Group, for at bruge macOS-containere."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS erlaubt Swipterm nicht, die eigene App Group (%@) zu verwenden. Um macOS-Container zu verwenden, signiere Swipterm mit einem Bereitstellungsprofil, das diese App Group enthält."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Το iOS δεν επιτρέπει στο Swipterm να χρησιμοποιεί το App Group του (%@). Για να χρησιμοποιήσετε κοντέινερ macOS, υπογράψτε το Swipterm με ένα προφίλ παροχής που περιλαμβάνει αυτό το App Group."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS no permite que Swipterm use su App Group (%@). Para usar contenedores de macOS, firma Swipterm con un perfil de aprovisionamiento que incluya este App Group."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS no permite que Swipterm use su App Group (%@). Para usar contenedores de macOS, firma Swipterm con un perfil de aprovisionamiento que incluya este App Group."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS به Swipterm اجازه نمی‌دهد از App Group خود (%@) استفاده کند. برای استفاده از کانتینرهای macOS، ‏Swipterm را با پروفایل تأمینی که شامل این App Group است امضا کنید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS ei salli Swipterm-apin käyttää App Groupiaan (%@). Jos haluat käyttää macOS-säiliöitä, allekirjoita Swipterm-appi valmisteluprofiililla, joka sisältää tämän App Groupin."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS n’autorise pas Swipterm à utiliser son App Group (%@). Pour utiliser des conteneurs macOS, signez Swipterm avec un profil d’approvisionnement qui comprend cet App Group."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS n’autorise pas Swipterm à utiliser son App Group (%@). Pour utiliser des conteneurs macOS, signez Swipterm avec un profil d’approvisionnement qui comprend cet App Group."
+          }
+        },
+        "gu" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS Swiptermને તેના App Group (%@)નો ઉપયોગ કરવાની મંજૂરી આપતું નથી. macOS કન્ટેનરનો ઉપયોગ કરવા માટે આ App Group ધરાવતી પ્રોવિઝનિંગ પ્રોફાઇલ સાથે Swipterm સાઇન કરો."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS לא מאפשרת ל-Swipterm להשתמש ב-App Group שלו (%@). כדי להשתמש במכולות macOS, יש לחתום על Swipterm עם פרופיל הקצאה שכולל את ה-App Group הזה."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS, Swipterm को उसके App Group (%@) का उपयोग करने की अनुमति नहीं देता है। macOS कंटेनर का उपयोग करने के लिए Swipterm को ऐसी प्रोविज़निंग प्रोफ़ाइल के साथ साइन करें जिसमें यह App Group शामिल हो।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS ne dopušta aplikaciji Swipterm korištenje njezine grupe App Group (%@). Da biste koristili macOS spremnike, potpišite aplikaciju Swipterm s profilom za dodjelu resursa koji uključuje ovu grupu App Group."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Az iOS nem engedélyezi, hogy a Swipterm használja a saját App Groupját (%@). A macOS-konténerek használatához írja alá a Swipterm appot egy olyan kiépítési profillal, amely tartalmazza ezt az App Groupot."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS tidak mengizinkan Swipterm menggunakan App Group-nya (%@). Untuk menggunakan kontainer macOS, tanda tangani Swipterm dengan profil penyediaan yang menyertakan App Group ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS non consente a Swipterm di usare il proprio App Group (%@). Per usare i container macOS, firma Swipterm con un profilo di provisioning che includa questo App Group."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOSはSwiptermによるApp Group（%@）の使用を許可していません。macOSコンテナを使用するには、このApp Groupを含むプロビジョニングプロファイルでSwiptermに署名してください。"
+          }
+        },
+        "kk" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS жүйесі Swipterm қолданбасына өзінің App Group тобын (%@) пайдалануға рұқсат бермейді. macOS контейнерлерін пайдалану үшін Swipterm қолданбасына осы App Group кіретін дайындау профилі арқылы қол қойыңыз."
+          }
+        },
+        "kn" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swipterm ತನ್ನ App Group (%@) ಅನ್ನು ಬಳಸಲು iOS ಅನುಮತಿಸುವುದಿಲ್ಲ. macOS ಕಂಟೇನರ್‌ಗಳನ್ನು ಬಳಸಲು, ಈ App Group ಅನ್ನು ಒಳಗೊಂಡಿರುವ ಪ್ರಾವಿಶನಿಂಗ್ ಪ್ರೊಫೈಲ್‌ನೊಂದಿಗೆ Swipterm ಅನ್ನು ಸೈನ್ ಮಾಡಿ."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS에서 Swipterm이 App Group(%@)을 사용하도록 허용하지 않습니다. macOS 컨테이너를 사용하려면 이 App Group이 포함된 프로비저닝 프로파일로 Swipterm에 서명하세요."
+          }
+        },
+        "lt" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "„iOS“ neleidžia „Swipterm“ naudoti savo „App Group“ (%@). Norėdami naudoti „macOS“ konteinerius, pasirašykite „Swipterm“ su parengimo profiliu, kuriame yra ši „App Group“."
+          }
+        },
+        "ml" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swipterm-ന്റെ App Group (%@) ഉപയോഗിക്കാൻ iOS അതിനെ അനുവദിക്കുന്നില്ല. macOS കണ്ടെയ്‌നറുകൾ ഉപയോഗിക്കാൻ, ഈ App Group ഉൾപ്പെടുന്ന ഒരു പ്രൊവിഷനിങ് പ്രൊഫൈൽ ഉപയോഗിച്ച് Swipterm സൈൻ ചെയ്യൂ."
+          }
+        },
+        "mr" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS हे Swipterm ला त्याचा App Group (%@) वापरण्याची परवानगी देत नाही. macOS कंटेनर वापरण्यासाठी हा App Group समाविष्ट असलेल्या प्रोव्हिजनिंग प्रोफाइलसह Swipterm साइन करा."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS tidak membenarkan Swipterm menggunakan App Groupnya (%@). Untuk menggunakan bekas macOS, tandatangani Swipterm dengan profil peruntukan yang menyertakan App Group ini."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS tillater ikke at Swipterm bruker sin App Group (%@). Signer Swipterm med en klargjøringsprofil som inkluderer denne App Group-en, for å bruke macOS-containere."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS staat niet toe dat Swipterm de eigen App Group (%@) gebruikt. Onderteken Swipterm met een voorzieningsprofiel dat deze App Group bevat om macOS-containers te gebruiken."
+          }
+        },
+        "or" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS Swiptermକୁ ଏହାର App Group (%@) ବ୍ୟବହାର କରିବାକୁ ଅନୁମତି ଦିଏ ନାହିଁ। macOS କଣ୍ଟେନର ବ୍ୟବହାର କରିବାକୁ, ଏହି App Group ଥିବା ଏକ ପ୍ରୋଭିଜନିଂ ପ୍ରୋଫାଇଲ୍ ସହିତ Swipterm ସାଇନ୍ କରନ୍ତୁ।"
+          }
+        },
+        "pa" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS Swipterm ਨੂੰ ਇਸਦਾ App Group (%@) ਵਰਤਣ ਦੀ ਇਜਾਜ਼ਤ ਨਹੀਂ ਦਿੰਦਾ। macOS ਕੰਟੇਨਰ ਵਰਤਣ ਲਈ Swipterm ਨੂੰ ਅਜਿਹੀ ਪ੍ਰੋਵਿਜ਼ਨਿੰਗ ਪ੍ਰੋਫ਼ਾਈਲ ਨਾਲ ਸਾਈਨ ਕਰੋ ਜਿਸ ਵਿੱਚ ਇਹ App Group ਸ਼ਾਮਲ ਹੋਵੇ।"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS nie zezwala aplikacji Swipterm na używanie jej grupy App Group (%@). Aby używać kontenerów macOS, podpisz aplikację Swipterm przy użyciu profilu aprowizacji, który zawiera tę grupę App Group."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "O iOS não permite que o Swipterm use seu App Group (%@). Para usar contêineres do macOS, assine o Swipterm com um perfil de provisionamento que inclua este App Group."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "O iOS não permite que o Swipterm use o respetivo App Group (%@). Para usar contentores do macOS, assine o Swipterm com um perfil de aprovisionamento que inclua este App Group."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS nu permite ca Swipterm să utilizeze grupul său App Group (%@). Pentru a utiliza containere macOS, semnați Swipterm cu un profil de autorizare care include acest grup App Group."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS не разрешает Swipterm использовать его группу App Group (%@). Чтобы использовать контейнеры macOS, подпишите Swipterm с профилем подготовки, который включает эту группу App Group."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS nepovoľuje Swiptermu používať jeho skupinu App Group (%@). Ak chcete používať kontajnery macOS, podpíšte Swipterm pomocou zriaďovacieho profilu, ktorý obsahuje túto skupinu App Group."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS aplikaciji Swipterm ne dovoli uporabe njene skupine App Group (%@). Če želite uporabljati vsebnike macOS, podpišite aplikacijo Swipterm s profilom za omogočanje uporabe, ki vključuje to skupino App Group."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS tillåter inte att Swipterm använder sin App Group (%@). Signera Swipterm med en etableringsprofil som innehåller denna App Group om du vill använda macOS-containrar."
+          }
+        },
+        "ta" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swipterm அதன் App Group-ஐ (%@) பயன்படுத்த iOS அனுமதிக்கவில்லை. macOS கண்டெய்னர்களைப் பயன்படுத்த, இந்த App Group உள்ள புரொவிஷனிங் சுயவிவரத்துடன் Swipterm-ஐக் கையொப்பமிடவும்."
+          }
+        },
+        "te" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swipterm దాని App Group (%@)ను ఉపయోగించడానికి iOS అనుమతించడం లేదు. macOS కంటైనర్‌లను ఉపయోగించడానికి, ఈ App Group ఉన్న ప్రొవిజనింగ్ ప్రొఫైల్‌తో Swiptermను సైన్ చేయండి."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS ไม่อนุญาตให้ Swipterm ใช้ App Group ของตัวเอง (%@) หากต้องการใช้คอนเทนเนอร์ macOS ให้ลงนาม Swipterm ด้วยโปรไฟล์การจัดเตรียมที่มี App Group นี้"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS, Swipterm’in kendi App Group’unu (%@) kullanmasına izin vermiyor. macOS kapsayıcılarını kullanmak için Swipterm’i bu App Group’u içeren bir sağlama profiliyle imzalayın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS не дозволяє Swipterm використовувати його групу App Group (%@). Щоб використовувати контейнери macOS, підпишіть Swipterm із профілем підготовки, який містить цю групу App Group."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS، ‏Swipterm کو اس کا App Group (%@) استعمال کرنے کی اجازت نہیں دیتا۔ macOS کنٹینرز استعمال کرنے کے لیے Swipterm کو ایسے پروویژننگ پروفائل کے ساتھ سائن کریں جس میں یہ App Group شامل ہو۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS không cho phép Swipterm sử dụng App Group của ứng dụng (%@). Để sử dụng vùng chứa macOS, hãy ký Swipterm bằng hồ sơ cấp phép có App Group này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS 不允许 Swipterm 使用其 App Group（%@）。若要使用 macOS 容器，请使用包含此 App Group 的描述文件为 Swipterm 签名。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS 不允許 Swipterm 使用其 App Group（%@）。若要使用 macOS 容器，請使用包含此 App Group 的描述檔簽署 Swipterm。"
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "iOS 不允許 Swipterm 使用其 App Group（%@）。如要使用 macOS 容器，請使用包含此 App Group 的描述檔簽署 Swipterm。"
+          }
+        }
+      }
+    },
     "Issue Date" : {
       "localizations" : {
         "ar" : {
@@ -121327,312 +121637,312 @@
         }
       }
     },
-    "Swipterm and its app extension weren’t signed with the same App Group." : {
+    "Swipterm (%@) and its app extension (%@) were signed with different App Groups. To use macOS containers, sign both with the same App Group." : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "لم يتم توقيع Swipterm وملحق التطبيق الخاص به باستخدام App Group نفسه."
+            "state" : "machine_translated",
+            "value" : "تم توقيع Swipterm (%1$@) وملحق التطبيق الخاص به (%2$@) باستخدام App Groups مختلفة. لاستخدام حاويات macOS، يرجى توقيع كليهما باستخدام App Group نفسه."
           }
         },
         "bg" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm и разширението му не са подписани с една и съща App Group."
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) и разширението му (%2$@) са подписани с различни App Groups. За да използвате контейнери с macOS, подпишете и двете с една и съща App Group."
           }
         },
         "bn" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm ও এর অ্যাপ এক্সটেনশন একই App Group দিয়ে সাইন করা হয়নি।"
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) ও এর অ্যাপ এক্সটেনশন (%2$@) আলাদা App Group দিয়ে সাইন করা হয়েছে। macOS কন্টেনার ব্যবহার করতে দুটিই একই App Group দিয়ে সাইন করুন।"
           }
         },
         "ca" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "El Swipterm i la seva extensió d’app no s’han signat amb el mateix App Group."
+            "state" : "machine_translated",
+            "value" : "El Swipterm (%1$@) i la seva extensió d’app (%2$@) s’han signat amb App Groups diferents. Per utilitzar contenidors del macOS, signa’ls tots dos amb el mateix App Group."
           }
         },
         "cs" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm a jeho rozšíření aplikace nebyly podepsány se stejnou skupinou App Group."
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) a jeho rozšíření aplikace (%2$@) byly podepsány s různými skupinami App Group. Chcete-li používat kontejnery macOS, podepište obojí se stejnou skupinou App Group."
           }
         },
         "da" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm og dens appudvidelse er ikke signeret med den samme App Group."
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) og dens appudvidelse (%2$@) er signeret med forskellige App Groups. Signer begge med den samme App Group for at bruge macOS-containere."
           }
         },
         "de" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm und die zugehörige App-Erweiterung wurden nicht mit derselben App Group signiert."
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) und die zugehörige App-Erweiterung (%2$@) wurden mit unterschiedlichen App Groups signiert. Um macOS-Container zu verwenden, signiere beide mit derselben App Group."
           }
         },
         "el" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Το Swipterm και η επέκταση εφαρμογής του δεν έχουν υπογραφεί με το ίδιο App Group."
+            "state" : "machine_translated",
+            "value" : "Το Swipterm (%1$@) και η επέκταση εφαρμογής του (%2$@) έχουν υπογραφεί με διαφορετικά App Group. Για να χρησιμοποιήσετε κοντέινερ macOS, υπογράψτε και τα δύο με το ίδιο App Group."
           }
         },
         "es" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm y su extensión de app no se han firmado con el mismo App Group."
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) y su extensión de app (%2$@) se han firmado con App Groups diferentes. Para usar contenedores de macOS, firma ambos con el mismo App Group."
           }
         },
         "es-419" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm y su extensión de app no se firmaron con el mismo App Group."
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) y su extensión de app (%2$@) se firmaron con App Groups diferentes. Para usar contenedores de macOS, firma ambos con el mismo App Group."
           }
         },
         "fa" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm و افزونه اپ آن با App Group یکسانی امضا نشده‌اند."
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) و افزونه اپ آن (%2$@) با App Groupهای متفاوتی امضا شده‌اند. برای استفاده از کانتینرهای macOS، هر دو را با App Group یکسانی امضا کنید."
           }
         },
         "fi" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm-appia ja sen appilaajennusta ei ole allekirjoitettu samalla App Groupilla."
+            "state" : "machine_translated",
+            "value" : "Swipterm-appi (%1$@) ja sen appilaajennus (%2$@) on allekirjoitettu eri App Groupeilla. Jos haluat käyttää macOS-säiliöitä, allekirjoita molemmat samalla App Groupilla."
           }
         },
         "fr" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm et son extension d’app n’ont pas été signés avec le même App Group."
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) et son extension d’app (%2$@) ont été signés avec des App Groups différents. Pour utiliser des conteneurs macOS, signez les deux avec le même App Group."
           }
         },
         "fr-CA" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm et son extension d’app n’ont pas été signés avec le même App Group."
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) et son extension d’app (%2$@) ont été signés avec des App Groups différents. Pour utiliser des conteneurs macOS, signez les deux avec le même App Group."
           }
         },
         "gu" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm અને તેનું ઍપ એક્સ્ટેન્શન સમાન App Group સાથે સાઇન કરાયાં નથી."
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) અને તેનું ઍપ એક્સ્ટેન્શન (%2$@) અલગ-અલગ App Group સાથે સાઇન કરાયાં છે. macOS કન્ટેનરનો ઉપયોગ કરવા માટે બન્નેને સમાન App Group સાથે સાઇન કરો."
           }
         },
         "he" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm והרחבת היישום שלו לא נחתמו עם אותו App Group."
+            "state" : "machine_translated",
+            "value" : "Swipterm ‏(%1$@) והרחבת היישום שלו (%2$@) נחתמו עם App Groups שונים. כדי להשתמש במכולות macOS, יש לחתום על שניהם עם אותו App Group."
           }
         },
         "hi" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm और उसके ऐप एक्सटेंशन को एक ही App Group के साथ साइन नहीं किया गया है।"
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) और उसके ऐप एक्सटेंशन (%2$@) को अलग-अलग App Group के साथ साइन किया गया है। macOS कंटेनर का उपयोग करने के लिए दोनों को एक ही App Group के साथ साइन करें।"
           }
         },
         "hr" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aplikacija Swipterm i njezino proširenje nisu potpisani s istom grupom App Group."
+            "state" : "machine_translated",
+            "value" : "Aplikacija Swipterm (%1$@) i njezino proširenje (%2$@) potpisani su s različitim grupama App Group. Da biste koristili macOS spremnike, potpišite oboje s istom grupom App Group."
           }
         },
         "hu" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "A Swipterm és az appbővítménye nem ugyanazzal az App Grouppal lett aláírva."
+            "state" : "machine_translated",
+            "value" : "A Swipterm (%1$@) és az appbővítménye (%2$@) különböző App Groupokkal lett aláírva. A macOS-konténerek használatához írja alá mindkettőt ugyanazzal az App Grouppal."
           }
         },
         "id" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm dan ekstensi app-nya tidak ditandatangani dengan App Group yang sama."
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) dan ekstensi app-nya (%2$@) ditandatangani dengan App Group yang berbeda. Untuk menggunakan kontainer macOS, tanda tangani keduanya dengan App Group yang sama."
           }
         },
         "it" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm e la relativa estensione app non sono stati firmati con lo stesso App Group."
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) e la relativa estensione app (%2$@) sono stati firmati con App Group diversi. Per usare i container macOS, firma entrambi con lo stesso App Group."
           }
         },
         "ja" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "SwiptermとそのApp機能拡張は、同じApp Groupで署名されていません。"
+            "state" : "machine_translated",
+            "value" : "Swipterm（%1$@）とそのApp機能拡張（%2$@）は、異なるApp Groupで署名されています。macOSコンテナを使用するには、両方を同じApp Groupで署名してください。"
           }
         },
         "kk" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm мен оның қолданба кеңейтіміне бірдей App Group арқылы қол қойылмаған."
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) мен оның қолданба кеңейтіміне (%2$@) әртүрлі App Group арқылы қол қойылған. macOS контейнерлерін пайдалану үшін екеуіне де бірдей App Group арқылы қол қойыңыз."
           }
         },
         "kn" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm ಮತ್ತು ಅದರ ಆ್ಯಪ್ ಎಕ್ಸ್‌ಟೆನ್ಶನ್ ಅನ್ನು ಒಂದೇ App Group ನೊಂದಿಗೆ ಸೈನ್ ಮಾಡಲಾಗಿಲ್ಲ."
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) ಮತ್ತು ಅದರ ಆ್ಯಪ್ ಎಕ್ಸ್‌ಟೆನ್ಶನ್ (%2$@) ಅನ್ನು ಬೇರೆ ಬೇರೆ App Group ಗಳೊಂದಿಗೆ ಸೈನ್ ಮಾಡಲಾಗಿದೆ. macOS ಕಂಟೇನರ್‌ಗಳನ್ನು ಬಳಸಲು, ಎರಡನ್ನೂ ಒಂದೇ App Group ನೊಂದಿಗೆ ಸೈನ್ ಮಾಡಿ."
           }
         },
         "ko" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm과 해당 앱 확장 프로그램이 동일한 App Group으로 서명되지 않았습니다."
+            "state" : "machine_translated",
+            "value" : "Swipterm(%1$@)과 해당 앱 확장 프로그램(%2$@)이 서로 다른 App Group으로 서명되었습니다. macOS 컨테이너를 사용하려면 둘 다 동일한 App Group으로 서명하세요."
           }
         },
         "lt" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "„Swipterm“ ir jos programos plėtinys nepasirašyti su ta pačia „App Group“."
+            "state" : "machine_translated",
+            "value" : "„Swipterm“ (%1$@) ir jos programos plėtinys (%2$@) pasirašyti su skirtingomis „App Group“. Norėdami naudoti „macOS“ konteinerius, pasirašykite abu su ta pačia „App Group“."
           }
         },
         "ml" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm-ഉം അതിന്റെ ആപ്പ് എക്സ്റ്റൻഷനും ഒരേ App Group ഉപയോഗിച്ച് സൈൻ ചെയ്തിട്ടില്ല."
+            "state" : "machine_translated",
+            "value" : "Swipterm-ഉം (%1$@) അതിന്റെ ആപ്പ് എക്സ്റ്റൻഷനും (%2$@) വ്യത്യസ്ത App Group-കൾ ഉപയോഗിച്ചാണ് സൈൻ ചെയ്തിരിക്കുന്നത്. macOS കണ്ടെയ്‌നറുകൾ ഉപയോഗിക്കാൻ, രണ്ടും ഒരേ App Group ഉപയോഗിച്ച് സൈൻ ചെയ്യൂ."
           }
         },
         "mr" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm आणि त्याचे ॲप एक्स्टेंशन एकाच App Group सह साइन केलेले नाहीत."
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) आणि त्याचे ॲप एक्स्टेंशन (%2$@) वेगवेगळ्या App Group सह साइन केलेले आहेत. macOS कंटेनर वापरण्यासाठी दोन्ही एकाच App Group सह साइन करा."
           }
         },
         "ms" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm dan sambungan appnya tidak ditandatangani dengan App Group yang sama."
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) dan sambungan appnya (%2$@) ditandatangani dengan App Group yang berbeza. Untuk menggunakan bekas macOS, tandatangani kedua-duanya dengan App Group yang sama."
           }
         },
         "nb" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm og apputvidelsen er ikke signert med den samme App Group-en."
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) og apputvidelsen (%2$@) er signert med forskjellige App Group-er. Signer begge med den samme App Group-en for å bruke macOS-containere."
           }
         },
         "nl" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm en de bijbehorende app-extensie zijn niet met dezelfde App Group ondertekend."
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) en de bijbehorende app-extensie (%2$@) zijn met verschillende App Groups ondertekend. Onderteken beide met dezelfde App Group om macOS-containers te gebruiken."
           }
         },
         "or" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm ଏବଂ ଏହାର ଆପ୍ ଏକ୍ସଟେନସନ୍ ସମାନ App Group ସହିତ ସାଇନ୍ କରାଯାଇନାହିଁ।"
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) ଏବଂ ଏହାର ଆପ୍ ଏକ୍ସଟେନସନ୍ (%2$@) ଅଲଗା ଅଲଗା App Group ସହିତ ସାଇନ୍ କରାଯାଇଛି। macOS କଣ୍ଟେନର ବ୍ୟବହାର କରିବାକୁ, ଉଭୟକୁ ସମାନ App Group ସହିତ ସାଇନ୍ କରନ୍ତୁ।"
           }
         },
         "pa" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm ਅਤੇ ਇਸਦੀ ਐਪ ਐਕਸਟੈਂਸ਼ਨ ਨੂੰ ਇੱਕੋ App Group ਨਾਲ ਸਾਈਨ ਨਹੀਂ ਕੀਤਾ ਗਿਆ।"
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) ਅਤੇ ਇਸਦੀ ਐਪ ਐਕਸਟੈਂਸ਼ਨ (%2$@) ਨੂੰ ਵੱਖ-ਵੱਖ App Group ਨਾਲ ਸਾਈਨ ਕੀਤਾ ਗਿਆ ਹੈ। macOS ਕੰਟੇਨਰ ਵਰਤਣ ਲਈ ਦੋਵਾਂ ਨੂੰ ਇੱਕੋ App Group ਨਾਲ ਸਾਈਨ ਕਰੋ।"
           }
         },
         "pl" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aplikacja Swipterm i jej rozszerzenie nie zostały podpisane z tą samą grupą App Group."
+            "state" : "machine_translated",
+            "value" : "Aplikacja Swipterm (%1$@) i jej rozszerzenie (%2$@) zostały podpisane z różnymi grupami App Group. Aby używać kontenerów macOS, podpisz je z tą samą grupą App Group."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Swipterm e sua extensão de app não foram assinados com o mesmo App Group."
+            "state" : "machine_translated",
+            "value" : "O Swipterm (%1$@) e sua extensão de app (%2$@) foram assinados com App Groups diferentes. Para usar contêineres do macOS, assine ambos com o mesmo App Group."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Swipterm e a respetiva extensão de app não foram assinados com o mesmo App Group."
+            "state" : "machine_translated",
+            "value" : "O Swipterm (%1$@) e a respetiva extensão de app (%2$@) foram assinados com App Groups diferentes. Para usar contentores do macOS, assine ambos com o mesmo App Group."
           }
         },
         "ro" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm și extensia sa de aplicație nu au fost semnate cu același grup App Group."
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) și extensia sa de aplicație (%2$@) au fost semnate cu grupuri App Group diferite. Pentru a utiliza containere macOS, semnați-le pe ambele cu același grup App Group."
           }
         },
         "ru" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm и его расширение не подписаны с одной и той же группой App Group."
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) и его расширение (%2$@) подписаны с разными группами App Group. Чтобы использовать контейнеры macOS, подпишите их с одной и той же группой App Group."
           }
         },
         "sk" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm a jeho rozšírenie aplikácie neboli podpísané s rovnakou skupinou App Group."
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) a jeho rozšírenie aplikácie (%2$@) boli podpísané s rôznymi skupinami App Group. Ak chcete používať kontajnery macOS, podpíšte oboje s rovnakou skupinou App Group."
           }
         },
         "sl" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aplikacija Swipterm in njena razširitev nista podpisani z isto skupino App Group."
+            "state" : "machine_translated",
+            "value" : "Aplikacija Swipterm (%1$@) in njena razširitev (%2$@) sta podpisani z različnima skupinama App Group. Če želite uporabljati vsebnike macOS, obe podpišite z isto skupino App Group."
           }
         },
         "sv" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm och dess apptillägg har inte signerats med samma App Group."
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) och dess apptillägg (%2$@) har signerats med olika App Groups. Signera båda med samma App Group om du vill använda macOS-containrar."
           }
         },
         "ta" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm-உம் அதன் ஆப் எக்ஸ்டென்ஷனும் ஒரே App Group உடன் கையொப்பமிடப்படவில்லை."
+            "state" : "machine_translated",
+            "value" : "Swipterm-உம் (%1$@) அதன் ஆப் எக்ஸ்டென்ஷனும் (%2$@) வெவ்வேறு App Group உடன் கையொப்பமிடப்பட்டுள்ளன. macOS கண்டெய்னர்களைப் பயன்படுத்த, இரண்டையும் ஒரே App Group உடன் கையொப்பமிடவும்."
           }
         },
         "te" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm మరియు దాని యాప్ ఎక్స్‌టెన్షన్ ఒకే App Groupతో సైన్ చేయబడలేదు."
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) మరియు దాని యాప్ ఎక్స్‌టెన్షన్ (%2$@) వేర్వేరు App Groupలతో సైన్ చేయబడ్డాయి. macOS కంటైనర్‌లను ఉపయోగించడానికి, రెండింటినీ ఒకే App Groupతో సైన్ చేయండి."
           }
         },
         "th" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm และส่วนขยายแอปของ Swipterm ไม่ได้ลงนามด้วย App Group เดียวกัน"
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) และส่วนขยายแอปของ Swipterm (%2$@) ลงนามด้วย App Group ที่ต่างกัน หากต้องการใช้คอนเทนเนอร์ macOS ให้ลงนามทั้งสองรายการด้วย App Group เดียวกัน"
           }
         },
         "tr" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm ve uygulama genişletmesi aynı App Group ile imzalanmamış."
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) ve uygulama genişletmesi (%2$@) farklı App Group’larla imzalanmış. macOS kapsayıcılarını kullanmak için ikisini de aynı App Group ile imzalayın."
           }
         },
         "uk" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm і його розширення не підписано з тією самою групою App Group."
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) і його розширення (%2$@) підписано з різними групами App Group. Щоб використовувати контейнери macOS, підпишіть їх з тією самою групою App Group."
           }
         },
         "ur" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm اور اس کی ایپ ایکسٹینشن کو ایک ہی App Group کے ساتھ سائن نہیں کیا گیا۔"
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) اور اس کی ایپ ایکسٹینشن (%2$@) کو مختلف App Groups کے ساتھ سائن کیا گیا ہے۔ macOS کنٹینرز استعمال کرنے کے لیے دونوں کو ایک ہی App Group کے ساتھ سائن کریں۔"
           }
         },
         "vi" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm và phần mở rộng ứng dụng của Swipterm không được ký bằng cùng một App Group."
+            "state" : "machine_translated",
+            "value" : "Swipterm (%1$@) và phần mở rộng ứng dụng của Swipterm (%2$@) được ký bằng các App Group khác nhau. Để sử dụng vùng chứa macOS, hãy ký cả hai bằng cùng một App Group."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm 及其 App 扩展未使用相同的 App Group 签名。"
+            "state" : "machine_translated",
+            "value" : "Swipterm（%1$@）及其 App 扩展（%2$@）使用了不同的 App Group 签名。若要使用 macOS 容器，请使用相同的 App Group 为两者签名。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm 及其 App 延伸功能並未使用相同的 App Group 簽署。"
+            "state" : "machine_translated",
+            "value" : "Swipterm（%1$@）及其 App 延伸功能（%2$@）使用了不同的 App Group 簽署。若要使用 macOS 容器，請使用相同的 App Group 簽署兩者。"
           }
         },
         "zh-HK" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm 及其 App 延伸功能並未使用相同的 App Group 簽署。"
+            "state" : "machine_translated",
+            "value" : "Swipterm（%1$@）及其 App 延伸功能（%2$@）使用了不同的 App Group 簽署。如要使用 macOS 容器，請使用相同的 App Group 簽署兩者。"
           }
         }
       }
@@ -123187,312 +123497,312 @@
         }
       }
     },
-    "Swipterm wasn’t signed with the App Group that macOS containers require." : {
+    "Swipterm wasn’t signed with an App Group. To use macOS containers, sign Swipterm and its app extension with the same App Group." : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "لم يتم توقيع Swipterm باستخدام App Group الذي تتطلبه حاويات macOS."
+            "state" : "machine_translated",
+            "value" : "لم يتم توقيع Swipterm باستخدام App Group. لاستخدام حاويات macOS، يرجى توقيع Swipterm وملحق التطبيق الخاص به باستخدام App Group نفسه."
           }
         },
         "bg" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm не е подписан с App Group, която контейнерите с macOS изискват."
+            "state" : "machine_translated",
+            "value" : "Swipterm не е подписан с App Group. За да използвате контейнери с macOS, подпишете Swipterm и разширението му с една и съща App Group."
           }
         },
         "bn" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "macOS কন্টেনারের জন্য প্রয়োজনীয় App Group দিয়ে Swipterm সাইন করা হয়নি।"
+            "state" : "machine_translated",
+            "value" : "Swipterm কোনো App Group দিয়ে সাইন করা হয়নি। macOS কন্টেনার ব্যবহার করতে Swipterm ও এর অ্যাপ এক্সটেনশন একই App Group দিয়ে সাইন করুন।"
           }
         },
         "ca" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "El Swipterm no s’ha signat amb l’App Group que requereixen els contenidors del macOS."
+            "state" : "machine_translated",
+            "value" : "El Swipterm no s’ha signat amb cap App Group. Per utilitzar contenidors del macOS, signa el Swipterm i la seva extensió d’app amb el mateix App Group."
           }
         },
         "cs" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm nebyl podepsán se skupinou App Group, kterou kontejnery macOS vyžadují."
+            "state" : "machine_translated",
+            "value" : "Swipterm nebyl podepsán s žádnou skupinou App Group. Chcete-li používat kontejnery macOS, podepište Swipterm a jeho rozšíření aplikace se stejnou skupinou App Group."
           }
         },
         "da" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm er ikke signeret med den App Group, som macOS-containere kræver."
+            "state" : "machine_translated",
+            "value" : "Swipterm er ikke signeret med en App Group. Signer Swipterm og dens appudvidelse med den samme App Group for at bruge macOS-containere."
           }
         },
         "de" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm wurde nicht mit der App Group signiert, die macOS-Container benötigen."
+            "state" : "machine_translated",
+            "value" : "Swipterm wurde nicht mit einer App Group signiert. Um macOS-Container zu verwenden, signiere Swipterm und die zugehörige App-Erweiterung mit derselben App Group."
           }
         },
         "el" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Το Swipterm δεν έχει υπογραφεί με το App Group που απαιτούν τα κοντέινερ macOS."
+            "state" : "machine_translated",
+            "value" : "Το Swipterm δεν έχει υπογραφεί με App Group. Για να χρησιμοποιήσετε κοντέινερ macOS, υπογράψτε το Swipterm και την επέκταση εφαρμογής του με το ίδιο App Group."
           }
         },
         "es" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm no se ha firmado con el App Group que requieren los contenedores de macOS."
+            "state" : "machine_translated",
+            "value" : "Swipterm no se ha firmado con ningún App Group. Para usar contenedores de macOS, firma Swipterm y su extensión de app con el mismo App Group."
           }
         },
         "es-419" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm no se firmó con el App Group que requieren los contenedores de macOS."
+            "state" : "machine_translated",
+            "value" : "Swipterm no se firmó con ningún App Group. Para usar contenedores de macOS, firma Swipterm y su extensión de app con el mismo App Group."
           }
         },
         "fa" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm با App Group موردنیاز کانتینرهای macOS امضا نشده است."
+            "state" : "machine_translated",
+            "value" : "Swipterm با App Group امضا نشده است. برای استفاده از کانتینرهای macOS، ‏Swipterm و افزونه اپ آن را با App Group یکسانی امضا کنید."
           }
         },
         "fi" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm-appia ei ole allekirjoitettu App Groupilla, jota macOS-säiliöt edellyttävät."
+            "state" : "machine_translated",
+            "value" : "Swipterm-appia ei ole allekirjoitettu App Groupilla. Jos haluat käyttää macOS-säiliöitä, allekirjoita Swipterm-appi ja sen appilaajennus samalla App Groupilla."
           }
         },
         "fr" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm n’a pas été signé avec l’App Group requis par les conteneurs macOS."
+            "state" : "machine_translated",
+            "value" : "Swipterm n’a pas été signé avec un App Group. Pour utiliser des conteneurs macOS, signez Swipterm et son extension d’app avec le même App Group."
           }
         },
         "fr-CA" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm n’a pas été signé avec l’App Group requis par les conteneurs macOS."
+            "state" : "machine_translated",
+            "value" : "Swipterm n’a pas été signé avec un App Group. Pour utiliser des conteneurs macOS, signez Swipterm et son extension d’app avec le même App Group."
           }
         },
         "gu" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "macOS કન્ટેનર માટે જરૂરી App Group સાથે Swipterm સાઇન કરાયું નથી."
+            "state" : "machine_translated",
+            "value" : "Swipterm કોઈ App Group સાથે સાઇન કરાયું નથી. macOS કન્ટેનરનો ઉપયોગ કરવા માટે Swipterm અને તેના ઍપ એક્સ્ટેન્શનને સમાન App Group સાથે સાઇન કરો."
           }
         },
         "he" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm לא נחתם עם ה-App Group שמכולות macOS דורשות."
+            "state" : "machine_translated",
+            "value" : "Swipterm לא נחתם עם App Group. כדי להשתמש במכולות macOS, יש לחתום על Swipterm ועל הרחבת היישום שלו עם אותו App Group."
           }
         },
         "hi" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm को उस App Group के साथ साइन नहीं किया गया है जो macOS कंटेनर के लिए आवश्यक है।"
+            "state" : "machine_translated",
+            "value" : "Swipterm को किसी App Group के साथ साइन नहीं किया गया है। macOS कंटेनर का उपयोग करने के लिए Swipterm और उसके ऐप एक्सटेंशन को एक ही App Group के साथ साइन करें।"
           }
         },
         "hr" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aplikacija Swipterm nije potpisana s grupom App Group koju zahtijevaju macOS spremnici."
+            "state" : "machine_translated",
+            "value" : "Aplikacija Swipterm nije potpisana s grupom App Group. Da biste koristili macOS spremnike, potpišite aplikaciju Swipterm i njezino proširenje s istom grupom App Group."
           }
         },
         "hu" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "A Swipterm nem a macOS-konténerekhez szükséges App Grouppal lett aláírva."
+            "state" : "machine_translated",
+            "value" : "A Swipterm nem App Grouppal lett aláírva. A macOS-konténerek használatához írja alá a Swipterm appot és az appbővítményét ugyanazzal az App Grouppal."
           }
         },
         "id" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm tidak ditandatangani dengan App Group yang diperlukan kontainer macOS."
+            "state" : "machine_translated",
+            "value" : "Swipterm tidak ditandatangani dengan App Group. Untuk menggunakan kontainer macOS, tanda tangani Swipterm dan ekstensi app-nya dengan App Group yang sama."
           }
         },
         "it" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm non è stato firmato con l’App Group richiesto dai container macOS."
+            "state" : "machine_translated",
+            "value" : "Swipterm non è stato firmato con un App Group. Per usare i container macOS, firma Swipterm e la relativa estensione app con lo stesso App Group."
           }
         },
         "ja" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swiptermは、macOSコンテナに必要なApp Groupで署名されていません。"
+            "state" : "machine_translated",
+            "value" : "SwiptermはApp Groupで署名されていません。macOSコンテナを使用するには、SwiptermとそのApp機能拡張を同じApp Groupで署名してください。"
           }
         },
         "kk" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm қолданбасына macOS контейнерлеріне қажетті App Group арқылы қол қойылмаған."
+            "state" : "machine_translated",
+            "value" : "Swipterm қолданбасына App Group арқылы қол қойылмаған. macOS контейнерлерін пайдалану үшін Swipterm мен оның қолданба кеңейтіміне бірдей App Group арқылы қол қойыңыз."
           }
         },
         "kn" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "macOS ಕಂಟೇನರ್‌ಗಳಿಗೆ ಅಗತ್ಯವಿರುವ App Group ನೊಂದಿಗೆ Swipterm ಅನ್ನು ಸೈನ್ ಮಾಡಲಾಗಿಲ್ಲ."
+            "state" : "machine_translated",
+            "value" : "Swipterm ಅನ್ನು ಯಾವುದೇ App Group ನೊಂದಿಗೆ ಸೈನ್ ಮಾಡಲಾಗಿಲ್ಲ. macOS ಕಂಟೇನರ್‌ಗಳನ್ನು ಬಳಸಲು, Swipterm ಮತ್ತು ಅದರ ಆ್ಯಪ್ ಎಕ್ಸ್‌ಟೆನ್ಶನ್ ಅನ್ನು ಒಂದೇ App Group ನೊಂದಿಗೆ ಸೈನ್ ಮಾಡಿ."
           }
         },
         "ko" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm이 macOS 컨테이너에 필요한 App Group으로 서명되지 않았습니다."
+            "state" : "machine_translated",
+            "value" : "Swipterm이 App Group으로 서명되지 않았습니다. macOS 컨테이너를 사용하려면 Swipterm과 해당 앱 확장 프로그램을 동일한 App Group으로 서명하세요."
           }
         },
         "lt" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "„Swipterm“ nepasirašyta su „App Group“, kurios reikia „macOS“ konteineriams."
+            "state" : "machine_translated",
+            "value" : "„Swipterm“ nepasirašyta su „App Group“. Norėdami naudoti „macOS“ konteinerius, pasirašykite „Swipterm“ ir jos programos plėtinį su ta pačia „App Group“."
           }
         },
         "ml" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "macOS കണ്ടെയ്‌നറുകൾക്ക് ആവശ്യമായ App Group ഉപയോഗിച്ച് Swipterm സൈൻ ചെയ്തിട്ടില്ല."
+            "state" : "machine_translated",
+            "value" : "Swipterm ഒരു App Group-ഉം ഉപയോഗിച്ച് സൈൻ ചെയ്തിട്ടില്ല. macOS കണ്ടെയ്‌നറുകൾ ഉപയോഗിക്കാൻ, Swipterm-ഉം അതിന്റെ ആപ്പ് എക്സ്റ്റൻഷനും ഒരേ App Group ഉപയോഗിച്ച് സൈൻ ചെയ്യൂ."
           }
         },
         "mr" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "macOS कंटेनरसाठी आवश्यक असलेल्या App Group सह Swipterm साइन केलेले नाही."
+            "state" : "machine_translated",
+            "value" : "Swipterm कोणत्याही App Group सह साइन केलेले नाही. macOS कंटेनर वापरण्यासाठी Swipterm आणि त्याचे ॲप एक्स्टेंशन एकाच App Group सह साइन करा."
           }
         },
         "ms" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm tidak ditandatangani dengan App Group yang diperlukan oleh bekas macOS."
+            "state" : "machine_translated",
+            "value" : "Swipterm tidak ditandatangani dengan App Group. Untuk menggunakan bekas macOS, tandatangani Swipterm dan sambungan appnya dengan App Group yang sama."
           }
         },
         "nb" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm er ikke signert med App Group-en som macOS-containere krever."
+            "state" : "machine_translated",
+            "value" : "Swipterm er ikke signert med en App Group. Signer Swipterm og apputvidelsen med den samme App Group-en for å bruke macOS-containere."
           }
         },
         "nl" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm is niet ondertekend met de App Group die macOS-containers vereisen."
+            "state" : "machine_translated",
+            "value" : "Swipterm is niet met een App Group ondertekend. Onderteken Swipterm en de bijbehorende app-extensie met dezelfde App Group om macOS-containers te gebruiken."
           }
         },
         "or" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "macOS କଣ୍ଟେନର ପାଇଁ ଆବଶ୍ୟକ App Group ସହିତ Swipterm ସାଇନ୍ କରାଯାଇନାହିଁ।"
+            "state" : "machine_translated",
+            "value" : "Swipterm କୌଣସି App Group ସହିତ ସାଇନ୍ କରାଯାଇନାହିଁ। macOS କଣ୍ଟେନର ବ୍ୟବହାର କରିବାକୁ, Swipterm ଏବଂ ଏହାର ଆପ୍ ଏକ୍ସଟେନସନ୍‌କୁ ସମାନ App Group ସହିତ ସାଇନ୍ କରନ୍ତୁ।"
           }
         },
         "pa" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm ਨੂੰ ਉਸ App Group ਨਾਲ ਸਾਈਨ ਨਹੀਂ ਕੀਤਾ ਗਿਆ ਜੋ macOS ਕੰਟੇਨਰਾਂ ਲਈ ਲੋੜੀਂਦਾ ਹੈ।"
+            "state" : "machine_translated",
+            "value" : "Swipterm ਨੂੰ ਕਿਸੇ App Group ਨਾਲ ਸਾਈਨ ਨਹੀਂ ਕੀਤਾ ਗਿਆ। macOS ਕੰਟੇਨਰ ਵਰਤਣ ਲਈ Swipterm ਅਤੇ ਇਸਦੀ ਐਪ ਐਕਸਟੈਂਸ਼ਨ ਨੂੰ ਇੱਕੋ App Group ਨਾਲ ਸਾਈਨ ਕਰੋ।"
           }
         },
         "pl" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aplikacja Swipterm nie została podpisana z grupą App Group wymaganą przez kontenery macOS."
+            "state" : "machine_translated",
+            "value" : "Aplikacja Swipterm nie została podpisana z grupą App Group. Aby używać kontenerów macOS, podpisz aplikację Swipterm i jej rozszerzenie z tą samą grupą App Group."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Swipterm não foi assinado com o App Group exigido pelos contêineres do macOS."
+            "state" : "machine_translated",
+            "value" : "O Swipterm não foi assinado com um App Group. Para usar contêineres do macOS, assine o Swipterm e sua extensão de app com o mesmo App Group."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Swipterm não foi assinado com o App Group exigido pelos contentores do macOS."
+            "state" : "machine_translated",
+            "value" : "O Swipterm não foi assinado com um App Group. Para usar contentores do macOS, assine o Swipterm e a respetiva extensão de app com o mesmo App Group."
           }
         },
         "ro" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm nu a fost semnat cu grupul App Group necesar pentru containerele macOS."
+            "state" : "machine_translated",
+            "value" : "Swipterm nu a fost semnat cu un grup App Group. Pentru a utiliza containere macOS, semnați Swipterm și extensia sa de aplicație cu același grup App Group."
           }
         },
         "ru" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm не подписан с группой App Group, необходимой для контейнеров macOS."
+            "state" : "machine_translated",
+            "value" : "Swipterm не подписан с группой App Group. Чтобы использовать контейнеры macOS, подпишите Swipterm и его расширение с одной и той же группой App Group."
           }
         },
         "sk" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm nebol podpísaný so skupinou App Group, ktorú kontajnery macOS vyžadujú."
+            "state" : "machine_translated",
+            "value" : "Swipterm nebol podpísaný so žiadnou skupinou App Group. Ak chcete používať kontajnery macOS, podpíšte Swipterm a jeho rozšírenie aplikácie s rovnakou skupinou App Group."
           }
         },
         "sl" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aplikacija Swipterm ni podpisana s skupino App Group, ki jo zahtevajo vsebniki macOS."
+            "state" : "machine_translated",
+            "value" : "Aplikacija Swipterm ni podpisana s skupino App Group. Če želite uporabljati vsebnike macOS, podpišite aplikacijo Swipterm in njeno razširitev z isto skupino App Group."
           }
         },
         "sv" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm har inte signerats med den App Group som macOS-containrar kräver."
+            "state" : "machine_translated",
+            "value" : "Swipterm har inte signerats med en App Group. Signera Swipterm och dess apptillägg med samma App Group om du vill använda macOS-containrar."
           }
         },
         "ta" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "macOS கண்டெய்னர்களுக்குத் தேவையான App Group உடன் Swipterm கையொப்பமிடப்படவில்லை."
+            "state" : "machine_translated",
+            "value" : "Swipterm எந்த App Group உடனும் கையொப்பமிடப்படவில்லை. macOS கண்டெய்னர்களைப் பயன்படுத்த, Swipterm-ஐயும் அதன் ஆப் எக்ஸ்டென்ஷனையும் ஒரே App Group உடன் கையொப்பமிடவும்."
           }
         },
         "te" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "macOS కంటైనర్‌లకు అవసరమైన App Groupతో Swipterm సైన్ చేయబడలేదు."
+            "state" : "machine_translated",
+            "value" : "Swipterm ఏ App Groupతోనూ సైన్ చేయబడలేదు. macOS కంటైనర్‌లను ఉపయోగించడానికి, Swiptermను, దాని యాప్ ఎక్స్‌టెన్షన్‌ను ఒకే App Groupతో సైన్ చేయండి."
           }
         },
         "th" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm ไม่ได้ลงนามด้วย App Group ที่คอนเทนเนอร์ macOS ต้องใช้"
+            "state" : "machine_translated",
+            "value" : "Swipterm ไม่ได้ลงนามด้วย App Group หากต้องการใช้คอนเทนเนอร์ macOS ให้ลงนาม Swipterm และส่วนขยายแอปของ Swipterm ด้วย App Group เดียวกัน"
           }
         },
         "tr" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm, macOS kapsayıcılarının gerektirdiği App Group ile imzalanmamış."
+            "state" : "machine_translated",
+            "value" : "Swipterm bir App Group ile imzalanmamış. macOS kapsayıcılarını kullanmak için Swipterm’i ve uygulama genişletmesini aynı App Group ile imzalayın."
           }
         },
         "uk" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm не підписано з групою App Group, якої потребують контейнери macOS."
+            "state" : "machine_translated",
+            "value" : "Swipterm не підписано з групою App Group. Щоб використовувати контейнери macOS, підпишіть Swipterm і його розширення з тією самою групою App Group."
           }
         },
         "ur" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm کو اس App Group کے ساتھ سائن نہیں کیا گیا جو macOS کنٹینرز کے لیے درکار ہے۔"
+            "state" : "machine_translated",
+            "value" : "Swipterm کو کسی App Group کے ساتھ سائن نہیں کیا گیا۔ macOS کنٹینرز استعمال کرنے کے لیے Swipterm اور اس کی ایپ ایکسٹینشن کو ایک ہی App Group کے ساتھ سائن کریں۔"
           }
         },
         "vi" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm không được ký bằng App Group mà vùng chứa macOS yêu cầu."
+            "state" : "machine_translated",
+            "value" : "Swipterm không được ký bằng App Group. Để sử dụng vùng chứa macOS, hãy ký Swipterm và phần mở rộng ứng dụng của Swipterm bằng cùng một App Group."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm 未使用 macOS 容器所需的 App Group 签名。"
+            "state" : "machine_translated",
+            "value" : "Swipterm 未使用 App Group 签名。若要使用 macOS 容器，请使用相同的 App Group 为 Swipterm 及其 App 扩展签名。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm 並未使用 macOS 容器所需的 App Group 簽署。"
+            "state" : "machine_translated",
+            "value" : "Swipterm 並未使用 App Group 簽署。若要使用 macOS 容器，請使用相同的 App Group 簽署 Swipterm 及其 App 延伸功能。"
           }
         },
         "zh-HK" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swipterm 並未使用 macOS 容器所需的 App Group 簽署。"
+            "state" : "machine_translated",
+            "value" : "Swipterm 並未使用 App Group 簽署。如要使用 macOS 容器，請使用相同的 App Group 簽署 Swipterm 及其 App 延伸功能。"
           }
         }
       }
@@ -124733,6 +125043,316 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "文字格式"
+          }
+        }
+      }
+    },
+    "The app extension of Swipterm wasn’t signed with an App Group. To use macOS containers, sign it with the App Group of Swipterm (%@)." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "لم يتم توقيع ملحق تطبيق Swipterm باستخدام App Group. لاستخدام حاويات macOS، يرجى توقيعه باستخدام App Group الخاص بـ Swipterm (%@)."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Разширението на Swipterm не е подписано с App Group. За да използвате контейнери с macOS, подпишете го с App Group на Swipterm (%@)."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swipterm-এর অ্যাপ এক্সটেনশন কোনো App Group দিয়ে সাইন করা হয়নি। macOS কন্টেনার ব্যবহার করতে এটি Swipterm-এর App Group (%@) দিয়ে সাইন করুন।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "L’extensió d’app del Swipterm no s’ha signat amb cap App Group. Per utilitzar contenidors del macOS, signa-la amb l’App Group del Swipterm (%@)."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Rozšíření aplikace Swipterm nebylo podepsáno s žádnou skupinou App Group. Chcete-li používat kontejnery macOS, podepište ho se skupinou App Group Swiptermu (%@)."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Appudvidelsen til Swipterm er ikke signeret med en App Group. Signer den med den App Group, som Swipterm bruger (%@), for at bruge macOS-containere."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Die App-Erweiterung von Swipterm wurde nicht mit einer App Group signiert. Um macOS-Container zu verwenden, signiere sie mit der App Group von Swipterm (%@)."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Η επέκταση εφαρμογής του Swipterm δεν έχει υπογραφεί με App Group. Για να χρησιμοποιήσετε κοντέινερ macOS, υπογράψτε την με το App Group του Swipterm (%@)."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "La extensión de app de Swipterm no se ha firmado con ningún App Group. Para usar contenedores de macOS, fírmala con el App Group de Swipterm (%@)."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "La extensión de app de Swipterm no se firmó con ningún App Group. Para usar contenedores de macOS, fírmala con el App Group de Swipterm (%@)."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "افزونه اپ Swipterm با App Group امضا نشده است. برای استفاده از کانتینرهای macOS، آن را با App Group مربوط به Swipterm (%@) امضا کنید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swipterm-apin appilaajennusta ei ole allekirjoitettu App Groupilla. Jos haluat käyttää macOS-säiliöitä, allekirjoita se Swipterm-apin App Groupilla (%@)."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "L’extension d’app de Swipterm n’a pas été signée avec un App Group. Pour utiliser des conteneurs macOS, signez-la avec l’App Group de Swipterm (%@)."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "L’extension d’app de Swipterm n’a pas été signée avec un App Group. Pour utiliser des conteneurs macOS, signez-la avec l’App Group de Swipterm (%@)."
+          }
+        },
+        "gu" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swiptermનું ઍપ એક્સ્ટેન્શન કોઈ App Group સાથે સાઇન કરાયું નથી. macOS કન્ટેનરનો ઉપયોગ કરવા માટે તેને Swiptermના App Group (%@) સાથે સાઇન કરો."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "הרחבת היישום של Swipterm לא נחתמה עם App Group. כדי להשתמש במכולות macOS, יש לחתום עליה עם ה-App Group של Swipterm ‏(%@)."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swipterm के ऐप एक्सटेंशन को किसी App Group के साथ साइन नहीं किया गया है। macOS कंटेनर का उपयोग करने के लिए उसे Swipterm के App Group (%@) के साथ साइन करें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Proširenje aplikacije Swipterm nije potpisano s grupom App Group. Da biste koristili macOS spremnike, potpišite ga s grupom App Group aplikacije Swipterm (%@)."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "A Swipterm appbővítménye nem App Grouppal lett aláírva. A macOS-konténerek használatához írja alá a Swipterm App Groupjával (%@)."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Ekstensi app Swipterm tidak ditandatangani dengan App Group. Untuk menggunakan kontainer macOS, tanda tangani ekstensi tersebut dengan App Group Swipterm (%@)."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "L’estensione app di Swipterm non è stata firmata con un App Group. Per usare i container macOS, firmala con l’App Group di Swipterm (%@)."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "SwiptermのApp機能拡張はApp Groupで署名されていません。macOSコンテナを使用するには、SwiptermのApp Group（%@）で署名してください。"
+          }
+        },
+        "kk" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swipterm қолданбасының кеңейтіміне App Group арқылы қол қойылмаған. macOS контейнерлерін пайдалану үшін оған Swipterm қолданбасының App Group тобы (%@) арқылы қол қойыңыз."
+          }
+        },
+        "kn" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swipterm ನ ಆ್ಯಪ್ ಎಕ್ಸ್‌ಟೆನ್ಶನ್ ಅನ್ನು ಯಾವುದೇ App Group ನೊಂದಿಗೆ ಸೈನ್ ಮಾಡಲಾಗಿಲ್ಲ. macOS ಕಂಟೇನರ್‌ಗಳನ್ನು ಬಳಸಲು, ಅದನ್ನು Swipterm ನ App Group (%@) ನೊಂದಿಗೆ ಸೈನ್ ಮಾಡಿ."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swipterm의 앱 확장 프로그램이 App Group으로 서명되지 않았습니다. macOS 컨테이너를 사용하려면 Swipterm의 App Group(%@)으로 서명하세요."
+          }
+        },
+        "lt" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "„Swipterm“ programos plėtinys nepasirašytas su „App Group“. Norėdami naudoti „macOS“ konteinerius, pasirašykite jį su „Swipterm“ naudojama „App Group“ (%@)."
+          }
+        },
+        "ml" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swipterm-ന്റെ ആപ്പ് എക്സ്റ്റൻഷൻ ഒരു App Group-ഉം ഉപയോഗിച്ച് സൈൻ ചെയ്തിട്ടില്ല. macOS കണ്ടെയ്‌നറുകൾ ഉപയോഗിക്കാൻ, Swipterm-ന്റെ App Group (%@) ഉപയോഗിച്ച് അത് സൈൻ ചെയ്യൂ."
+          }
+        },
+        "mr" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swipterm चे ॲप एक्स्टेंशन कोणत्याही App Group सह साइन केलेले नाही. macOS कंटेनर वापरण्यासाठी ते Swipterm च्या App Group (%@) सह साइन करा."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Sambungan app Swipterm tidak ditandatangani dengan App Group. Untuk menggunakan bekas macOS, tandatangani sambungan itu dengan App Group Swipterm (%@)."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Apputvidelsen til Swipterm er ikke signert med en App Group. Signer den med App Group-en til Swipterm (%@) for å bruke macOS-containere."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "De app-extensie van Swipterm is niet met een App Group ondertekend. Onderteken de extensie met de App Group van Swipterm (%@) om macOS-containers te gebruiken."
+          }
+        },
+        "or" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swiptermର ଆପ୍ ଏକ୍ସଟେନସନ୍ କୌଣସି App Group ସହିତ ସାଇନ୍ କରାଯାଇନାହିଁ। macOS କଣ୍ଟେନର ବ୍ୟବହାର କରିବାକୁ, ଏହାକୁ Swiptermର App Group (%@) ସହିତ ସାଇନ୍ କରନ୍ତୁ।"
+          }
+        },
+        "pa" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swipterm ਦੀ ਐਪ ਐਕਸਟੈਂਸ਼ਨ ਨੂੰ ਕਿਸੇ App Group ਨਾਲ ਸਾਈਨ ਨਹੀਂ ਕੀਤਾ ਗਿਆ। macOS ਕੰਟੇਨਰ ਵਰਤਣ ਲਈ ਇਸਨੂੰ Swipterm ਦੇ App Group (%@) ਨਾਲ ਸਾਈਨ ਕਰੋ।"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Rozszerzenie aplikacji Swipterm nie zostało podpisane z grupą App Group. Aby używać kontenerów macOS, podpisz je z grupą App Group aplikacji Swipterm (%@)."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "A extensão de app do Swipterm não foi assinada com um App Group. Para usar contêineres do macOS, assine-a com o App Group do Swipterm (%@)."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "A extensão de app do Swipterm não foi assinada com um App Group. Para usar contentores do macOS, assine-a com o App Group do Swipterm (%@)."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Extensia de aplicație Swipterm nu a fost semnată cu un grup App Group. Pentru a utiliza containere macOS, semnați-o cu grupul App Group al Swipterm (%@)."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Расширение приложения Swipterm не подписано с группой App Group. Чтобы использовать контейнеры macOS, подпишите его с группой App Group приложения Swipterm (%@)."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Rozšírenie aplikácie Swipterm nebolo podpísané so žiadnou skupinou App Group. Ak chcete používať kontajnery macOS, podpíšte ho so skupinou App Group Swiptermu (%@)."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Razširitev aplikacije Swipterm ni podpisana s skupino App Group. Če želite uporabljati vsebnike macOS, jo podpišite s skupino App Group aplikacije Swipterm (%@)."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Apptillägget för Swipterm har inte signerats med en App Group. Signera det med den App Group som Swipterm har (%@) om du vill använda macOS-containrar."
+          }
+        },
+        "ta" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swipterm-இன் ஆப் எக்ஸ்டென்ஷன் எந்த App Group உடனும் கையொப்பமிடப்படவில்லை. macOS கண்டெய்னர்களைப் பயன்படுத்த, அதை Swipterm-இன் App Group (%@) உடன் கையொப்பமிடவும்."
+          }
+        },
+        "te" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swipterm యాప్ ఎక్స్‌టెన్షన్ ఏ App Groupతోనూ సైన్ చేయబడలేదు. macOS కంటైనర్‌లను ఉపయోగించడానికి, దాన్ని Swipterm యొక్క App Group (%@)తో సైన్ చేయండి."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "ส่วนขยายแอปของ Swipterm ไม่ได้ลงนามด้วย App Group หากต้องการใช้คอนเทนเนอร์ macOS ให้ลงนามส่วนขยายแอปด้วย App Group ของ Swipterm (%@)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swipterm’in uygulama genişletmesi bir App Group ile imzalanmamış. macOS kapsayıcılarını kullanmak için genişletmeyi Swipterm’in App Group’u (%@) ile imzalayın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Розширення програми Swipterm не підписано з групою App Group. Щоб використовувати контейнери macOS, підпишіть його з групою App Group програми Swipterm (%@)."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swipterm کی ایپ ایکسٹینشن کو کسی App Group کے ساتھ سائن نہیں کیا گیا۔ macOS کنٹینرز استعمال کرنے کے لیے اسے Swipterm کے App Group (%@) کے ساتھ سائن کریں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Phần mở rộng ứng dụng của Swipterm không được ký bằng App Group. Để sử dụng vùng chứa macOS, hãy ký phần mở rộng này bằng App Group của Swipterm (%@)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swipterm 的 App 扩展未使用 App Group 签名。若要使用 macOS 容器，请使用 Swipterm 的 App Group（%@）为其签名。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swipterm 的 App 延伸功能並未使用 App Group 簽署。若要使用 macOS 容器，請使用 Swipterm 的 App Group（%@）簽署該延伸功能。"
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Swipterm 的 App 延伸功能並未使用 App Group 簽署。如要使用 macOS 容器，請使用 Swipterm 的 App Group（%@）簽署該延伸功能。"
           }
         }
       }

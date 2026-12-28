@@ -20,15 +20,27 @@
             return result
         }()
 
+        static let workerURL = Bundle.main.builtInPlugInsURL?.appendingPathComponent("DarwinWorker.appex")
+
+        static let appGroups = AppEntitlements.value(for: appGroupsEntitlement) as? [String] ?? []
+
+        static let workerAppGroups = workerURL.flatMap { Bundle(url: $0)?.executableURL }
+            .flatMap(readEntitlements)?[appGroupsEntitlement] as? [String] ?? []
+
+        /// The App Group that keeps the macOS containers.
         static let appGroup: (identifier: String, containerURL: URL)? = {
-            let groups = AppEntitlements.value(for: "com.apple.security.application-groups") as? [String] ?? []
-            for identifier in groups {
-                if let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier) {
-                    return (identifier, containerURL)
-                }
+            let accessible = appGroups.compactMap { identifier in
+                FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier).map { (identifier: identifier, containerURL: $0) }
             }
-            return nil
+            let shared = accessible.filter { workerAppGroups.contains($0.identifier) }
+            let candidates = shared.isEmpty ? accessible : shared
+            let defaults = [baseAppGroupIdentifier, teamIdentifier.map { "\(baseAppGroupIdentifier).\($0)" }]
+            let ordered = candidates.filter { defaults.contains($0.identifier) } + candidates.filter { !defaults.contains($0.identifier) }
+            return ordered.first { MacOSStorage.hasContainers(in: $0.containerURL) } ?? ordered.first
         }()
+
+        private static let baseAppGroupIdentifier = "group.io.nekohasekai.swipterm"
+        private static let appGroupsEntitlement = "com.apple.security.application-groups"
 
         private static let embeddedProfile: (teamIdentifier: String?, certificates: [Data]) = {
             guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
@@ -64,14 +76,19 @@
 
         private static func executableSigningCertificateSHA1() -> String? {
             guard let url = Bundle.main.executableURL,
-                  let cms = readCodeSignatureCMS(from: url)
+                  let cms = readCodeSignatureBlob(from: url, slot: 0x10000, magic: 0xFADE_0B01)
             else {
                 return nil
             }
             return extractLeafCertificateSHA1(fromCMS: cms)
         }
 
-        private static func readCodeSignatureCMS(from url: URL) -> Data? {
+        private static func readEntitlements(from url: URL) -> [String: Any]? {
+            guard let entitlements = readCodeSignatureBlob(from: url, slot: 5, magic: 0xFADE_7171) else { return nil }
+            return try? PropertyListSerialization.propertyList(from: entitlements, format: nil) as? [String: Any]
+        }
+
+        private static func readCodeSignatureBlob(from url: URL, slot: UInt32, magic blobMagic: UInt32) -> Data? {
             guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
             defer { try? handle.close() }
             guard let sliceOffset = arm64SliceOffset(in: handle), let headerData = read(handle, at: sliceOffset, count: MemoryLayout<mach_header_64>.size) else { return nil }
@@ -105,8 +122,6 @@
                 return nil
             }
             let csSuperBlobMagic: UInt32 = 0xFADE_0CC0
-            let csGenericBlobMagic: UInt32 = 0xFADE_0B01
-            let csSlotSignatureSlot: UInt32 = 0x10000
             guard superBlob.readBE(UInt32.self, at: 0) == csSuperBlobMagic else { return nil }
             let blobCount = Int(superBlob.readBE(UInt32.self, at: 8))
             guard 12 + blobCount * 8 <= superBlob.count else { return nil }
@@ -114,9 +129,9 @@
                 let entryOffset = 12 + index * 8
                 let slotType = superBlob.readBE(UInt32.self, at: entryOffset)
                 let blobOffset = Int(superBlob.readBE(UInt32.self, at: entryOffset + 4))
-                guard slotType == csSlotSignatureSlot,
+                guard slotType == slot,
                       blobOffset >= 0, blobOffset + 8 <= superBlob.count,
-                      superBlob.readBE(UInt32.self, at: blobOffset) == csGenericBlobMagic
+                      superBlob.readBE(UInt32.self, at: blobOffset) == blobMagic
                 else {
                     continue
                 }

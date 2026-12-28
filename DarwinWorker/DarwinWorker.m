@@ -1,11 +1,9 @@
 #import <Foundation/Foundation.h>
 #import <LibSwiptermDarwinWorker/darwin_worker.h>
-#import <dlfcn.h>
 #import <xpc/xpc.h>
 
 // Swipterm/Darwin/DarwinExtension.swift declares both as well.
 @protocol DarwinWorkerService
-- (void)appGroupsWithReply:(void (^)(NSArray<NSString *> *))reply;
 - (void)runWithMessage:(xpc_object_t)message;
 @end
 
@@ -37,21 +35,6 @@
 
 @end
 
-static NSArray<NSString *> *app_groups(void) {
-    CFTypeRef (*create)(CFAllocatorRef) = dlsym(RTLD_DEFAULT, "SecTaskCreateFromSelf");
-    CFTypeRef (*copy)(CFTypeRef, CFStringRef, CFErrorRef *) = dlsym(RTLD_DEFAULT, "SecTaskCopyValueForEntitlement");
-    if (!create || !copy) {
-        return @[];
-    }
-    id task = CFBridgingRelease(create(NULL));
-    NSArray<NSString *> *groups = CFBridgingRelease(
-        copy((__bridge CFTypeRef)task, CFSTR("com.apple.security.application-groups"), NULL));
-    NSPredicate *accessible = [NSPredicate predicateWithBlock:^BOOL(NSString *group, NSDictionary *bindings) {
-        return [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:group] != nil;
-    }];
-    return [groups filteredArrayUsingPredicate:accessible] ?: @[];
-}
-
 @interface DarwinWorker : NSObject <NSExtensionRequestHandling, DarwinWorkerService>
 @property(nonatomic) NSXPCConnection *connection;
 @end
@@ -80,10 +63,6 @@ static NSArray<NSString *> *app_groups(void) {
     };
     [self.connection resume];
     [self.connection.remoteObjectProxy workerDidStart];
-}
-
-- (void)appGroupsWithReply:(void (^)(NSArray<NSString *> *))reply {
-    reply(app_groups());
 }
 
 - (void)runWithMessage:(xpc_object_t)message {

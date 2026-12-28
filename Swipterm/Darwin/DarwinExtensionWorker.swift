@@ -5,9 +5,6 @@
 
     /// DarwinWorker/DarwinWorker.m declares both as well.
     @objc private nonisolated protocol DarwinWorkerService {
-        @objc(appGroupsWithReply:)
-        func appGroups(reply: @escaping @Sendable ([String]) -> Void)
-
         @objc(runWithMessage:)
         func run(message: xpc_object_t)
     }
@@ -52,10 +49,7 @@
         private let identifier: String
 
         init?() {
-            guard let identifier = Bundle.main.builtInPlugInsURL
-                .flatMap({ Bundle(url: $0.appendingPathComponent("DarwinWorker.appex")) })?
-                .bundleIdentifier
-            else {
+            guard let identifier = AppSigning.workerURL.flatMap(Bundle.init(url:))?.bundleIdentifier else {
                 return nil
             }
             self.identifier = identifier
@@ -73,22 +67,6 @@
                 }
                 ended()
             }
-        }
-
-        /// The App Groups that the extension can access.
-        func appGroups() async throws -> [String] {
-            let (replies, continuation) = AsyncThrowingStream<[String], any Error>.makeStream()
-            let worker = DarwinExtensionWorker(identifier: identifier) { service in
-                service.appGroups { continuation.yield($0) }
-            } ended: { error in
-                continuation.finish(throwing: error)
-            }
-            defer { worker.kill() }
-            for try await groups in replies {
-                return groups
-            }
-            try Task.checkCancellation()
-            throw DarwinExtensionError.missingAppGroupsReply
         }
     }
 
