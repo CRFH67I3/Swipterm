@@ -42,7 +42,9 @@
         @Environment(\.dismiss) private var dismiss
         @State private var editMode: EditMode = .inactive
         @State private var path: [XcodeRoute] = []
-        @State private var signedOutAccount: String?
+        @State private var accounts: [String] = []
+        @State private var isLoadingAccounts = false
+        @State private var isSigningIn = false
         @State private var revokedCertificateID: String?
         @State private var isLoading = false
         @State private var isImporting = false
@@ -118,11 +120,15 @@
                     .toolbar {
                         ToolbarItem(placement: .navigationBarLeading) {
                             Button {
-                                path.append(.accounts)
+                                Task { await loadAccounts() }
                             } label: {
-                                Label("Accounts", systemImage: "person.crop.circle")
+                                if isLoadingAccounts {
+                                    ProgressView()
+                                } else {
+                                    Label("Accounts", systemImage: "person.crop.circle")
+                                }
                             }
-                            .disabled(editMode.isEditing || installed == nil)
+                            .disabled(editMode.isEditing || installed == nil || isLoadingAccounts)
                         }
                     }
                     .toolbarItemCompat(isPresent: hasInstallations, placement: .navigationBarTrailing) {
@@ -136,7 +142,11 @@
                         Group {
                             switch route {
                             case .accounts:
-                                XcodeAccountsView(store: store, path: $path, alert: $alert, signedOutAccount: $signedOutAccount)
+                                XcodeAccountsView(
+                                    store: store, path: $path, alert: $alert, accounts: accounts,
+                                    isLoading: isLoadingAccounts, refresh: loadAccounts,
+                                    addAccount: { isSigningIn = true }, didSignOut: didSignOut
+                                )
                             case let .account(account):
                                 XcodeAccountView(store: store, account: account, path: $path, alert: $alert, didSignOut: didSignOut)
                             case let .team(account, team):
@@ -164,6 +174,20 @@
                         }
                         .navigationBarTitleDisplayMode(.inline)
                     }
+                }
+                .sheet(isPresented: $isSigningIn) {
+                    AppleDeveloperSignInView(
+                        anisetteServer: {
+                            let mac = try await store.virtualMac()
+                            return mac.usesAnisetteServer ? mac.server : nil
+                        },
+                        signIn: { prompt, server in
+                            try await store.signIn(using: prompt, anisetteServer: server)
+                        },
+                        onSuccess: {
+                            Task { await loadAccounts() }
+                        }
+                    )
                 }
                 .sheet(item: $signInRelease, onDismiss: finishPreparation) { release in
                     AppleDeveloperSignInView { prompt, _ in
@@ -197,9 +221,33 @@
             }
         }
 
+        private func loadAccounts() async {
+            guard !isLoadingAccounts else { return }
+            isLoadingAccounts = true
+            defer { isLoadingAccounts = false }
+            let origin = path
+            do {
+                let accounts = try await store.accounts()
+                guard !Task.isCancelled, path == origin else { return }
+                showAccounts(accounts)
+            } catch {
+                guard !Task.isCancelled, path == origin else { return }
+                alert = .xcodeLoadFailure(String(localized: "Couldn’t Load Accounts"), error: error, retry: loadAccounts)
+            }
+        }
+
         private func didSignOut(_ account: String) {
-            signedOutAccount = account
-            path = [.accounts]
+            showAccounts(accounts.filter { $0 != account })
+        }
+
+        private func showAccounts(_ accounts: [String]) {
+            self.accounts = accounts
+            if accounts.isEmpty {
+                path = []
+                isSigningIn = true
+            } else {
+                path = [.accounts]
+            }
         }
 
         private func version(of xcode: DarwinXcode) -> String {
