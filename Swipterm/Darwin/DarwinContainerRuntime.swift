@@ -151,8 +151,8 @@
         }
 
         func shutdown() {
-            runtime.shutdown()
             network.close()
+            runtime.shutdown()
         }
 
         func account(named name: String) async throws -> DarwinAccount {
@@ -226,12 +226,48 @@
         }
     }
 
+    nonisolated final class DarwinPortHandoff: DevicePortHandoff, @unchecked Sendable {
+        private weak var runtime: DarwinRuntime?
+
+        init(runtime: DarwinRuntime) {
+            self.runtime = runtime
+        }
+
+        func handoffTCP(devicePort: UInt16, fileDescriptor: Int32) throws {
+            guard let runtime else {
+                throw POSIXError(.EIO)
+            }
+            try runtime.handoffTCP(devicePort: devicePort, fileDescriptor: fileDescriptor)
+        }
+
+        func addUDPRoute(
+            devicePort: UInt16, guestPort: UInt16, relayAddress: String, relayPort: UInt16,
+            peerAddress: String, peerPort: UInt16, localAddress: String, avoidCollision: Bool
+        ) -> UInt32 {
+            runtime?.addUDPRoute(
+                devicePort: devicePort,
+                guestPort: guestPort,
+                relayAddress: relayAddress,
+                relayPort: relayPort,
+                peerAddress: peerAddress,
+                peerPort: peerPort,
+                localAddress: localAddress,
+                avoidCollision: avoidCollision
+            ) ?? 0
+        }
+
+        func removeUDPRoute(handle: UInt32, release: Bool) {
+            runtime?.removeUDPRoute(handle: handle, release: release)
+        }
+    }
+
     nonisolated extension DevicePortListener {
         init(_ listener: DarwinListener) {
             self.init(
                 port: ContainerPort(listener.isUDP ? .udp : .tcp, listener.port),
                 address: listener.address,
                 devicePort: listener.devicePort,
+                isV6Only: listener.isV6Only,
                 pid: listener.processID,
                 name: listener.processName ?? "",
                 isSession: listener.isSession

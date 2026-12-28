@@ -77,9 +77,6 @@
             let systemRoot = try await system.install()
             try Task.checkCancellation()
             let network = ContainerNetwork()
-            for (port, enabled) in forwarding {
-                network.setForwarding(port, enabled: enabled)
-            }
             do {
                 let runtime = try DarwinRuntime(DarwinRuntime.Configuration(
                     data: volume,
@@ -89,6 +86,10 @@
                     systemRoot: systemRoot,
                     listenersHandler: { network.setListeners($0.map(DevicePortListener.init)) }
                 ))
+                network.setHandoff(DarwinPortHandoff(runtime: runtime))
+                for (port, enabled) in forwarding {
+                    network.setForwarding(port, enabled: enabled)
+                }
                 return DarwinContainerRuntime(runtime, network: network, storage: storage)
             } catch {
                 network.close()

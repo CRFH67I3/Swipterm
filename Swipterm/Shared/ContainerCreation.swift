@@ -159,7 +159,7 @@ final class ContainerCreation: Identifiable {
             metadata = nil
         }
         let job = Job(id: UUID().uuidString, source: source, metadata: metadata)
-        let ssh = metadata?.linux == nil ? nil : metadata?.setup?.software.ssh
+        let ssh = metadata?.setup?.software.ssh
         if let ssh {
             try system.portForwarding.setForwarding(true, for: ContainerPort(.tcp, UInt16(ssh.port)), in: job.id)
         }
