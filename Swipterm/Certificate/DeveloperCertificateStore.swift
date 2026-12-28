@@ -130,12 +130,5 @@
             certificate = validated
             hasStoredCertificate = true
         }
-
-        func delete() throws {
-            try AppDatabase.preferences.update(nil, for: Self.preferenceKey)
-            revision += 1
-            certificate = nil
-            hasStoredCertificate = false
-        }
     }
 #endif

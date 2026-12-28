@@ -27,8 +27,6 @@
         @Environment(DeveloperCertificateStore.self) private var store
 
         @State private var isReimporting = false
-        @State private var isConfirmingDelete = false
-        @State private var alert: AlertState?
 
         var body: some View {
             WithPerceptionTracking {
@@ -51,26 +49,6 @@
                         DeveloperCertificateSetupView()
                     }
                 }
-                .toolbarItemCompat(isPresent: store.hasStoredCertificate, placement: .navigationBarTrailing) {
-                    Button(role: .destructive) {
-                        isConfirmingDelete = true
-                    } label: {
-                        Label("Delete", systemImage: "trash")
-                    }
-                    .confirmationDialog("Delete Developer Certificate?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
-                        Button("Delete", role: .destructive) {
-                            do {
-                                try store.delete()
-                            } catch {
-                                alert = AlertState(
-                                    String(localized: "Couldn’t Delete Developer Certificate"),
-                                    errorMessage: error.diagnosticMessage
-                                )
-                            }
-                        }
-                    }
-                }
-                .alert($alert)
             }
         }
     }
