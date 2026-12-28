@@ -115,6 +115,7 @@
                     signer = try DarwinSigner(
                         identity: identity.value,
                         certificateChain: identity.chain,
+                        identifier: Bundle.main.bundleIdentifier!,
                         directory: directory.appendingPathComponent(name, isDirectory: true),
                         capacity: 4 << 30
                     )
