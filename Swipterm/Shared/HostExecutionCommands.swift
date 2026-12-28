@@ -33,7 +33,7 @@
             }
             errno = 0
             guard let entry = getpwuid(uid)?.pointee else {
-                if errno != 0 { throw POSIXError(POSIXErrorCode(rawValue: errno)!) }
+                if errno != 0 { throw POSIXError(errno, operation: "getpwuid(\(uid))") }
                 throw HostCommands.Failure(message: "no host account for user ID \(uid)")
             }
             return (String(cString: entry.pw_name), JailbreakRoot.shellPath(String(cString: entry.pw_dir)), JailbreakRoot.shellPath(String(cString: entry.pw_shell)))
@@ -48,12 +48,13 @@
                 unsetenv("DYLD_ROOT_PATH")
             #endif
             if tcgetsid(STDIN_FILENO) != getpid(), ioctl(STDIN_FILENO, TIOCSCTTY) != 0 {
-                perror("swipterm host: TIOCSCTTY")
+                let code = errno
+                fputs("swipterm host: ioctl(stdin, TIOCSCTTY): \(POSIXError.message(code))\n", stderr)
                 exit(126)
             }
             execv(argv[2], argv + 3)
             let code = errno
-            fputs("swipterm host: \(JailbreakRoot.shellPath(String(cString: argv[2]!))): \(String(cString: strerror(code)))\n", stderr)
+            fputs("swipterm host: execv \(JailbreakRoot.shellPath(String(cString: argv[2]!))): \(POSIXError.message(code))\n", stderr)
             exit(code == ENOENT ? 127 : 126)
         }
 
@@ -71,7 +72,7 @@
             var info = stat()
             guard stat(path, &info) == 0 else {
                 let code = errno
-                throw HostCommands.Failure(message: "\(JailbreakRoot.shellPath(path)): \(String(cString: strerror(code)))")
+                throw HostCommands.Failure(message: "stat \(JailbreakRoot.shellPath(path)): \(POSIXError.message(code))")
             }
             return info.st_mode & S_IFMT == S_IFDIR
         }
@@ -90,7 +91,8 @@
             for entry in path.split(separator: ":") {
                 let candidate = JailbreakRoot.hostPath("\(entry)/\(command)")
                 var info = stat()
-                if stat(candidate, &info) == 0 {
+                let status = stat(candidate, &info)
+                if status == 0 {
                     guard info.st_mode & S_IFMT == S_IFREG else { continue }
                     if access(candidate, X_OK) == 0 {
                         return candidate
@@ -98,7 +100,8 @@
                 }
                 let code = errno
                 if code != ENOENT, code != ENOTDIR, failure == nil {
-                    failure = HostCommands.Failure(message: "\(JailbreakRoot.shellPath(candidate)): \(String(cString: strerror(code)))", status: 126)
+                    let operation = status == 0 ? "access(X_OK)" : "stat"
+                    failure = HostCommands.Failure(message: "\(operation) \(JailbreakRoot.shellPath(candidate)): \(POSIXError.message(code))", status: 126)
                 }
             }
             if let failure {
@@ -126,7 +129,7 @@
                 let childEnds = [pipes[0].read, pipes[1].write, pipes[2].write]
                 pid = try spawn(executable, arguments: arguments, environment: environment, directory: directory, flags: 0) { actions in
                     for (target, descriptor) in childEnds.enumerated() {
-                        try check(posix_spawn_file_actions_adddup2(&actions, descriptor, Int32(target)))
+                        try check(posix_spawn_file_actions_adddup2(&actions, descriptor, Int32(target)), "posix_spawn_file_actions_adddup2(\(descriptor), \(target))")
                     }
                 }
                 for descriptor in childEnds {
@@ -164,12 +167,12 @@
             var name = [CChar](repeating: 0, count: 128)
             var windowSize = winsize(ws_row: size.rows, ws_col: size.columns, ws_xpixel: 0, ws_ypixel: 0)
             guard openpty(&master, &slave, &name, nil, &windowSize) == 0 else {
-                throw POSIXError(POSIXErrorCode(rawValue: errno)!)
+                throw POSIXError(errno, operation: "openpty")
             }
             let (masterFD, slaveFD) = (master, slave)
             let writer = dup(masterFD)
             guard writer >= 0 else {
-                let error = POSIXError(POSIXErrorCode(rawValue: errno)!)
+                let error = POSIXError(errno, operation: "dup(pty master)")
                 Darwin.close(masterFD)
                 Darwin.close(slaveFD)
                 throw error
@@ -188,9 +191,9 @@
                     directory: directory,
                     flags: POSIX_SPAWN_SETSID
                 ) { actions in
-                    try check(posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, name, O_RDWR, 0))
-                    try check(posix_spawn_file_actions_adddup2(&actions, STDIN_FILENO, STDOUT_FILENO))
-                    try check(posix_spawn_file_actions_adddup2(&actions, STDIN_FILENO, STDERR_FILENO))
+                    try check(posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, name, O_RDWR, 0), "posix_spawn_file_actions_addopen(pty slave)")
+                    try check(posix_spawn_file_actions_adddup2(&actions, STDIN_FILENO, STDOUT_FILENO), "posix_spawn_file_actions_adddup2(stdin, stdout)")
+                    try check(posix_spawn_file_actions_adddup2(&actions, STDIN_FILENO, STDERR_FILENO), "posix_spawn_file_actions_adddup2(stdin, stderr)")
                 }
             } catch {
                 Darwin.close(writer)
@@ -202,7 +205,7 @@
                 for await size in invocation.terminalResizes {
                     var windowSize = winsize(ws_row: size.rows, ws_col: size.columns, ws_xpixel: 0, ws_ypixel: 0)
                     guard ioctl(slaveFD, TIOCSWINSZ, &windowSize) == 0 else {
-                        throw POSIXError(POSIXErrorCode(rawValue: errno)!)
+                        throw POSIXError(errno, operation: "ioctl(pty slave, TIOCSWINSZ)")
                     }
                 }
             }
@@ -284,7 +287,7 @@
                     var status: Int32 = 0
                     while waitpid(pid, &status, 0) < 0 {
                         if errno == EINTR { continue }
-                        continuation.resume(throwing: POSIXError(POSIXErrorCode(rawValue: errno)!))
+                        continuation.resume(throwing: POSIXError(errno, operation: "waitpid(\(pid))"))
                         return
                     }
                     let signal = status & 0x7F
@@ -293,8 +296,8 @@
             }
         }
 
-        private static func check(_ status: Int32) throws {
-            guard status == 0 else { throw POSIXError(POSIXErrorCode(rawValue: status)!) }
+        private static func check(_ status: Int32, _ operation: @autoclosure () -> String) throws {
+            guard status == 0 else { throw POSIXError(status, operation: operation()) }
         }
 
         private static func spawn(
@@ -306,18 +309,18 @@
             fileActions: (inout posix_spawn_file_actions_t?) throws -> Void
         ) throws -> pid_t {
             var actions: posix_spawn_file_actions_t?
-            try check(posix_spawn_file_actions_init(&actions))
+            try check(posix_spawn_file_actions_init(&actions), "posix_spawn_file_actions_init")
             defer { posix_spawn_file_actions_destroy(&actions) }
             try fileActions(&actions)
             typealias AddChdir = @convention(c) (UnsafeMutablePointer<posix_spawn_file_actions_t?>, UnsafePointer<CChar>) -> Int32
             guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "posix_spawn_file_actions_addchdir_np") else {
-                throw HostCommands.Failure(message: String(cString: dlerror()))
+                throw HostCommands.Failure(message: "dlsym posix_spawn_file_actions_addchdir_np: \(String(cString: dlerror()))")
             }
             let addChdir = unsafeBitCast(symbol, to: AddChdir.self)
-            try check(addChdir(&actions, directory))
+            try check(addChdir(&actions, directory), "posix_spawn_file_actions_addchdir_np \(JailbreakRoot.shellPath(directory))")
 
             var attributes: posix_spawnattr_t?
-            try check(posix_spawnattr_init(&attributes))
+            try check(posix_spawnattr_init(&attributes), "posix_spawnattr_init")
             defer { posix_spawnattr_destroy(&attributes) }
             var defaultSignals = sigset_t()
             sigemptyset(&defaultSignals)
@@ -326,9 +329,12 @@
             }
             var mask = sigset_t()
             sigemptyset(&mask)
-            try check(posix_spawnattr_setsigdefault(&attributes, &defaultSignals))
-            try check(posix_spawnattr_setsigmask(&attributes, &mask))
-            try check(posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | flags)))
+            try check(posix_spawnattr_setsigdefault(&attributes, &defaultSignals), "posix_spawnattr_setsigdefault")
+            try check(posix_spawnattr_setsigmask(&attributes, &mask), "posix_spawnattr_setsigmask")
+            try check(
+                posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | flags)),
+                "posix_spawnattr_setflags"
+            )
 
             var pid: pid_t = 0
             let status = try withCStrings(arguments) { argv in
@@ -338,7 +344,7 @@
             }
             guard status == 0 else {
                 throw HostCommands.Failure(
-                    message: "\(JailbreakRoot.shellPath(executable)): \(String(cString: strerror(status)))",
+                    message: "posix_spawn \(JailbreakRoot.shellPath(executable)) in \(JailbreakRoot.shellPath(directory)): \(POSIXError.message(status))",
                     status: status == ENOENT ? 127 : 126
                 )
             }
@@ -353,7 +359,7 @@
                 }
             }
             for string in strings {
-                guard let pointer = strdup(string) else { throw POSIXError(.ENOMEM) }
+                guard let pointer = strdup(string) else { throw POSIXError(ENOMEM, operation: "strdup for posix_spawn") }
                 pointers.append(pointer)
             }
             pointers.append(nil)
@@ -363,7 +369,7 @@
         private static func makePipe() throws -> (read: Int32, write: Int32) {
             var descriptors: [Int32] = [-1, -1]
             guard pipe(&descriptors) == 0 else {
-                throw POSIXError(POSIXErrorCode(rawValue: errno)!)
+                throw POSIXError(errno, operation: "pipe")
             }
             return (descriptors[0], descriptors[1])
         }

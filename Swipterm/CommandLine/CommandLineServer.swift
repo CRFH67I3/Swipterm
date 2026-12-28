@@ -18,8 +18,8 @@
                     let connection = accept(descriptor, nil, nil)
                     guard connection >= 0 else {
                         if errno != EINTR, errno != EAGAIN, errno != ECONNABORTED {
-                            let error = CommandLineConnection.lastError
-                            Self.logger.error("accept: \(error.diagnosticMessage, privacy: .public)")
+                            let code = errno
+                            Self.logger.error("accept: \(POSIXError.message(code), privacy: .public)")
                         }
                         return
                     }

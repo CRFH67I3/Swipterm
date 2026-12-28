@@ -18,7 +18,7 @@
             return try output.split(separator: "\n").map { line in
                 let columns = line.split(separator: "\t").map(String.init)
                 guard columns.count >= 4 else {
-                    throw HostCommands.Failure(message: "/usr/libexec/tool-select: \(line)")
+                    throw HostCommands.Failure(message: "/usr/libexec/tool-select: expected at least 4 tab-separated fields, got \(columns.count)\n\(line)")
                 }
                 return ToolGroup(
                     name: columns[0], formula: columns[1], selection: columns[2],

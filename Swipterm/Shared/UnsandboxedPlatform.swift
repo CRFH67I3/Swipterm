@@ -33,7 +33,8 @@
             typealias MemoryStatusControl = @convention(c) (UInt32, Int32, UInt32, UnsafeMutableRawPointer?, Int) -> Int32
             let status = unsafeBitCast(symbol, to: MemoryStatusControl.self)(5, getpid(), UInt32(Int32.max), nil, 0)
             if status != 0 {
-                logger.error("memorystatus_control failed: \(status)")
+                let code = errno
+                logger.error("memorystatus_control(MEMORYSTATUS_CMD_SET_JETSAM_HIGH_WATER_MARK) returned \(status): \(POSIXError.message(code), privacy: .public)")
             }
         }
 
@@ -69,7 +70,7 @@
                 let wanted = [cellularKey: alwaysAllow, wifiKey: alwaysAllow] as CFDictionary
                 let status = unsafeBitCast(setSymbol, to: SetPolicy.self)(connection, bundleID as CFString, wanted)
                 if status != 0 {
-                    logger.error("CoreTelephony data policy update failed: \(status)")
+                    logger.error("_CTServerConnectionSetCellularUsagePolicy(\(bundleID, privacy: .public)) returned \(status)")
                 }
             }
         }

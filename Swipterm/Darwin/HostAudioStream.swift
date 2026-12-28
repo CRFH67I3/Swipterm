@@ -90,7 +90,7 @@
             for descriptor in [input, output] {
                 let flags = fcntl(descriptor, F_GETFL)
                 guard flags >= 0, fcntl(descriptor, F_SETFL, flags | O_NONBLOCK) == 0 else {
-                    throw POSIXError(POSIXErrorCode(rawValue: errno)!)
+                    throw POSIXError(errno, operation: "fcntl(\(descriptor), \(flags < 0 ? "F_GETFL" : "F_SETFL, O_NONBLOCK"))")
                 }
             }
             packet = .allocate(byteCount: MemoryLayout<Cycle>.size + HostAudioUnit.maximumFrames * Int(max(configuration.inputChannels, 1)) * 4, alignment: 16)
@@ -178,7 +178,9 @@
             }
             let status = unit!.capture(frames, of: configuration.format(channels: configuration.inputChannels), into: samples, flags, time)
             guard status == noErr else {
-                fail(NSError(domain: NSOSStatusErrorDomain, code: Int(status)))
+                fail(NSError(domain: NSOSStatusErrorDomain, code: Int(status), userInfo: [
+                    NSDebugDescriptionErrorKey: "AudioUnitRender(\(frames) frames) returned OSStatus \(status)",
+                ]))
                 return status
             }
             sendCycle(time, frames, size: size)
@@ -191,7 +193,7 @@
             let size = frames * frameSize
             var availableSize: Int32 = 0
             guard ioctl(input, Self.availableBytesRequest, &availableSize) == 0 else {
-                handlePipeError(errno)
+                handlePipeError(errno, operation: "ioctl(audio input, FIONREAD)")
                 memset(samples, 0, size)
                 return noErr
             }
@@ -210,7 +212,7 @@
             while available > limit {
                 let count = read(input, samples, min(size, (available - frames - cushion) * frameSize))
                 guard count > 0 else {
-                    handlePipeError(count == 0 ? 0 : errno)
+                    handlePipeError(count == 0 ? 0 : errno, operation: "read audio input while discarding frames")
                     break
                 }
                 available -= count / frameSize
@@ -223,7 +225,7 @@
             while isPlaying, filled < size {
                 let count = read(input, samples + filled, size - filled)
                 guard count > 0 else {
-                    handlePipeError(count == 0 ? 0 : errno)
+                    handlePipeError(count == 0 ? 0 : errno, operation: "read audio input")
                     break
                 }
                 filled += count
@@ -249,7 +251,7 @@
             while packetOffset < packetSize {
                 let count = write(output, packet + packetOffset, packetSize - packetOffset)
                 guard count > 0 else {
-                    handlePipeError(count == 0 ? 0 : errno)
+                    handlePipeError(count == 0 ? 0 : errno, operation: "write audio output")
                     return false
                 }
                 packetOffset += count
@@ -257,14 +259,14 @@
             return true
         }
 
-        private func handlePipeError(_ code: Int32) {
+        private func handlePipeError(_ code: Int32, operation: String) {
             switch code {
             case EINTR, EAGAIN:
                 break
             case 0, EPIPE, ECONNRESET:
                 endContinuation.finish()
             default:
-                fail(POSIXError(POSIXErrorCode(rawValue: code)!))
+                fail(POSIXError(code, operation: operation))
             }
         }
     }

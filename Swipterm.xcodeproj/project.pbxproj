@@ -156,6 +156,13 @@
 			);
 			target = 5D0000000000000000000504 /* CommandLineTool */;
 		};
+		5D0000000000000000000313 /* Exceptions for "Swipterm" folder in "USBHelper" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Shared/ErrorMessage.swift,
+			);
+			target = 5D0000000000000000000503 /* USBHelper */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -164,6 +171,7 @@
 			exceptions = (
 				5D0000000000000000000311 /* Exceptions for "Swipterm" folder in "Swipterm" target */,
 				5D0000000000000000000312 /* Exceptions for "Swipterm" folder in "CommandLineTool" target */,
+				5D0000000000000000000313 /* Exceptions for "Swipterm" folder in "USBHelper" target */,
 			);
 			path = Swipterm;
 			sourceTree = "<group>";

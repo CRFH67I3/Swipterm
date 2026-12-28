@@ -36,7 +36,7 @@ nonisolated enum ContainerPlatform: String, Codable, Sendable {
 
     static func requireMacOS() throws -> any MacOSSupport {
         guard let macOSSupport else {
-            throw POSIXError(.ENOTSUP)
+            throw POSIXError(ENOTSUP, operation: "macOS container support")
         }
         return macOSSupport
     }

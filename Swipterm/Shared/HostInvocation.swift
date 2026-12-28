@@ -133,12 +133,12 @@ nonisolated extension HostCommands {
                 guard isatty(descriptors.output) != 0 else { return nil }
                 guard tcgetattr(descriptors.input, &attributes) == 0 else {
                     if errno == ENOTTY { return nil }
-                    throw POSIXError(POSIXErrorCode(rawValue: errno)!)
+                    throw POSIXError(errno, operation: "tcgetattr(stdin)")
                 }
                 let size = try TerminalSize(of: descriptors.input)
                 cfmakeraw(&attributes)
                 guard tcsetattr(descriptors.input, TCSANOW, &attributes) == 0 else {
-                    throw POSIXError(POSIXErrorCode(rawValue: errno)!)
+                    throw POSIXError(errno, operation: "tcsetattr(stdin, TCSANOW)")
                 }
                 return size
             }
@@ -166,7 +166,7 @@ nonisolated extension TerminalSize {
     init(of descriptor: Int32) throws {
         var window = winsize()
         guard ioctl(descriptor, TIOCGWINSZ, &window) == 0 else {
-            throw POSIXError(POSIXErrorCode(rawValue: errno)!)
+            throw POSIXError(errno, operation: "ioctl(\(descriptor), TIOCGWINSZ)")
         }
         self.init(columns: window.ws_col, rows: window.ws_row)
     }

@@ -594,6 +594,7 @@ final class ContainerStore {
             guard let failure else { throw error }
             throw CocoaError(.fileWriteUnknown, userInfo: [
                 NSLocalizedDescriptionKey: failure.diagnosticMessage,
+                NSDebugDescriptionErrorKey: "LinuxDisk.detach also failed:",
                 NSUnderlyingErrorKey: error,
             ])
         }
@@ -690,7 +691,12 @@ final class ContainerStore {
                 failure = error
                 return false
             }) else {
-                throw CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: root.path])
+                var info: [String: Any] = [
+                    NSFilePathErrorKey: root.path,
+                    NSDebugDescriptionErrorKey: "FileManager.enumerator returned nil while calculating container size",
+                ]
+                info[NSUnderlyingErrorKey] = failure
+                throw CocoaError(.fileReadUnknown, userInfo: info)
             }
             var size: Int64 = 0
             for case let url as URL in enumerator {

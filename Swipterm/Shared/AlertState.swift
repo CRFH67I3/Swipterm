@@ -60,8 +60,8 @@ struct AlertState {
 
     private static var pending: [AlertState] = []
 
-    nonisolated static func report(_ title: String, error: any Error) {
-        let message = error.diagnosticMessage
+    nonisolated static func report(_ title: String, error: any Error, context: String? = nil) {
+        let message = (context.map { $0 + ": " } ?? "") + error.diagnosticMessage
         Task { @MainActor in
             guard !pending.contains(where: { $0.title == title && $0.message == message }) else { return }
             pending.append(AlertState(title, errorMessage: message))

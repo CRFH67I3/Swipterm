@@ -74,7 +74,7 @@ func calculateVersion() {
 	if hasNightly || released.Build != "" {
 		buildNumber, err = strconv.Atoi(released.Build.String())
 		if err != nil {
-			log.Fatal(err)
+			log.Fatal("parse nightly metadata.json build number: ", err)
 		}
 		if released.Version == version &&
 			released.Commit != "" && fetchNightly(released.Commit) && sameApp(released.Commit, "HEAD") {
@@ -89,7 +89,7 @@ func parseVersion(version string) []int {
 	for _, part := range strings.Split(version, ".") {
 		number, err := strconv.Atoi(part)
 		if err != nil {
-			log.Fatal("invalid version: ", version)
+			log.Fatalf("invalid version %q: %v", version, err)
 		}
 		parts = append(parts, number)
 	}
@@ -128,7 +128,7 @@ func listReleases(repository string) []release {
 		err = json.NewDecoder(response.Body).Decode(&page)
 		response.Body.Close()
 		if err != nil {
-			log.Fatal(err)
+			log.Fatalf("decode GitHub releases from %s: %v", url, err)
 		}
 		releases = append(releases, page...)
 		url = ""
@@ -160,7 +160,7 @@ func fetchNightly(commit string) bool {
 			return false
 		}
 		if !serverGitError.Match(stderr.Bytes()) {
-			log.Fatal(err)
+			log.Fatalf("git fetch --depth=1 origin %s: %v", commit, err)
 		}
 		time.Sleep(10 * time.Second)
 	}
@@ -183,7 +183,7 @@ func nightlyMetadata(repository string) metadata {
 			err = json.NewDecoder(response.Body).Decode(&released)
 			response.Body.Close()
 			if err != nil {
-				log.Fatal(err)
+				log.Fatalf("decode nightly metadata from %s: %v", url, err)
 			}
 			return released
 		case response.StatusCode == http.StatusNotFound:

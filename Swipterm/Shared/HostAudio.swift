@@ -134,7 +134,7 @@ actor HostAudioSession {
                 try activate()
             }
         } catch {
-            AlertState.report(String(localized: "Audio Error"), error: error)
+            AlertState.report(String(localized: "Audio Error"), error: error, context: drivers.isEmpty ? "Deactivating AVAudioSession" : "Reconfiguring AVAudioSession")
         }
     }
 

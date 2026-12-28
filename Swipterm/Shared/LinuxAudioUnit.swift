@@ -50,7 +50,7 @@ final nonisolated class LinuxAudioUnit: HostAudioDriver, @unchecked Sendable {
     func fail(_ error: any Error) {
         pause()
         guard !capturesInput || AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
-        AlertState.report(String(localized: "Audio Error"), error: error)
+        AlertState.report(String(localized: "Audio Error"), error: error, context: capturesInput ? "Starting Linux audio capture" : "Starting Linux audio playback")
     }
 
     func pause() {

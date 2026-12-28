@@ -638,7 +638,10 @@ final class ContainerSystem {
         do {
             let root = ContainerStore.rootURL(for: container.id, platform: .linux)
             guard try root.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
-                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: root.path])
+                throw CocoaError(.fileReadCorruptFile, userInfo: [
+                    NSFilePathErrorKey: root.path,
+                    NSDebugDescriptionErrorKey: "Expected a directory at the Linux container root",
+                ])
             }
             if case .release = selectedKernel {
                 let releases = try await ContainerStore.installedKernels(for: container.id)

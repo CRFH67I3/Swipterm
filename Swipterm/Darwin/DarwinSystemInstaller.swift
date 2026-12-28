@@ -17,14 +17,23 @@
                 return root
             }
             guard let archive = Bundle.main.url(forResource: "darwin-system", withExtension: "aar") else {
-                throw CocoaError(.fileReadNoSuchFile, userInfo: [NSFilePathErrorKey: "darwin-system.aar"])
+                throw CocoaError(.fileReadNoSuchFile, userInfo: [
+                    NSFilePathErrorKey: "darwin-system.aar",
+                    NSDebugDescriptionErrorKey: "Bundle.main has no Darwin system archive",
+                ])
             }
             guard let versionFile = Bundle.main.url(forResource: "darwin-system", withExtension: "version") else {
-                throw CocoaError(.fileReadNoSuchFile, userInfo: [NSFilePathErrorKey: "darwin-system.version"])
+                throw CocoaError(.fileReadNoSuchFile, userInfo: [
+                    NSFilePathErrorKey: "darwin-system.version",
+                    NSDebugDescriptionErrorKey: "Bundle.main has no Darwin system version file",
+                ])
             }
             let version = try String(contentsOf: versionFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !version.isEmpty else {
-                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: versionFile.path])
+                throw CocoaError(.fileReadCorruptFile, userInfo: [
+                    NSFilePathErrorKey: versionFile.path,
+                    NSDebugDescriptionErrorKey: "The Darwin system version is empty",
+                ])
             }
             let fileManager = FileManager.default
             try fileManager.createDirectoryExcludedFromBackup(at: directory)

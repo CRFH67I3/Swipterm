@@ -136,14 +136,18 @@ nonisolated struct SessionDrag: Codable {
                     completion(dragged)
                 }
             case let .failure(error):
-                AlertState.report(String(localized: "Couldn’t Move Session"), error: error)
+                AlertState.report(String(localized: "Couldn’t Move Session"), error: error, context: "Loading \(contentType.identifier) from the drag session")
             }
         }
         for provider in providers {
             _ = provider.loadDataRepresentation(forTypeIdentifier: contentType.identifier) { data, error in
                 let result = Result {
                     if let error { throw error }
-                    guard let data else { throw CocoaError(.fileReadUnknown) }
+                    guard let data else {
+                        throw CocoaError(.fileReadUnknown, userInfo: [
+                            NSDebugDescriptionErrorKey: "NSItemProvider.loadDataRepresentation returned no data for \(contentType.identifier)",
+                        ])
+                    }
                     return try JSONDecoder().decode(SessionDrag.self, from: data)
                 }
                 Task { @MainActor in receive(result) }

@@ -71,27 +71,37 @@
         @concurrent
         private func run<Response: Decodable & Sendable>(_ command: String, _ arguments: [String]) async throws -> Response {
             let runtime = container.runtime
-            let guest = try await container.account(named: user)
-            var environment = try await container.environment(of: guest)
-            let developer = try await runtime.run("/usr/bin/xcode-select", arguments: ["-p"], as: user, environment: environment)
-            environment["DEVELOPER_DIR"] = developer.trimmingCharacters(in: .newlines)
-            guard let resource = Bundle.main.url(forResource: "XcodeAccounts", withExtension: "gz") else {
-                throw CocoaError(.fileReadNoSuchFile, userInfo: [NSFilePathErrorKey: "XcodeAccounts.gz"])
-            }
-            let executable = environment["TMPDIR"]! + "/XcodeAccounts-\(UUID().uuidString)"
-            let url = try await runtime.fileSystem.hostURL(for: executable, writable: true, followingLast: false)
-            let data = try LinuxArchiveReader(decompressing: resource).readToEnd()
-            try await runtime.fileSystem.writeFile(executable, contents: data, permissions: 0o700)
-            defer { try? FileManager.default.removeItem(at: url) }
+            var operation = "Look up macOS user \(user)"
             do {
+                let guest = try await container.account(named: user)
+                operation = "getconf DARWIN_USER_TEMP_DIR"
+                var environment = try await container.environment(of: guest)
+                operation = "xcode-select -p"
+                let developer = try await runtime.run("/usr/bin/xcode-select", arguments: ["-p"], as: user, environment: environment)
+                environment["DEVELOPER_DIR"] = developer.trimmingCharacters(in: .newlines)
+
+                operation = "Load XcodeAccounts.gz"
+                guard let resource = Bundle.main.url(forResource: "XcodeAccounts", withExtension: "gz") else {
+                    throw CocoaError(.fileReadNoSuchFile, userInfo: [NSFilePathErrorKey: "XcodeAccounts.gz"])
+                }
+                let data = try LinuxArchiveReader(decompressing: resource).readToEnd()
+                let executable = (environment["TMPDIR"]! as NSString).appendingPathComponent("XcodeAccounts-\(UUID().uuidString)")
+                operation = "Resolve host path for \(executable)"
+                let url = try await runtime.fileSystem.hostURL(for: executable, writable: true, followingLast: false)
+                operation = "Write \(executable)"
+                try await runtime.fileSystem.writeFile(executable, contents: data, permissions: 0o700)
+                defer { try? FileManager.default.removeItem(at: url) }
+
+                operation = "XcodeAccounts \(command)"
                 let output = try await runtime.run(executable, arguments: [command, account] + arguments, as: user, environment: environment)
+                operation = "Decode XcodeAccounts \(command) output"
                 let decoder = JSONDecoder()
                 decoder.dateDecodingStrategy = .secondsSince1970
                 return try decoder.decode(Response.self, from: Data(output.utf8))
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
-                throw HostCommands.Failure(message: "XcodeAccounts \(command): \(error.diagnosticMessage)")
+                throw HostCommands.Failure(message: "\(operation): \(error.diagnosticMessage)")
             }
         }
     }

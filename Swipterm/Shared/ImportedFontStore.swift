@@ -70,6 +70,7 @@ final class ImportedFontStore {
                     throw CocoaError(.fileWriteUnknown, userInfo: [
                         NSFilePathErrorKey: url.path,
                         NSLocalizedDescriptionKey: removalError.diagnosticMessage,
+                        NSDebugDescriptionErrorKey: "Could not restore the font family \(family)",
                         NSUnderlyingErrorKey: error,
                     ])
                 }
@@ -128,7 +129,7 @@ private actor ImportedFontFiles {
             do {
                 try FileManager.default.removeItem(at: destination)
             } catch {
-                throw UnavailableFont(fileURL: destination, reason: "\(registrationError.diagnosticMessage)\n\(error.diagnosticMessage)")
+                throw UnavailableFont(fileURL: destination, reason: "\(registrationError.diagnosticMessage)\nRemoving the unregistered font file: \(error.diagnosticMessage)")
             }
             throw registrationError
         }
@@ -145,7 +146,7 @@ private actor ImportedFontFiles {
             do {
                 _ = try register(url)
             } catch {
-                throw UnavailableFont(fileURL: url, reason: "\(removalError.diagnosticMessage)\n\(error.diagnosticMessage)")
+                throw UnavailableFont(fileURL: url, reason: "\(removalError.diagnosticMessage)\nRegistering the font again: \(error.diagnosticMessage)")
             }
             throw removalError
         }
@@ -155,14 +156,20 @@ private actor ImportedFontFiles {
         var error: Unmanaged<CFError>?
         guard CTFontManagerRegisterFontsForURL(url as CFURL, .process, &error) else {
             if let error { throw error.takeRetainedValue() as Error }
-            throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: url.path])
+            throw CocoaError(.fileReadCorruptFile, userInfo: [
+                NSFilePathErrorKey: url.path,
+                NSDebugDescriptionErrorKey: "CTFontManagerRegisterFontsForURL returned false without a CFError",
+            ])
         }
         guard let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
               let descriptor = descriptors.first,
               let familyName = CTFontDescriptorCopyAttribute(descriptor, kCTFontFamilyNameAttribute) as? String, !familyName.isEmpty
         else {
             try unregister(url)
-            throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: url.path])
+            throw CocoaError(.fileReadCorruptFile, userInfo: [
+                NSFilePathErrorKey: url.path,
+                NSDebugDescriptionErrorKey: "Core Text did not provide a family name for the first font descriptor",
+            ])
         }
         return ImportedFont(fileURL: url, familyName: familyName)
     }
@@ -171,7 +178,10 @@ private actor ImportedFontFiles {
         var error: Unmanaged<CFError>?
         guard CTFontManagerUnregisterFontsForURL(url as CFURL, .process, &error) else {
             if let error { throw error.takeRetainedValue() as Error }
-            throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: url.path])
+            throw CocoaError(.fileWriteUnknown, userInfo: [
+                NSFilePathErrorKey: url.path,
+                NSDebugDescriptionErrorKey: "CTFontManagerUnregisterFontsForURL returned false without a CFError",
+            ])
         }
     }
 

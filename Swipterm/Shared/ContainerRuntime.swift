@@ -70,7 +70,7 @@ nonisolated protocol GuestFileSystem: Sendable {
 
 nonisolated extension GuestFileSystem {
     func contents(of path: String) async throws -> Data {
-        guard let contents = try await contentsIfPresent(at: path) else { throw POSIXError(.ENOENT) }
+        guard let contents = try await contentsIfPresent(at: path) else { throw POSIXError(ENOENT, operation: "read", path: path) }
         return contents
     }
 
@@ -99,7 +99,7 @@ nonisolated enum GuestFileType: Sendable {
             if errno == ENOENT {
                 return nil
             }
-            throw POSIXError(POSIXErrorCode(rawValue: errno)!)
+            throw POSIXError(errno, operation: "lstat", path: path)
         }
         return switch info.st_mode & S_IFMT {
         case S_IFREG: .regular

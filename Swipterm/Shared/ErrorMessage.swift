@@ -1,5 +1,17 @@
 import Foundation
 
+nonisolated extension POSIXError {
+    static func message(_ code: Int32) -> String {
+        "\(String(cString: strerror(code))) (errno \(code))"
+    }
+
+    init(_ code: Int32, operation: String, path: String? = nil) {
+        var info = [NSLocalizedDescriptionKey: "\(operation): \(Self.message(code))"]
+        info[NSFilePathErrorKey] = path
+        self.init(POSIXErrorCode(rawValue: code)!, userInfo: info)
+    }
+}
+
 nonisolated extension Error {
     var diagnosticMessage: String {
         var details: [String] = []
@@ -42,9 +54,10 @@ nonisolated extension Error {
             } else {
                 let debug = nsError.userInfo[NSDebugDescriptionErrorKey] as? String
                 let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? any Error
+                let posixCode = nsError.domain == NSPOSIXErrorDomain ? Int32(exactly: nsError.code) : nil
                 let formatError = nsError.domain == NSCocoaErrorDomain
                     && [CocoaError.Code.coderReadCorrupt, .propertyListReadCorrupt].contains(CocoaError.Code(rawValue: nsError.code))
-                if formatError, debug?.isEmpty == false || underlying != nil {
+                if posixCode != nil || (formatError && (debug?.isEmpty == false || underlying != nil)) {
                     append(nsError.userInfo[NSLocalizedDescriptionKey] as? String)
                     append(nsError.userInfo[NSLocalizedFailureReasonErrorKey] as? String)
                 } else if nsError.domain == String(reflecting: type(of: error)), !(error is any LocalizedError) {
@@ -55,6 +68,8 @@ nonisolated extension Error {
                 }
                 append(nsError.localizedRecoverySuggestion)
                 append(debug)
+                if let posixCode { append(POSIXError.message(posixCode)) }
+                if nsError.domain == NSURLErrorDomain { append("\(nsError.domain) \(nsError.code)") }
                 if let path = nsError.userInfo[NSFilePathErrorKey] as? String {
                     append(path)
                 }

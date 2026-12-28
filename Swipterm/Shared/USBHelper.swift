@@ -57,10 +57,10 @@
             guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else { throw Self.failure("socketpair", errno) }
             defer { close(pair[1]) }
             commands = FileHandle(fileDescriptor: pair[0], closeOnDealloc: true)
-            guard fcntl(pair[0], F_SETFD, FD_CLOEXEC) == 0 else { throw Self.failure("fcntl", errno) }
+            guard fcntl(pair[0], F_SETFD, FD_CLOEXEC) == 0 else { throw Self.failure("fcntl(F_SETFD, FD_CLOEXEC)", errno) }
             var enabled: Int32 = 1
             guard setsockopt(pair[0], SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout<Int32>.size)) == 0 else {
-                throw Self.failure("setsockopt", errno)
+                throw Self.failure("setsockopt(SO_NOSIGPIPE)", errno)
             }
 
             typealias SetPersona = @convention(c) (UnsafeMutablePointer<posix_spawnattr_t?>, uid_t, UInt32) -> Int32
@@ -68,7 +68,8 @@
             let rtldDefault = UnsafeMutableRawPointer(bitPattern: -2)
             func symbol(_ name: String) throws -> UnsafeMutableRawPointer {
                 guard let address = dlsym(rtldDefault, name) else {
-                    throw USBError.failed(dlerror().map { String(cString: $0) } ?? "dlsym: \(name)")
+                    let reason = dlerror().map { String(cString: $0) } ?? "no symbol address"
+                    throw USBError.failed("usb-helper: dlsym \(name): \(reason)")
                 }
                 return address
             }
@@ -89,13 +90,13 @@
             var actions: posix_spawn_file_actions_t?
             try check(posix_spawn_file_actions_init(&actions), "posix_spawn_file_actions_init")
             defer { posix_spawn_file_actions_destroy(&actions) }
-            try check(posix_spawn_file_actions_adddup2(&actions, listener, 3), "posix_spawn_file_actions_adddup2")
-            try check(posix_spawn_file_actions_adddup2(&actions, pair[1], 4), "posix_spawn_file_actions_adddup2")
+            try check(posix_spawn_file_actions_adddup2(&actions, listener, 3), "posix_spawn_file_actions_adddup2(listener, 3)")
+            try check(posix_spawn_file_actions_adddup2(&actions, pair[1], 4), "posix_spawn_file_actions_adddup2(commands, 4)")
             var descriptors: [Int32] = [-1, -1]
             guard pipe(&descriptors) == 0 else { throw Self.failure("pipe", errno) }
             let diagnostics = PipeReader(fileDescriptor: descriptors[0])
             defer { close(descriptors[1]) }
-            try check(posix_spawn_file_actions_adddup2(&actions, descriptors[1], STDERR_FILENO), "posix_spawn_file_actions_adddup2")
+            try check(posix_spawn_file_actions_adddup2(&actions, descriptors[1], STDERR_FILENO), "posix_spawn_file_actions_adddup2(diagnostics, stderr)")
 
             var arguments = [strdup(Self.executablePath), nil]
             defer { free(arguments[0]) }
@@ -123,15 +124,18 @@
             }
             var status: Int32 = 0
             while waitpid(pid, &status, 0) < 0 {
-                if errno != EINTR { throw Self.failure("waitpid", errno) }
+                if errno != EINTR {
+                    let code = errno
+                    throw USBError.failed("usb-helper: waitpid(\(pid)): \(POSIXError.message(code))\n\(String(decoding: output, as: UTF8.self))")
+                }
             }
             let signal = status & 0x7F
             let reason = signal == 0 ? "exit status \(status >> 8 & 0xFF)" : "signal \(signal)"
             throw USBError.failed("usb-helper: \(reason)\n\(String(decoding: output, as: UTF8.self))")
         }
 
-        private nonisolated static func failure(_ operation: String, _ code: Int32) -> USBError {
-            .failed("\(operation): \(String(cString: strerror(code))) (\(code))")
+        private nonisolated static func failure(_ operation: @autoclosure () -> String, _ code: Int32) -> USBError {
+            .failed("usb-helper: \(operation()): \(POSIXError.message(code))")
         }
 
         func setTCPExport(_ export: TCPExport?) throws {
@@ -147,7 +151,7 @@
             var line = Data()
             while line.last != 0x0A {
                 guard let chunk = try commands.read(upToCount: 1), !chunk.isEmpty else {
-                    throw USBError.failed("usb-helper: unexpected end of reply\n\(String(decoding: line, as: UTF8.self))")
+                    throw USBError.failed("usb-helper: unexpected end of \(request.method) reply \(request.id)\n\(String(decoding: line, as: UTF8.self))")
                 }
                 line.append(chunk)
             }
@@ -155,13 +159,13 @@
             do {
                 reply = try JSONDecoder().decode(Reply.self, from: line)
             } catch {
-                throw USBError.failed("usb-helper: \(error.diagnosticMessage)\n\(String(decoding: line, as: UTF8.self))")
+                throw USBError.failed("usb-helper: decoding \(request.method) reply \(request.id): \(error.diagnosticMessage)\n\(String(decoding: line, as: UTF8.self))")
             }
             guard reply.id == request.id else {
-                throw USBError.failed("usb-helper: expected reply \(request.id), received \(String(decoding: line, as: UTF8.self))")
+                throw USBError.failed("usb-helper: expected \(request.method) reply \(request.id), received \(String(decoding: line, as: UTF8.self))")
             }
             if let error = reply.error {
-                throw USBError.failed(error)
+                throw USBError.failed("usb-helper: \(request.method) request \(request.id): \(error)")
             }
             tcpExport = export
         }

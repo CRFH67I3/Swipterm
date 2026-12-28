@@ -114,7 +114,9 @@ struct TerminalContainerView: View {
         let system = sessionManager.services.system
         session.extras.onOpenURL = { urlString, _ in
             guard let url = URL(string: urlString) else {
-                AlertState.report(String(localized: "Couldn’t Open URL"), error: URLError(.badURL))
+                AlertState.report(String(localized: "Couldn’t Open URL"), error: URLError(.badURL, userInfo: [
+                    NSDebugDescriptionErrorKey: "URL(string:) could not parse the terminal link (\(urlString.utf8.count) bytes)",
+                ]))
                 return
             }
             system.pendingOpenURL = url

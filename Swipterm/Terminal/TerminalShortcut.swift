@@ -43,7 +43,10 @@ extension TerminalShortcut {
         let path = "\(home)/.ssh/config"
         if let config = try await fileSystem.contentsIfPresent(at: path) {
             guard let contents = String(data: config, encoding: .utf8) else {
-                throw CocoaError(.fileReadInapplicableStringEncoding, userInfo: [NSFilePathErrorKey: path])
+                throw CocoaError(.fileReadInapplicableStringEncoding, userInfo: [
+                    NSFilePathErrorKey: path,
+                    NSDebugDescriptionErrorKey: "The SSH configuration contains invalid UTF-8",
+                ])
             }
             for host in sshHosts(in: contents) {
                 suggestions.append(TerminalShortcut(name: "SSH \(host)", command: "ssh \(host)", icon: "network"))

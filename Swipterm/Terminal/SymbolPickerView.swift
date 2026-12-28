@@ -153,7 +153,10 @@ private nonisolated struct SymbolCatalog: Sendable {
 
         let identifier = "com.apple.CoreGlyphs"
         guard let bundle = Bundle(identifier: identifier) else {
-            throw CocoaError(.fileReadNoSuchFile, userInfo: [NSFilePathErrorKey: identifier])
+            throw CocoaError(.fileReadNoSuchFile, userInfo: [
+                NSFilePathErrorKey: identifier,
+                NSDebugDescriptionErrorKey: "Bundle(identifier: \(identifier)) returned nil",
+            ])
         }
         func read<Value: Decodable>(_ name: String) throws -> Value {
             guard let url = bundle.url(forResource: name, withExtension: "plist") else {

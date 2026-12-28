@@ -68,23 +68,25 @@ static void fail(NSString *message) {
     exit(1);
 }
 
-static NSString *errorMessage(NSError *error) {
-    if (!error) return @"Xcode did not return a result.";
+static NSString *errorMessage(NSString *operation, NSError *error) {
+    if (!error) return [operation stringByAppendingString:@": Xcode did not return a result."];
     NSMutableOrderedSet *messages = [NSMutableOrderedSet orderedSet];
     NSHashTable *seen = [NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
     while (error && ![seen containsObject:error]) {
         [seen addObject:error];
-        [messages addObject:error.localizedDescription];
-        if (error.localizedFailureReason.length) [messages addObject:error.localizedFailureReason];
+        [messages addObject:[NSString stringWithFormat:@"%@ %ld: %@", error.domain, (long)error.code, error.localizedDescription]];
+        if (error.localizedFailureReason.length && ![error.localizedDescription containsString:error.localizedFailureReason]) {
+            [messages addObject:error.localizedFailureReason];
+        }
         if (error.localizedRecoverySuggestion.length) [messages addObject:error.localizedRecoverySuggestion];
         error = error.userInfo[NSUnderlyingErrorKey];
     }
-    return [messages.array componentsJoinedByString:@"\n"];
+    return [NSString stringWithFormat:@"%@: %@", operation, [messages.array componentsJoinedByString:@"\n"]];
 }
 
-static void failWithError(NSError *error) __attribute__((noreturn));
-static void failWithError(NSError *error) {
-    fail(errorMessage(error));
+static void failWithError(NSString *operation, NSError *error) __attribute__((noreturn));
+static void failWithError(NSString *operation, NSError *error) {
+    fail(errorMessage(operation, error));
 }
 
 static Class xcodeClass(NSString *name) {
@@ -107,7 +109,10 @@ static NSString *accountValue(NSString *service, NSString *account) {
     CFTypeRef result = NULL;
     OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)query, &result);
     if (status == errSecItemNotFound) return nil;
-    if (status != errSecSuccess) failWithError([NSError errorWithDomain:NSOSStatusErrorDomain code:status userInfo:nil]);
+    if (status != errSecSuccess) {
+        failWithError([@"SecItemCopyMatching " stringByAppendingString:service],
+                      [NSError errorWithDomain:NSOSStatusErrorDomain code:status userInfo:nil]);
+    }
     return [[NSString alloc] initWithData:CFBridgingRelease(result) encoding:NSUTF8StringEncoding];
 }
 
@@ -122,7 +127,7 @@ static NSObject *developerAccount(NSString *username) {
         if (!dsid.length || !token.length) break;
         return [xcodeClass(@"DVTDeveloperAccount") accountWithUsername:username alternateDSID:dsid token:token];
     }
-    failWithError([NSError errorWithDomain:NSOSStatusErrorDomain code:errSecItemNotFound userInfo:nil]);
+    failWithError(@"Read Xcode account credentials", [NSError errorWithDomain:NSOSStatusErrorDomain code:errSecItemNotFound userInfo:nil]);
 }
 
 static NSArray *certificateTypes(NSObject *team) {
@@ -138,10 +143,10 @@ static NSArray *teamDetails(NSObject *account, NSArray *teams) {
     NSError *error = nil;
     NSObject *point = [xcodeClass(@"DVTFoundation.DVTAppStoreConnectExtensionPoint") shared];
     NSObject *extension = [point appStoreConnectExtensionAndReturnError:&error];
-    if (!extension) failWithError(error);
+    if (!extension) failWithError(@"Load App Store Connect extension", error);
     NSObject *future = [extension actorForCredentialsProvider:account];
     NSObject *actor = future.result;
-    if (!actor) failWithError(future.error);
+    if (!actor) failWithError(@"Load App Store Connect actor", future.error);
 
     // allTeamsAndRolesForAccount merges by ID. Copying DVTPortalTeam as an NSDictionary key leaves permissions pointing at the original.
     NSMutableDictionary *result = [NSMutableDictionary dictionary];
@@ -202,7 +207,7 @@ static NSDictionary *manageCertificates(NSObject *session, NSObject *team, NSArr
             NSError *error = nil;
             NSArray *remote = certificates(portal, session, team, type, &error);
             if (!remote) {
-                if (!warning) warning = errorMessage(error);
+                if (!warning) warning = errorMessage([@"List certificates for " stringByAppendingString:type.identifier], error);
                 continue;
             }
             BOOL canRevoke = [team.memberInformation.permissions canRevokeCertificatesOfType:type];
@@ -216,15 +221,17 @@ static NSDictionary *manageCertificates(NSObject *session, NSObject *team, NSArr
     for (NSObject *type in types) {
         if (![type.identifier isEqual:args[4]]) continue;
         if ([args[1] isEqual:@"create"] && !type.isLegacyType) {
-            if (![portal createAndInstallCertificateWithSession:session team:team type:type error:&error]) failWithError(error);
+            if (![portal createAndInstallCertificateWithSession:session team:team type:type error:&error]) {
+                failWithError(@"Create and install certificate", error);
+            }
             return @{};
         }
         if ([args[1] isEqual:@"revoke"] && [team.memberInformation.permissions canRevokeCertificatesOfType:type]) {
             NSArray *remote = certificates(portal, session, team, type, &error);
-            if (!remote) failWithError(error);
+            if (!remote) failWithError(@"List certificates", error);
             for (NSObject *certificate in remote) {
                 if (![certificate.serialNumber.serialNumberString isEqual:args[5]]) continue;
-                if (![certificate revokeWithSession:session error:&error]) failWithError(error);
+                if (![certificate revokeWithSession:session error:&error]) failWithError(@"Revoke certificate", error);
                 return @{};
             }
         }
@@ -240,7 +247,7 @@ static NSSet *installedProfiles(void) {
         NSString *path = [NSHomeDirectory() stringByAppendingPathComponent:folder];
         NSError *error = nil;
         NSArray *files = [NSFileManager.defaultManager contentsOfDirectoryAtPath:path error:&error];
-        if (!files && error.code != NSFileReadNoSuchFileError) failWithError(error);
+        if (!files && error.code != NSFileReadNoSuchFileError) failWithError([@"List " stringByAppendingString:path], error);
         for (NSString *file in files) {
             if ([file.pathExtension isEqual:@"mobileprovision"] || [file.pathExtension isEqual:@"provisionprofile"]) {
                 [installed addObject:file.stringByDeletingPathExtension.uppercaseString];
@@ -255,28 +262,32 @@ static void installProfiles(NSArray *downloads) {
     NSString *directory = [NSHomeDirectory() stringByAppendingPathComponent:profileDirectory];
     NSError *error = nil;
     if (![NSFileManager.defaultManager createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:&error]) {
-        failWithError(error);
+        failWithError([@"Create " stringByAppendingString:directory], error);
     }
     for (NSObject *profile in downloads) {
         NSData *data = profile.profileData;
-        if (!data.length) failWithError([[xcodeClass(@"IDEProvisioningPortal") defaultPortal] errorForMissingProfileData]);
+        if (!data.length) {
+            failWithError(@"Read provisioning profile", [[xcodeClass(@"IDEProvisioningPortal") defaultPortal] errorForMissingProfileData]);
+        }
         Class provider = profile.profileType.portalPlatform.portalProgram.profileProvider.class;
         NSString *filename = [profile.UUID stringByAppendingPathExtension:[provider provisioningProfilePathExtension]];
         NSString *path = [directory stringByAppendingPathComponent:filename];
-        if (![data writeToFile:path options:NSDataWritingAtomic error:&error]) failWithError(error);
+        if (![data writeToFile:path options:NSDataWritingAtomic error:&error]) {
+            failWithError([@"Write " stringByAppendingString:path], error);
+        }
     }
 }
 
 static NSDictionary *downloadManualProfiles(NSObject *session, NSObject *team) {
     NSError *error = nil;
     NSArray *profiles = [xcodeClass(@"DVTPortalProfile") profilesWithSession:session team:team error:&error];
-    if (!profiles) failWithError(error);
+    if (!profiles) failWithError(@"List provisioning profiles", error);
     NSObject *downloader = [xcodeClass(@"IDEProvisioningProfileBulkDownloader") defaultDownloader];
     NSSet *installed = installedProfiles();
     NSMutableArray *downloads = [NSMutableArray array];
     for (NSObject *profile in [downloader manualProfiles:profiles]) {
         if (!profile.isActive || [installed containsObject:profile.UUID.uppercaseString]) continue;
-        if (![profile downloadWithSession:session error:&error]) failWithError(error);
+        if (![profile downloadWithSession:session error:&error]) failWithError(@"Download provisioning profile", error);
         [downloads addObject:profile];
     }
     if (downloads.count) installProfiles(downloads);
@@ -288,9 +299,9 @@ static id run(NSArray<NSString *> *args) {
     NSObject *account = developerAccount(args[2]);
     NSError *error = nil;
     NSObject *session = [account servicesSessionWithError:&error];
-    if (!session) failWithError(error);
+    if (!session) failWithError(@"Open Xcode services session", error);
     NSArray *teams = [xcodeClass(@"DVTPortalTeam") teamsForSession:session error:&error];
-    if (!teams) failWithError(error);
+    if (!teams) failWithError(@"DVTPortalTeam.teamsForSession", error);
     if ([command isEqual:@"teams"]) return teamDetails(account, teams);
     for (NSObject *team in teams) {
         if (![team.teamID isEqual:args[3]]) continue;
@@ -320,17 +331,17 @@ int main(void) {
         BOOL (*initialize)(NSUInteger, NSError **) = dlsym(framework, "IDEInitialize");
         if (!initialize) fail(@(dlerror()));
         NSError *error = nil;
-        if (!initialize(0, &error)) failWithError(error);
+        if (!initialize(0, &error)) failWithError(@"IDEInitialize", error);
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             @autoreleasepool {
                 @try {
                     NSError *error = nil;
                     NSData *output = [NSJSONSerialization dataWithJSONObject:run(args) options:0 error:&error];
-                    if (!output) failWithError(error);
+                    if (!output) failWithError(@"Encode XcodeAccounts output", error);
                     [NSFileHandle.fileHandleWithStandardOutput writeData:output];
                     exit(0);
                 } @catch (NSException *exception) {
-                    fail(exception.reason);
+                    fail([NSString stringWithFormat:@"%@: %@", exception.name, exception.reason]);
                 }
             }
         });

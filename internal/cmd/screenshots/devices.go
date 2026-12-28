@@ -73,11 +73,15 @@ func simulatorCommand(ctx context.Context, args ...string) ([]byte, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	result, err := cmd.Output()
 	if err != nil {
+		var details string
 		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			return nil, fmt.Errorf("simctl %s: %w\n%s", strings.Join(args, " "), err, strings.TrimSpace(string(exitErr.Stderr)))
+		if errors.As(err, &exitErr) && len(exitErr.Stderr) != 0 {
+			details += "\nstderr: " + strings.TrimSpace(string(exitErr.Stderr))
 		}
-		return nil, err
+		if len(result) != 0 {
+			details += "\nstdout: " + strings.TrimSpace(string(result))
+		}
+		return nil, fmt.Errorf("simctl %s: %w%s", strings.Join(args, " "), err, details)
 	}
 	return result, nil
 }
@@ -96,7 +100,7 @@ func (simulator captureSimulator) dataPath(ctx context.Context) (string, error) 
 	}
 	var list struct{ Devices map[string][]simulatorDevice }
 	if err := json.Unmarshal(output, &list); err != nil {
-		return "", err
+		return "", fmt.Errorf("decode simctl list --json devices %s: %w", simulator.udid, err)
 	}
 	for _, devices := range list.Devices {
 		for _, device := range devices {
@@ -115,7 +119,7 @@ func latestRuntime(ctx context.Context, deviceType string) (string, error) {
 	}
 	var list struct{ Runtimes []simulatorRuntime }
 	if err := json.Unmarshal(output, &list); err != nil {
-		return "", err
+		return "", fmt.Errorf("decode simctl list --json runtimes: %w", err)
 	}
 	var latest simulatorRuntime
 	for _, runtime := range list.Runtimes {

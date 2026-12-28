@@ -32,11 +32,11 @@ func createASCClient(expireDuration time.Duration) *asc.Client {
 		privateKey, err = base64.StdEncoding.DecodeString(strings.TrimSpace(os.Getenv("ASC_KEY")))
 	}
 	if err != nil {
-		log.Fatal(err)
+		log.Fatal("load the App Store Connect private key: ", err)
 	}
 	tokenConfig, err := asc.NewTokenConfig(os.Getenv("ASC_KEY_ID"), "", expireDuration, privateKey)
 	if err != nil {
-		log.Fatal(err)
+		log.Fatal("asc.NewTokenConfig: ", err)
 	}
 	return asc.NewClient(tokenConfig.Client())
 }
@@ -49,7 +49,7 @@ func printNextProjectVersion(ctx context.Context, marketingVersion string) {
 		Limit:                           200,
 	})
 	if err != nil {
-		log.Fatal(err)
+		log.Fatalf("App Store Connect: list builds for %s: %v", marketingVersion, err)
 	}
 	nextProjectVersion := 1
 	for _, build := range builds.Data {
@@ -78,13 +78,13 @@ func publishTestflight(ctx context.Context, marketingVersion string, projectVers
 	for {
 		builds, _, err := client.Builds.ListBuilds(ctx, query)
 		if err != nil {
-			log.Fatal(err)
+			log.Fatalf("App Store Connect: look up build %s: %v", name, err)
 		}
 		if len(builds.Data) == 0 {
 			log.Print(name, " waiting for build upload")
 			select {
 			case <-ctx.Done():
-				log.Fatal(ctx.Err())
+				log.Fatalf("TestFlight: waiting for upload of %s: %v", name, ctx.Err())
 			case <-time.After(buildPollInterval):
 			}
 			continue
@@ -95,7 +95,7 @@ func publishTestflight(ctx context.Context, marketingVersion string, projectVers
 			log.Print(name, " waiting for process: ", state)
 			select {
 			case <-ctx.Done():
-				log.Fatal(ctx.Err())
+				log.Fatalf("TestFlight: waiting for processing of %s: %v", name, ctx.Err())
 			case <-time.After(buildPollInterval):
 			}
 			continue
@@ -105,7 +105,7 @@ func publishTestflight(ctx context.Context, marketingVersion string, projectVers
 		}
 		localizations, _, err := client.TestFlight.ListBetaBuildLocalizationsForBuild(ctx, build.ID, nil)
 		if err != nil {
-			log.Fatal(err)
+			log.Fatalf("TestFlight: list localizations for %s: %v", name, err)
 		}
 		index := slices.IndexFunc(localizations.Data, func(localization asc.BetaBuildLocalization) bool {
 			return *localization.Attributes.Locale == "en-US"
@@ -118,26 +118,30 @@ func publishTestflight(ctx context.Context, marketingVersion string, projectVers
 			log.Print(name, " update localization")
 			_, _, err = client.TestFlight.UpdateBetaBuildLocalization(ctx, localization.ID, &releaseNotes)
 			if err != nil {
-				log.Fatal(err)
+				log.Fatalf("TestFlight: update en-US release notes for %s: %v", name, err)
 			}
 		}
 		log.Print(name, " publish")
 		response, err := client.TestFlight.AddBuildsToBetaGroup(ctx, groupID, []string{build.ID})
 		if response != nil && (response.StatusCode == http.StatusUnprocessableEntity || response.StatusCode == http.StatusNotFound) {
-			log.Print(name, " waiting for process")
+			message := fmt.Sprintf("TestFlight: waiting to add %s to beta group %s (HTTP %d)", name, groupID, response.StatusCode)
+			if err != nil {
+				message += ": " + err.Error()
+			}
+			log.Print(message)
 			select {
 			case <-ctx.Done():
-				log.Fatal(ctx.Err())
+				log.Fatalf("TestFlight: waiting to add %s to beta group %s: %v", name, groupID, ctx.Err())
 			case <-time.After(buildPollInterval):
 			}
 			continue
 		}
 		if err != nil {
-			log.Fatal(err)
+			log.Fatalf("TestFlight: add %s to beta group %s: %v", name, groupID, err)
 		}
 		detail, _, err := client.TestFlight.GetBuildBetaDetailForBuild(ctx, build.ID, nil)
 		if err != nil {
-			log.Fatal(err)
+			log.Fatalf("TestFlight: get beta details for %s: %v", name, err)
 		}
 		if detail.Data.Attributes != nil && detail.Data.Attributes.ExternalBuildState != nil &&
 			(*detail.Data.Attributes.ExternalBuildState == asc.ExternalBetaStateInTesting ||
@@ -148,17 +152,17 @@ func publishTestflight(ctx context.Context, marketingVersion string, projectVers
 			FilterBuild: []string{build.ID},
 		})
 		if err != nil {
-			log.Fatal(err)
+			log.Fatalf("TestFlight: list beta review submissions for %s: %v", name, err)
 		}
 		if len(submissions.Data) == 0 {
 			log.Print(name, " create submission")
 			_, _, err = client.TestFlight.CreateBetaAppReviewSubmission(ctx, build.ID)
 			if err != nil {
 				if strings.Contains(err.Error(), "ANOTHER_BUILD_IN_REVIEW") {
-					log.Print(err)
+					log.Printf("TestFlight: submit %s for beta review: %v", name, err)
 					return
 				}
-				log.Fatal(err)
+				log.Fatalf("TestFlight: submit %s for beta review: %v", name, err)
 			}
 		}
 		return

@@ -307,7 +307,7 @@ final class HostMountStore {
         let label = HostMount.allowsArbitraryPaths ? path : (displayName ?? path)
         guard stat(path, &info) == 0 else {
             let code = errno
-            let detail = "stat: \(String(cString: strerror(code))) (errno \(code))"
+            let detail = "stat: \(POSIXError.message(code))"
             var userInfo = [NSFilePathErrorKey: path, NSLocalizedDescriptionKey: detail]
             if code == ENOENT {
                 userInfo[NSLocalizedDescriptionKey] = String(localized: "\(label) doesn’t exist on this device.")
@@ -579,7 +579,7 @@ final class HostMountStore {
         case .ENODEV:
             return "VirtioFS: \(detail)"
         default:
-            return error.diagnosticMessage
+            return detail
         }
     }
 }

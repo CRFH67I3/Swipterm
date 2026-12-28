@@ -144,7 +144,7 @@
             let rollback: any Error
 
             var errorDescription: String? {
-                "\(cause.diagnosticMessage)\n\(rollback.diagnosticMessage)"
+                "\(cause.diagnosticMessage)\nRestoring the JIT preference: \(rollback.diagnosticMessage)"
             }
         }
 

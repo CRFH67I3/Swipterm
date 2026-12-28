@@ -1150,7 +1150,9 @@ struct TerminalSurfaceView: View {
                 } else if let text {
                     strings[index] = text
                 } else {
-                    AlertState.report(String(localized: "Couldn’t Paste"), error: CocoaError(.fileReadUnknown))
+                    AlertState.report(String(localized: "Couldn’t Paste"), error: CocoaError(.fileReadUnknown, userInfo: [
+                        NSDebugDescriptionErrorKey: "NSItemProvider.loadObject returned neither a URL nor text for dropped item \(index)",
+                    ]))
                     return
                 }
                 pending -= 1

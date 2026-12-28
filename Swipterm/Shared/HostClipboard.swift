@@ -74,7 +74,7 @@ final nonisolated class HostClipboard: LinuxClipboard, @unchecked Sendable {
                 return true
             }
             if isCurrent {
-                AlertState.report(String(localized: "Couldn’t Sync Clipboard"), error: error)
+                AlertState.report(String(localized: "Couldn’t Sync Clipboard"), error: error, context: "LinuxRuntime.setClipboardOffers")
             }
         }
     }
@@ -84,7 +84,7 @@ final nonisolated class HostClipboard: LinuxClipboard, @unchecked Sendable {
             return try Self.data(for: mime)
         } catch {
             if lock.withLock({ runtime != nil }) {
-                AlertState.report(String(localized: "Couldn’t Read Clipboard"), error: error)
+                AlertState.report(String(localized: "Couldn’t Read Clipboard"), error: error, context: "Reading \(mime) from UIPasteboard")
             }
             throw error
         }
@@ -133,8 +133,10 @@ final nonisolated class HostClipboard: LinuxClipboard, @unchecked Sendable {
             if let image = pasteboard.image {
                 return try HostPasteStaging.normalizedPNGData(for: image)
             }
-            if rawImage != nil {
-                throw CocoaError(.fileReadCorruptFile)
+            if let rawImage {
+                throw CocoaError(.fileReadCorruptFile, userInfo: [
+                    NSDebugDescriptionErrorKey: "UIImage(data:) could not decode the clipboard image (\(rawImage.count) bytes)",
+                ])
             }
             return nil
         }
@@ -276,7 +278,11 @@ final nonisolated class HostClipboard: LinuxClipboard, @unchecked Sendable {
         _ = provider.loadDataRepresentation(forTypeIdentifier: typeIdentifier) { data, error in
             box.result = Result {
                 if let error { throw error }
-                guard let data else { throw CocoaError(.fileReadUnknown) }
+                guard let data else {
+                    throw CocoaError(.fileReadUnknown, userInfo: [
+                        NSDebugDescriptionErrorKey: "NSItemProvider.loadDataRepresentation returned no data for \(typeIdentifier)",
+                    ])
+                }
                 return data
             }
             semaphore.signal()
@@ -409,7 +415,9 @@ final nonisolated class HostPasteStaging: @unchecked Sendable {
                 } else if let str = raw as? String, let url = URL(string: str), url.isFileURL {
                     result.append(url)
                 } else {
-                    throw CocoaError(.fileReadCorruptFile, userInfo: [NSDebugDescriptionErrorKey: UTType.fileURL.identifier])
+                    throw CocoaError(.fileReadCorruptFile, userInfo: [
+                        NSDebugDescriptionErrorKey: "UIPasteboard returned an invalid \(UTType.fileURL.identifier) value of type \(type(of: raw))",
+                    ])
                 }
             }
         }
@@ -481,7 +489,11 @@ final nonisolated class HostPasteStaging: @unchecked Sendable {
                     let copyProgress = Progress(totalUnitCount: 0, parent: itemProgress, pendingUnitCount: 10)
                     let result = Result {
                         if let error { throw error }
-                        guard let url else { throw CocoaError(.fileReadUnknown) }
+                        guard let url else {
+                            throw CocoaError(.fileReadUnknown, userInfo: [
+                                NSDebugDescriptionErrorKey: "NSItemProvider.loadFileRepresentation returned no file for \(type.identifier)",
+                            ])
+                        }
                         return try stageSingleSourceFile(at: url, suggestedName: suggestedName, type: type, progress: copyProgress)
                     }
                     Task { @MainActor in receive(index, result) }
@@ -520,7 +532,7 @@ final nonisolated class HostPasteStaging: @unchecked Sendable {
                         try await target.fileSystem.removeFile(path)
                     } catch let error as LinuxError where error == .ENOENT {
                     } catch {
-                        AlertState.report(String(localized: "Couldn’t Delete File"), error: error)
+                        AlertState.report(String(localized: "Couldn’t Delete File"), error: error, context: "Removing \(path) from the Linux container")
                     }
                 }
             }
@@ -543,10 +555,13 @@ final nonisolated class HostPasteStaging: @unchecked Sendable {
     private func stageSingleSourceFile(at sourceURL: URL, suggestedName: String?, type: UTType?, progress: Progress) throws -> String {
         let resourceValues = try sourceURL.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
         if resourceValues.isDirectory == true {
-            throw POSIXError(.EISDIR, userInfo: [NSFilePathErrorKey: sourceURL.path])
+            throw POSIXError(EISDIR, operation: "stage clipboard file", path: sourceURL.path)
         }
         guard let size = resourceValues.fileSize else {
-            throw CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: sourceURL.path])
+            throw CocoaError(.fileReadUnknown, userInfo: [
+                NSFilePathErrorKey: sourceURL.path,
+                NSDebugDescriptionErrorKey: "URL.resourceValues returned no fileSize for the clipboard file",
+            ])
         }
         var resolvedType = type
         if resolvedType == nil, !sourceURL.pathExtension.isEmpty {
@@ -559,7 +574,10 @@ final nonisolated class HostPasteStaging: @unchecked Sendable {
         progress.totalUnitCount = Int64(size)
         if isImage, !Self.linuxNativeImageExtensions.contains(lowerExt) {
             guard let image = try UIImage(data: Data(contentsOf: sourceURL)) else {
-                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: sourceURL.path])
+                throw CocoaError(.fileReadCorruptFile, userInfo: [
+                    NSFilePathErrorKey: sourceURL.path,
+                    NSDebugDescriptionErrorKey: "UIImage(data:) could not decode the clipboard image (\(size) bytes)",
+                ])
             }
             let png = try Self.normalizedPNGData(for: image)
             return try storeFile(name: baseName, extension: "png") { destination in

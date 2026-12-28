@@ -48,6 +48,7 @@
         self.connection = endpoint ? [[NSXPCConnection alloc] initWithListenerEndpoint:endpoint] : nil;
     }
     if (!self.connection) {
+        NSLog(@"DarwinWorker: no XPC connection from %@._auxiliaryConnection or the extension listener endpoint", NSStringFromClass(context.class));
         _exit(1);
     }
     NSXPCInterface *interface = [NSXPCInterface interfaceWithProtocol:@protocol(DarwinWorkerService)];

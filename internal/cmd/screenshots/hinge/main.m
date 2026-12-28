@@ -27,19 +27,19 @@ int main(int argc, const char *argv[]) {
         };
         NSData *data = CFBridgingRelease(IOCFSerialize((__bridge CFTypeRef)payload, kIOCFSerializeToBinary));
         if (!data) {
-            fprintf(stderr, "Unable to serialize simulator hinge angle\n");
+            fprintf(stderr, "IOCFSerialize returned NULL for the simulator hinge payload\n");
             return 1;
         }
         IOHIDEventSystemClientRef client = IOHIDEventSystemClientCreate(kCFAllocatorDefault);
         if (!client) {
-            fprintf(stderr, "Unable to create simulator HID client\n");
+            fprintf(stderr, "IOHIDEventSystemClientCreate returned NULL for the simulator HID client\n");
             return 1;
         }
         IOHIDEventRef event = IOHIDEventCreateVendorDefinedEvent(kCFAllocatorDefault,
             mach_absolute_time(), 0xff61, 0x5b, 0, data.bytes, data.length, 0);
         if (!event) {
             CFRelease(client);
-            fprintf(stderr, "Unable to create simulator hinge event\n");
+            fprintf(stderr, "IOHIDEventCreateVendorDefinedEvent returned NULL for the simulator hinge event\n");
             return 1;
         }
         IOHIDEventSystemClientDispatchEvent(client, event);

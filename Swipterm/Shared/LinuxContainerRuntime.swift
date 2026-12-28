@@ -80,7 +80,7 @@ final nonisolated class LinuxContainerRuntime: ContainerRuntime {
         func run(_ command: String?, as user: String, in directory: String?, standardIO: StandardDescriptors) async throws -> Int32 {
             func duplicate(_ descriptor: Int32) throws -> Int32 {
                 let copy = fcntl(descriptor, F_DUPFD_CLOEXEC, 0)
-                guard copy >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno)!) }
+                guard copy >= 0 else { throw POSIXError(errno, operation: "fcntl(\(descriptor), F_DUPFD_CLOEXEC)") }
                 return copy
             }
             let input = try PipeReader(fileDescriptor: duplicate(standardIO.input))
@@ -142,7 +142,7 @@ private nonisolated struct LinuxGuestFileSystem: GuestFileSystem {
             .max { $0.guestPath.count < $1.guestPath.count }
         guard let mount else { return nil }
         if writable, mount.isReadOnly {
-            throw POSIXError(.EROFS)
+            throw POSIXError(EROFS, operation: "write to read-only mount \(mount.guestPath)", path: path)
         }
         return URL(fileURLWithPath: mount.hostPath, isDirectory: true)
             .appendingPathComponent(String(path.dropFirst(mount.guestPath.count)))

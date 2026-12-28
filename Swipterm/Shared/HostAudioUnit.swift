@@ -1,4 +1,5 @@
 import AudioToolbox
+import Foundation
 
 /// A unit that plays or records interleaved linear PCM, which it converts from and to the one of the hardware.
 nonisolated struct HostAudioUnit {
@@ -20,7 +21,7 @@ nonisolated struct HostAudioUnit {
             componentFlagsMask: 0
         )
         var instance: AudioUnit?
-        try Self.check(AudioComponentInstanceNew(AudioComponentFindNext(nil, &description)!, &instance))
+        try Self.check(AudioComponentInstanceNew(AudioComponentFindNext(nil, &description)!, &instance), "AudioComponentInstanceNew(subtype: \(subtype))")
         unit = instance!
     }
 
@@ -47,18 +48,21 @@ nonisolated struct HostAudioUnit {
                 to: AURenderCallbackStruct(inputProc: output.callback, inputProcRefCon: context)
             )
         }
-        try Self.check(AudioUnitInitialize(unit))
+        try Self.check(AudioUnitInitialize(unit), "AudioUnitInitialize")
     }
 
     func set<Value: BitwiseCopyable>(_ property: AudioUnitPropertyID, _ scope: AudioUnitScope, _ element: AudioUnitElement, to value: Value) throws {
         var value = value
-        try Self.check(AudioUnitSetProperty(unit, property, scope, element, &value, UInt32(MemoryLayout<Value>.size)))
+        try Self.check(
+            AudioUnitSetProperty(unit, property, scope, element, &value, UInt32(MemoryLayout<Value>.size)),
+            "AudioUnitSetProperty(property: \(property), scope: \(scope), element: \(element))"
+        )
     }
 
     /// Starts it anew if it runs already.
     func start() throws {
-        try Self.check(AudioOutputUnitStop(unit))
-        try Self.check(AudioOutputUnitStart(unit))
+        try Self.check(AudioOutputUnitStop(unit), "AudioOutputUnitStop")
+        try Self.check(AudioOutputUnitStart(unit), "AudioOutputUnitStart")
     }
 
     /// Records in the callback of the input.
@@ -83,7 +87,11 @@ nonisolated struct HostAudioUnit {
         AudioComponentInstanceDispose(unit)
     }
 
-    private static func check(_ status: OSStatus) throws {
-        guard status == noErr else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+    private static func check(_ status: OSStatus, _ operation: @autoclosure () -> String) throws {
+        guard status == noErr else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status), userInfo: [
+                NSDebugDescriptionErrorKey: "\(operation()) returned OSStatus \(status)",
+            ])
+        }
     }
 }

@@ -24,13 +24,14 @@
             var attributes = termios()
             let restoresTerminal = isatty(STDOUT_FILENO) != 0 && isatty(STDIN_FILENO) != 0
             if restoresTerminal, tcgetattr(STDIN_FILENO, &attributes) != 0 {
-                throw CommandLineConnection.lastError
+                throw POSIXError(errno, operation: "tcgetattr(stdin)")
             }
             let restoreTerminal = { @Sendable [attributes] in
                 guard restoresTerminal else { return }
                 signal(SIGTTOU, SIG_IGN)
                 if withUnsafePointer(to: attributes, { tcsetattr(STDIN_FILENO, TCSANOW, $0) }) != 0 {
-                    perror("swipterm: tcsetattr")
+                    let code = errno
+                    fputs("swipterm: tcsetattr(stdin, TCSANOW): \(POSIXError.message(code))\n", stderr)
                 }
             }
             defer { restoreTerminal() }
@@ -39,7 +40,8 @@
             resizes.setEventHandler { @Sendable in
                 var event: UInt8 = 0
                 if write(connection, &event, 1) < 0, errno != EPIPE, errno != ECONNRESET {
-                    perror("swipterm: resize")
+                    let code = errno
+                    fputs("swipterm: write resize event: \(POSIXError.message(code))\n", stderr)
                 }
             }
             let terminations = [SIGHUP, SIGINT, SIGTERM].map { number in
@@ -99,7 +101,7 @@
         /// com.apple.frontboard.launchapplications. RunningBoard suspends the app about 1.5 s later without an assertion.
         private static func launch() throws -> pid_t {
             guard dlopen("/System/Library/PrivateFrameworks/FrontBoardServices.framework/FrontBoardServices", RTLD_NOW) != nil else {
-                throw Failure(errorDescription: String(cString: dlerror()))
+                throw Failure(errorDescription: "dlopen FrontBoardServices: \(String(cString: dlerror()))")
             }
             typealias CreateOptions = @convention(c) (AnyClass, Selector, NSDictionary) -> AnyObject
             typealias CreateService = @convention(c) (AnyClass, Selector) -> AnyObject
@@ -126,7 +128,7 @@
             nonisolated(unsafe) var result: Result<pid_t, any Error>!
             let completion: Completion = { @Sendable process, error in
                 if let error {
-                    result = .failure(Failure(errorDescription: "cannot launch Swipterm: \(error.diagnosticMessage)"))
+                    result = .failure(Failure(errorDescription: "FBSOpenApplicationService.openApplication(\(CommandLineConnection.bundleIdentifier)): \(error.diagnosticMessage)"))
                 } else if let process {
                     let selector = NSSelectorFromString("pid")
                     result = .success(unsafeBitCast(class_getMethodImplementation(object_getClass(process), selector), to: ProcessID.self)(process, selector))
@@ -139,7 +141,7 @@
                 service, openSelector, CommandLineConnection.bundleIdentifier as NSString, options, completion
             )
             guard finished.wait(timeout: .now() + launchTimeout) == .success else {
-                throw Failure(errorDescription: "timed out launching Swipterm")
+                throw Failure(errorDescription: "FBSOpenApplicationService.openApplication(\(CommandLineConnection.bundleIdentifier)) timed out after \(launchTimeout) seconds")
             }
             return try result.get()
         }

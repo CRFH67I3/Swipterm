@@ -167,7 +167,7 @@
                  let .waiting(.dns(code)) where code == kDNSServiceErr_PolicyDenied:
                 state = .permissionDenied
             case let .failed(error), let .waiting(error):
-                state = .failed(error.diagnosticMessage)
+                state = .failed("Bonjour discovery for \(Self.serviceType).local.: \(error.diagnosticMessage)")
             case .ready:
                 isReady = true
                 state = .browsing
@@ -198,7 +198,7 @@
                     self?.update(name: name) { computer in
                         computer.model = model
                     }
-                } failed: { [weak self] code in
+                } failed: { [weak self] code, operation in
                     guard let self else { return }
                     switch Int(code) {
                     case kDNSServiceErr_NoSuchName, kDNSServiceErr_NoSuchRecord:
@@ -206,7 +206,10 @@
                     case kDNSServiceErr_PolicyDenied, kDNSServiceErr_DefunctConnection, kDNSServiceErr_ServiceNotRunning:
                         handle(.failed(.dns(code)))
                     default:
-                        AlertState.report(String(localized: "Search Failed"), error: NWError.dns(code))
+                        AlertState.report(
+                            String(localized: "Search Failed"), error: NWError.dns(code),
+                            context: "\(operation) for \(name).\(Self.serviceType).local. (DNSServiceErrorType \(code))"
+                        )
                     }
                 }
                 resolvers[name] = resolver
@@ -236,7 +239,7 @@
         private let type: String
         private let resolved: (String, Int) -> Void
         private let modelChanged: (String) -> Void
-        private let failed: (DNSServiceErrorType) -> Void
+        private let failed: (DNSServiceErrorType, String) -> Void
         private var reference: DNSServiceRef?
         private var modelReference: DNSServiceRef?
 
@@ -245,7 +248,7 @@
             type: String,
             resolved: @escaping (String, Int) -> Void,
             model: @escaping (String) -> Void,
-            failed: @escaping (DNSServiceErrorType) -> Void
+            failed: @escaping (DNSServiceErrorType, String) -> Void
         ) {
             self.name = name
             self.type = type
@@ -264,7 +267,7 @@
                     let resolver = Unmanaged<ServiceResolver>.fromOpaque(context).takeUnretainedValue()
                     MainActor.assumeIsolated {
                         guard errorCode == kDNSServiceErr_NoError else {
-                            resolver.failed(errorCode)
+                            resolver.failed(errorCode, "DNSServiceResolve callback")
                             return
                         }
                         guard let hostTarget, port != 0 else { return }
@@ -276,13 +279,13 @@
                 context
             )
             guard code == kDNSServiceErr_NoError, let serviceReference else {
-                failed(code)
+                failed(code, code == kDNSServiceErr_NoError ? "DNSServiceResolve returned no service reference" : "DNSServiceResolve")
                 return
             }
             let result = DNSServiceSetDispatchQueue(serviceReference, .main)
             guard result == kDNSServiceErr_NoError else {
                 DNSServiceRefDeallocate(serviceReference)
-                failed(result)
+                failed(result, "DNSServiceSetDispatchQueue")
                 return
             }
             reference = serviceReference

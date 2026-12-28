@@ -22,7 +22,7 @@ func writeScreenshotProfile(ctx context.Context, device captureDevice, deviceTyp
 		}
 	}
 	if err := json.Unmarshal(output, &list); err != nil {
-		return "", err
+		return "", fmt.Errorf("decode simctl list devicetypes --json: %w", err)
 	}
 	displayType := "com.apple.CoreSimulator.SimDeviceType." + device.displayType
 	var source, displaySource string
@@ -35,7 +35,7 @@ func writeScreenshotProfile(ctx context.Context, device captureDevice, deviceTyp
 		}
 	}
 	if source == "" || displaySource == "" {
-		return "", fmt.Errorf("missing simulator device profiles for %s", device.name)
+		return "", fmt.Errorf("simctl list devicetypes: missing simulator profile for %s (%s: %q, %s: %q)", device.name, deviceType, source, displayType, displaySource)
 	}
 
 	// CoreSimulator only sees this directory after its private profile is complete.
@@ -73,7 +73,7 @@ func copyDisplayCapabilities(destination, source string) error {
 	caps, ok := capabilities["capabilities"].(map[string]any)
 	displayCaps, displayOK := displayCapabilities["capabilities"].(map[string]any)
 	if !ok || !displayOK {
-		return fmt.Errorf("missing capabilities dictionary")
+		return fmt.Errorf("capabilities.plist: expected a capabilities dictionary in %s and %s, got %T and %T", destination, source, capabilities["capabilities"], displayCapabilities["capabilities"])
 	}
 	// CoreSimulator uses displays for the framebuffer. UIKit also uses the screen dimensions and artwork traits.
 	for _, key := range []string{"displays", "ScreenDimensionsCapability", "subtype", "IsLargeFormatPhone", "HomeButtonType"} {
@@ -86,7 +86,7 @@ func copyDisplayCapabilities(destination, source string) error {
 	artwork, ok := caps["ArtworkTraits"].(map[string]any)
 	displayArtwork, displayOK := displayCaps["ArtworkTraits"].(map[string]any)
 	if !ok || !displayOK {
-		return fmt.Errorf("missing artwork traits dictionary")
+		return fmt.Errorf("capabilities.plist: expected a capabilities.ArtworkTraits dictionary in %s and %s, got %T and %T", destination, source, caps["ArtworkTraits"], displayCaps["ArtworkTraits"])
 	}
 	for _, key := range []string{"ArtworkDeviceSubType", "ArtworkDeviceScaleFactor"} {
 		artwork[key] = displayArtwork[key]

@@ -348,7 +348,7 @@ final class USBMonitor {
                 do {
                     try helper.setTCPExport(previous)
                 } catch {
-                    throw USBError.failed("\(cause.diagnosticMessage)\n\(error.diagnosticMessage)")
+                    throw USBError.failed("\(cause.diagnosticMessage)\nRestoring the USB/IP export configuration: \(error.diagnosticMessage)")
                 }
                 throw cause
             }
@@ -501,7 +501,7 @@ final class USBMonitor {
                     do {
                         try await release(device)
                     } catch {
-                        throw USBError.failed("\(cause.diagnosticMessage)\n\(Self.describe(error))")
+                        throw USBError.failed("\(cause.diagnosticMessage)\nDetaching \(device.hardwareID): \(Self.describe(error))")
                     }
                     throw cause
                 }
@@ -521,7 +521,7 @@ final class USBMonitor {
                     do {
                         try syncExports()
                     } catch {
-                        throw USBError.failed("\(Self.describe(cause))\n\(error.diagnosticMessage)")
+                        throw USBError.failed("\(Self.describe(cause))\nRestoring USB/IP export for \(device.hardwareID): \(error.diagnosticMessage)")
                     }
                 }
             #endif

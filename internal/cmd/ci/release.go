@@ -56,7 +56,7 @@ func verifyNightly() {
 	}
 	var released metadata
 	if err := json.Unmarshal(content, &released); err != nil {
-		log.Fatal(err)
+		log.Fatal("decode ", metadataPath, ": ", err)
 	}
 	if !sameApp(released.Commit, "nightly") || released.Build.String() != readInfoPlist()["CFBundleVersion"].(string) {
 		log.Fatal("nightly was updated during the release, run it again")
@@ -76,7 +76,7 @@ func writeMetadata() {
 		Packages: packages,
 	})
 	if err != nil {
-		log.Fatal(err)
+		log.Fatal("encode ", metadataPath, ": ", err)
 	}
 	err = os.WriteFile(metadataPath, append(content, '\n'), 0o644)
 	if err != nil {
@@ -87,7 +87,7 @@ func writeMetadata() {
 func readInfoPlist() map[string]any {
 	archive, err := zip.OpenReader(ipaPath)
 	if err != nil {
-		log.Fatal(err)
+		log.Fatal("open IPA archive ", ipaPath, ": ", err)
 	}
 	defer archive.Close()
 	return readArchivedPlist(findInfoPlist(&archive.Reader, ipaPath))
@@ -106,12 +106,12 @@ func findInfoPlist(archive *zip.Reader, packagePath string) *zip.File {
 func readArchivedPlist(file *zip.File) map[string]any {
 	reader, err := file.Open()
 	if err != nil {
-		log.Fatal(err)
+		log.Fatal("open ", file.Name, " in IPA: ", err)
 	}
 	content, err := io.ReadAll(reader)
 	reader.Close()
 	if err != nil {
-		log.Fatal(err)
+		log.Fatal("read ", file.Name, " in IPA: ", err)
 	}
 	return parsePlist(content)
 }
@@ -119,7 +119,7 @@ func readArchivedPlist(file *zip.File) map[string]any {
 func parsePlist(content []byte) map[string]any {
 	var values map[string]any
 	if _, err := plist.Unmarshal(content, &values); err != nil {
-		log.Fatal(err)
+		log.Fatal("decode archived Info.plist: ", err)
 	}
 	return values
 }

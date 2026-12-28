@@ -123,7 +123,7 @@ func packageArtifacts(formats []string) {
 		err = packager(stagingDir)
 		os.RemoveAll(stagingDir)
 		if err != nil {
-			log.Fatal(err)
+			log.Fatalf("package %s: %v", format, err)
 		}
 	}
 }
@@ -215,7 +215,7 @@ func (p buildProducts) stageJailbreakApp(stagingDir string) (appDir string, info
 		return "", nil, err
 	}
 	if _, err := plist.Unmarshal(plistBytes, &info); err != nil {
-		return "", nil, err
+		return "", nil, fmt.Errorf("decode %s: %w", filepath.Join(appDir, "Info.plist"), err)
 	}
 	return appDir, info, nil
 }
@@ -224,7 +224,7 @@ func restampDebs() {
 	version := readInfoPlist()["CFBundleShortVersionString"].(string)
 	for _, target := range debTargets {
 		if err := restampDebVersion(filepath.Join("build", target.assetName), version); err != nil {
-			log.Fatal(err)
+			log.Fatalf("restamp %s for version %s: %v", target.assetName, version, err)
 		}
 	}
 }
@@ -314,7 +314,10 @@ func codesign(args ...string) error {
 	command := exec.Command("/usr/bin/codesign", args...)
 	command.Stdout = os.Stdout
 	command.Stderr = os.Stderr
-	return command.Run()
+	if err := command.Run(); err != nil {
+		return fmt.Errorf("codesign %s: %w", strings.Join(args, " "), err)
+	}
+	return nil
 }
 
 func writeAppZip(appDir, outputPath string) error {
@@ -628,31 +631,31 @@ type arMember struct {
 
 func parseArMembers(data []byte) ([]arMember, error) {
 	if !bytes.HasPrefix(data, []byte(arMagic)) {
-		return nil, errors.New("invalid ar archive")
+		return nil, errors.New("invalid ar archive: missing !<arch> signature")
 	}
 	offset := len(arMagic)
 	var members []arMember
 	for offset < len(data) {
 		if offset+arHeaderSize > len(data) {
-			return nil, io.ErrUnexpectedEOF
+			return nil, fmt.Errorf("ar header at byte %d (%d of %d bytes): %w", offset, len(data)-offset, arHeaderSize, io.ErrUnexpectedEOF)
 		}
 		raw := data[offset : offset+arHeaderSize]
 		if raw[58] != '`' || raw[59] != '\n' {
-			return nil, errors.New("invalid ar header")
+			return nil, fmt.Errorf("invalid ar header at byte %d: unexpected trailer %q", offset, raw[58:60])
 		}
 		name := strings.TrimRight(strings.TrimRight(string(raw[0:16]), " "), "/")
 		mtimeUnix, err := strconv.ParseInt(strings.TrimSpace(string(raw[16:28])), 10, 64)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("ar member %q modification time: %w", name, err)
 		}
 		size, err := strconv.ParseInt(strings.TrimSpace(string(raw[48:58])), 10, 64)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("ar member %q size: %w", name, err)
 		}
 		offset += arHeaderSize
 		end := offset + int(size)
 		if end > len(data) {
-			return nil, io.ErrUnexpectedEOF
+			return nil, fmt.Errorf("ar member %q at byte %d (%d of %d bytes): %w", name, offset, len(data)-offset, size, io.ErrUnexpectedEOF)
 		}
 		members = append(members, arMember{
 			name:    name,
@@ -674,14 +677,14 @@ func inspectDeb(debPath string) debMetadata {
 	}
 	members, err := parseArMembers(data)
 	if err != nil {
-		log.Fatal(err)
+		log.Fatalf("read ar archive %s: %v", debPath, err)
 	}
 	var control string
 	for _, member := range members {
 		if member.name == "control.tar.gz" {
 			gzReader, err := gzip.NewReader(bytes.NewReader(member.body))
 			if err != nil {
-				log.Fatal(err)
+				log.Fatalf("%s: decompress %s: %v", debPath, member.name, err)
 			}
 			tarReader := tar.NewReader(gzReader)
 			for {
@@ -690,12 +693,12 @@ func inspectDeb(debPath string) debMetadata {
 					break
 				}
 				if err != nil {
-					log.Fatal(err)
+					log.Fatalf("%s: read tar header in %s: %v", debPath, member.name, err)
 				}
 				if path.Clean(header.Name) == "control" {
 					rawControl, err := io.ReadAll(tarReader)
 					if err != nil {
-						log.Fatal(err)
+						log.Fatalf("%s: read %s in %s: %v", debPath, header.Name, member.name, err)
 					}
 					control = strings.TrimSpace(string(rawControl))
 					break

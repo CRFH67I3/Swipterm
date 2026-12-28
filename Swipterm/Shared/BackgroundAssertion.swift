@@ -28,7 +28,7 @@
                 try Handle(processID: getpid(), attribute: .assetAccess) { _ in }.invalidate()
                 return .assetAccess
             } catch {
-                logger.info("UAFAssetAccess is unavailable: \(error, privacy: .public)")
+                logger.info("UAFAssetAccess is unavailable: \(error.diagnosticMessage, privacy: .public)")
                 return nil
             }
         }()
@@ -86,7 +86,7 @@
                 delay = attribute.renewalInterval
             } catch {
                 lastError = error
-                Self.logger.error("Couldn’t acquire \(attribute.name, privacy: .public): \(error, privacy: .public)")
+                Self.logger.error("Acquiring \(attribute.name, privacy: .public) for pid \(self.processID): \(error.diagnosticMessage, privacy: .public)")
                 delay = Self.retryInterval
             }
             UnsandboxedPlatform.removeMemoryLimit()
@@ -122,10 +122,13 @@
                 let errorDescription: String?
             }
 
-            private static let framework = dlopen(
-                "/System/Library/PrivateFrameworks/RunningBoardServices.framework/RunningBoardServices",
-                RTLD_NOW
-            )
+            private static let frameworkFailure: Unavailable? = {
+                guard dlopen("/System/Library/PrivateFrameworks/RunningBoardServices.framework/RunningBoardServices", RTLD_NOW) != nil else {
+                    let reason = dlerror().map { String(cString: $0) } ?? "no framework handle"
+                    return Unavailable(errorDescription: "dlopen RunningBoardServices: \(reason)")
+                }
+                return nil
+            }()
 
             private let object: AnyObject
             private let invalidateSelector: Selector
@@ -134,12 +137,15 @@
             private let isValidMethod: IsValid
 
             init(processID: pid_t, attribute: Attribute, onInvalidate: @escaping @Sendable (ObjectIdentifier) -> Void) throws {
-                guard Self.framework != nil,
-                      let targetClass = NSClassFromString("RBSTarget"),
-                      let attributeClass = NSClassFromString("RBSDomainAttribute"),
-                      let assertionClass = NSClassFromString("RBSAssertion")
-                else {
-                    throw Unavailable(errorDescription: "RunningBoardServices is unavailable")
+                if let failure = Self.frameworkFailure { throw failure }
+                guard let targetClass = NSClassFromString("RBSTarget") else {
+                    throw Unavailable(errorDescription: "RunningBoardServices is missing RBSTarget")
+                }
+                guard let attributeClass = NSClassFromString("RBSDomainAttribute") else {
+                    throw Unavailable(errorDescription: "RunningBoardServices is missing RBSDomainAttribute")
+                }
+                guard let assertionClass = NSClassFromString("RBSAssertion") else {
+                    throw Unavailable(errorDescription: "RunningBoardServices is missing RBSAssertion")
                 }
 
                 typealias Target = @convention(c) (AnyObject, Selector, Int32) -> Unmanaged<AnyObject>?
@@ -158,23 +164,28 @@
                 let (acquireSelector, acquireIMP) = try Self.method(assertionClass, "acquireWithError:")
                 let (invalidateSelector, invalidateIMP) = try Self.method(assertionClass, "invalidate")
                 let (isValidSelector, isValidIMP) = try Self.method(assertionClass, "isValid")
-                guard let target = unsafeBitCast(targetIMP, to: Target.self)(targetClass as AnyObject, targetSelector, processID)?.takeUnretainedValue(),
-                      let domainAttribute = unsafeBitCast(attributeIMP, to: MakeAttribute.self)(
-                          attributeClass as AnyObject,
-                          attributeSelector,
-                          attribute.domain as NSString,
-                          attribute.name as NSString
-                      )?.takeUnretainedValue(),
-                      let allocated = unsafeBitCast(allocIMP, to: Allocate.self)(assertionClass as AnyObject, allocSelector)?.takeUnretainedValue(),
-                      let object = unsafeBitCast(initIMP, to: Initialize.self)(
-                          allocated,
-                          initSelector,
-                          "Swipterm container runtime" as NSString,
-                          target,
-                          [domainAttribute] as NSArray
-                      )?.takeRetainedValue()
-                else {
-                    throw Unavailable(errorDescription: "RunningBoardServices returned no assertion")
+                guard let target = unsafeBitCast(targetIMP, to: Target.self)(targetClass as AnyObject, targetSelector, processID)?.takeUnretainedValue() else {
+                    throw Unavailable(errorDescription: "RBSTarget.targetWithPid(\(processID)) returned nil")
+                }
+                guard let domainAttribute = unsafeBitCast(attributeIMP, to: MakeAttribute.self)(
+                    attributeClass as AnyObject,
+                    attributeSelector,
+                    attribute.domain as NSString,
+                    attribute.name as NSString
+                )?.takeUnretainedValue() else {
+                    throw Unavailable(errorDescription: "RBSDomainAttribute.attributeWithDomain(\(attribute.domain), name: \(attribute.name)) returned nil")
+                }
+                guard let allocated = unsafeBitCast(allocIMP, to: Allocate.self)(assertionClass as AnyObject, allocSelector)?.takeUnretainedValue() else {
+                    throw Unavailable(errorDescription: "RBSAssertion.alloc returned nil")
+                }
+                guard let object = unsafeBitCast(initIMP, to: Initialize.self)(
+                    allocated,
+                    initSelector,
+                    "Swipterm container runtime" as NSString,
+                    target,
+                    [domainAttribute] as NSArray
+                )?.takeRetainedValue() else {
+                    throw Unavailable(errorDescription: "RBSAssertion.initWithExplanation returned nil for \(attribute.name) (pid \(processID))")
                 }
 
                 unsafeBitCast(setHandlerIMP, to: SetInvalidationHandler.self)(object, setHandlerSelector) { assertion, _ in
@@ -182,7 +193,7 @@
                 }
                 var failure: NSError?
                 guard unsafeBitCast(acquireIMP, to: Acquire.self)(object, acquireSelector, &failure) else {
-                    throw failure ?? Unavailable(errorDescription: "RunningBoardServices denied the assertion")
+                    throw failure ?? Unavailable(errorDescription: "RBSAssertion.acquireWithError returned false without an NSError for \(attribute.name) (pid \(processID))")
                 }
                 self.object = object
                 self.invalidateSelector = invalidateSelector

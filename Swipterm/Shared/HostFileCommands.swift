@@ -349,7 +349,7 @@ nonisolated extension HostCommands {
         } catch CocoaError.fileNoSuchFile {
         } catch {
             if failure is CancellationError { return error }
-            return Failure(message: "\(failure.diagnosticMessage)\n\(error.diagnosticMessage)", status: (failure as? Failure)?.status ?? 1)
+            return Failure(message: "\(failure.diagnosticMessage)\nRemoving \(item.path): \(error.diagnosticMessage)", status: (failure as? Failure)?.status ?? 1)
         }
         return failure
     }
@@ -379,7 +379,7 @@ nonisolated extension HostCommands {
                     try FileManager.default.copyItem(at: hostURL, to: destination)
                 }
             } else {
-                guard let type = try await fileSystem.fileType(at: path) else { throw POSIXError(.ENOENT) }
+                guard let type = try await fileSystem.fileType(at: path) else { throw POSIXError(ENOENT, operation: "fileType", path: path) }
                 guard type != .directory else { throw Failure(message: "Is a directory") }
                 guard type == .regular || type == .symbolicLink else { throw Failure(message: "Not a regular file") }
                 let data = try await fileSystem.contents(of: path)
@@ -963,7 +963,10 @@ nonisolated extension HostCommands {
         let hostDest = try await fileSystem.hostURL(for: guestPath, writable: true, followingLast: false)
         if convertImageIfNeeded {
             guard let image = try UIImage(data: Data(contentsOf: sourceURL)) else {
-                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: sourceURL.path])
+                throw CocoaError(.fileReadCorruptFile, userInfo: [
+                    NSFilePathErrorKey: sourceURL.path,
+                    NSDebugDescriptionErrorKey: "UIImage(data:) could not decode the selected image for PNG conversion",
+                ])
             }
             let png = try HostPasteStaging.normalizedPNGData(for: image)
             if let hostDest {
@@ -982,7 +985,7 @@ nonisolated extension HostCommands {
                 }
                 try Task.checkCancellation()
                 guard rename(temporary.path, hostDest.path) == 0 else {
-                    throw POSIXError(POSIXErrorCode(rawValue: errno)!, userInfo: [NSFilePathErrorKey: guestPath])
+                    throw POSIXError(errno, operation: "rename \(temporary.path) to \(hostDest.path)", path: guestPath)
                 }
             } catch {
                 throw Self.cleanup(temporary, after: error)
