@@ -11,6 +11,7 @@ struct ContainerView: View {
     @State private var dataSize: Result<Int64, any Error>?
     @State private var installedKernels: Result<[String], any Error>?
     @State private var isConfirmingExport = false
+    @State private var isPresentingMigration = false
     @State private var isConfirmingDelete = false
     @State private var exportTask: Task<Void, Never>?
     @State private var exportedArchiveURL: URL?
@@ -59,7 +60,7 @@ struct ContainerView: View {
                         LabeledContentCompat("Status") {
                             Text("In Use")
                         }
-                    case .exporting, nil:
+                    case .exporting, .converting, nil:
                         EmptyView()
                     }
                 }
@@ -94,6 +95,12 @@ struct ContainerView: View {
                     }
                 }
                 Section("Actions") {
+                    if container.metadata.macOSFileSystem == .fakefs {
+                        Button("Migrate File System") {
+                            isPresentingMigration = true
+                        }
+                        .disabled(occupancy != nil)
+                    }
                     if !isActive {
                         Button("Set as Current") {
                             do {
@@ -127,6 +134,17 @@ struct ContainerView: View {
             }
             .navigationTitle(Text(verbatim: container.metadata.name))
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: $isPresentingMigration) {
+                FileSystemMigrationSheet(
+                    containerID: container.id,
+                    dismissesStartupPrompt: false,
+                    onDismiss: { isPresentingMigration = false },
+                    onComplete: {
+                        dataSize = nil
+                        isPresentingMigration = false
+                    }
+                )
+            }
             .alert("Export Container?", isPresented: $isConfirmingExport) {
                 Button("Export") {
                     export()

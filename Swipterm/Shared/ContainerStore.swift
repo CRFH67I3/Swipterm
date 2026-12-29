@@ -7,6 +7,7 @@ nonisolated enum ContainerOccupancy: Equatable, Sendable {
     case mounted(path: String, readOnly: Bool)
     case entered
     case exporting
+    case converting
 }
 
 nonisolated enum ContainerError: LocalizedError {
@@ -75,7 +76,7 @@ nonisolated struct LinuxContainerConfiguration: Equatable, Sendable {
 
 nonisolated enum ContainerConfiguration: Equatable, Sendable {
     case linux(LinuxContainerConfiguration)
-    case macOS
+    case macOS(fileSystem: MacOSFileSystem)
 
     var platform: ContainerPlatform {
         switch self {
@@ -100,6 +101,7 @@ nonisolated struct ContainerMetadata: Codable, Equatable, Sendable {
         case setupCompleted
         case setup
         case kernel
+        case fileSystem
     }
 
     let name: String
@@ -135,7 +137,8 @@ nonisolated struct ContainerMetadata: Codable, Equatable, Sendable {
                 kernel: container.decodeIfPresent(ContainerKernel.self, forKey: .kernel)
             ))
         case .macOS:
-            configuration = .macOS
+            // Archives and jobs that name none are from when fakefs was the only one.
+            configuration = try .macOS(fileSystem: container.decodeIfPresent(MacOSFileSystem.self, forKey: .fileSystem) ?? .fakefs)
         }
         installedAt = try container.decode(Date.self, forKey: .installedAt)
         defaultUser = try container.decode(String.self, forKey: .defaultUser)
@@ -150,8 +153,9 @@ nonisolated struct ContainerMetadata: Codable, Equatable, Sendable {
         case let .linux(linux):
             try container.encodeIfPresent(linux.distributionID, forKey: .distributionID)
             try container.encodeIfPresent(linux.kernel, forKey: .kernel)
-        case .macOS:
+        case let .macOS(fileSystem):
             try container.encode(ContainerPlatform.macOS, forKey: .platform)
+            try container.encode(fileSystem, forKey: .fileSystem)
         }
         try container.encode(installedAt, forKey: .installedAt)
         try container.encode(defaultUser, forKey: .defaultUser)
@@ -167,6 +171,13 @@ nonisolated struct ContainerMetadata: Codable, Equatable, Sendable {
         switch configuration {
         case let .linux(linux): linux
         case .macOS: nil
+        }
+    }
+
+    var macOSFileSystem: MacOSFileSystem? {
+        switch configuration {
+        case .linux: nil
+        case let .macOS(fileSystem): fileSystem
         }
     }
 
@@ -190,6 +201,7 @@ private nonisolated struct ContainerRecord: Codable, FetchableRecord, Persistabl
     var setupCompleted: Bool
     var setup: ContainerSetup?
     var kernel: ContainerKernel?
+    var fileSystem: MacOSFileSystem?
 
     init(_ container: Container) {
         let metadata = container.metadata
@@ -202,6 +214,7 @@ private nonisolated struct ContainerRecord: Codable, FetchableRecord, Persistabl
         setupCompleted = metadata.setupCompleted
         setup = metadata.setup
         kernel = metadata.linux?.kernel
+        fileSystem = metadata.macOSFileSystem
     }
 
     var container: Container {
@@ -209,7 +222,7 @@ private nonisolated struct ContainerRecord: Codable, FetchableRecord, Persistabl
         case .linux:
             .linux(LinuxContainerConfiguration(distributionID: distributionID, kernel: kernel))
         case .macOS:
-            .macOS
+            .macOS(fileSystem: fileSystem!)
         }
         return Container(id: id, metadata: ContainerMetadata(
             name: name,
@@ -255,6 +268,8 @@ final class ContainerStore {
     private(set) var activeContainerID: String?
 
     private(set) var exportProgress: [String: Double] = [:]
+    private(set) var conversionProgress: [String: Double] = [:]
+    private(set) var shouldPromptFileSystemMigration = false
     private var attachments: [String: Attachment] = [:]
     private var transitions: Set<String> = []
     @PerceptionIgnored var runtime: LinuxRuntime?
@@ -271,9 +286,20 @@ final class ContainerStore {
         containers.first { $0.id == activeContainerID }
     }
 
+    var containersNeedingMigration: [Container] {
+        containers.filter { $0.metadata.macOSFileSystem == .fakefs }
+    }
+
+    var needsFileSystemMigration: Bool {
+        containers.contains { $0.metadata.macOSFileSystem == .fakefs }
+    }
+
     func occupancy(of id: String) -> ContainerOccupancy? {
         if exportProgress[id] != nil {
             return .exporting
+        }
+        if conversionProgress[id] != nil {
+            return .converting
         }
         guard let attachment = attachments[id] else {
             return transitions.contains(id) ? .entered : nil
@@ -286,6 +312,7 @@ final class ContainerStore {
 
     func load() async throws -> [ContainerCreation.Job] {
         let storedID = try preferences.read(String.self, for: Self.activeContainerKey)
+        let dismissedMigrationPrompt = try preferences.read(Bool.self, for: Self.dismissedMigrationPromptKey) ?? false
         let legacy = try await Task.detached {
             for directory in Self.containersDirectoryURLs {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -325,21 +352,51 @@ final class ContainerStore {
             try preferences.update(Array(Set(legacyGuestMetadata + migrated)), for: Self.legacyGuestMetadataKey)
         }
         let jobIDs = jobs.map(\.id)
-        try await Task.detached {
+        let convertedIDs = try await Task.detached {
             for url in legacy.files {
                 try FileManager.default.removeItem(at: url)
             }
             try Self.reconcile(containers: stored, jobs: jobIDs)
+            return Self.convertedMacOSContainerIDs(in: stored)
         }.value
+        var resolved = stored
+        if !convertedIDs.isEmpty {
+            resolved = stored.map { container in
+                guard convertedIDs.contains(container.id) else { return container }
+                var updated = container
+                updated.metadata.configuration = .macOS(fileSystem: .apfs)
+                return updated
+            }
+            let updatedContainers = resolved.filter { convertedIDs.contains($0.id) }
+            try await database.write { db in
+                for container in updatedContainers {
+                    try ContainerRecord(container).save(db)
+                }
+            }
+        }
         emptyTrash()
-        let completed = stored.filter(\.metadata.setupCompleted)
+        let completed = resolved.filter(\.metadata.setupCompleted)
         let active = completed.contains { $0.id == storedID } ? storedID : completed.first?.id
         if active != storedID {
             try preferences.update(active, for: Self.activeContainerKey)
         }
         containers = completed
         activeContainerID = active
-        return jobs + stored.filter { !$0.metadata.setupCompleted }.map { ContainerCreation.Job(id: $0.id, source: nil, metadata: $0.metadata) }
+        shouldPromptFileSystemMigration = !dismissedMigrationPrompt && completed.contains { $0.metadata.macOSFileSystem == .fakefs }
+        return jobs + resolved.filter { !$0.metadata.setupCompleted }.map { ContainerCreation.Job(id: $0.id, source: nil, metadata: $0.metadata) }
+    }
+
+    func consumeFileSystemMigrationPrompt() {
+        shouldPromptFileSystemMigration = false
+    }
+
+    func dismissFileSystemMigrationPrompt() {
+        shouldPromptFileSystemMigration = false
+        do {
+            try preferences.update(true, for: Self.dismissedMigrationPromptKey)
+        } catch {
+            AppDatabase.report(error)
+        }
     }
 
     func activate(_ id: String) throws {
@@ -480,6 +537,63 @@ final class ContainerStore {
         return archiveURL
     }
 
+    func convertToAPFS(
+        _ container: Container,
+        prepare: () async throws -> Void = {},
+        onProgress: (@MainActor (Double) -> Void)? = nil
+    ) async throws {
+        guard container.metadata.macOSFileSystem == .fakefs else {
+            throw POSIXError(.ENOTSUP)
+        }
+        guard occupancy(of: container.id) == nil else {
+            throw ContainerError.busy(container.metadata.name)
+        }
+        let id = container.id
+        conversionProgress[id] = 0
+        defer {
+            conversionProgress[id] = nil
+        }
+        try await prepare()
+        try Task.checkCancellation()
+        let root = Self.rootURL(for: id, platform: .macOS)
+        let staging = root.deletingLastPathComponent().appendingPathComponent(Self.convertPrefix + id, isDirectory: false)
+        try Self.moveToTrash(staging)
+        let progress: @Sendable (Double) -> Void = { fraction in
+            Task { @MainActor in
+                if self.conversionProgress[id] != nil {
+                    self.conversionProgress[id] = fraction
+                    onProgress?(fraction)
+                }
+            }
+        }
+        do {
+            try await ContainerPlatform.requireMacOS().convertVolumeToAPFS(at: root, to: staging, progress: progress)
+            try Task.checkCancellation()
+        } catch {
+            _ = try? Self.moveToTrash(staging)
+            emptyTrash()
+            throw error
+        }
+        guard renameatx_np(AT_FDCWD, staging.path, AT_FDCWD, root.path, UInt32(RENAME_SWAP)) == 0 else {
+            let error = POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            _ = try? Self.moveToTrash(staging)
+            emptyTrash()
+            throw error
+        }
+        var updated = container
+        updated.metadata.configuration = .macOS(fileSystem: .apfs)
+        do {
+            try update(updated)
+        } catch {
+            _ = renameatx_np(AT_FDCWD, staging.path, AT_FDCWD, root.path, UInt32(RENAME_SWAP))
+            _ = try? Self.moveToTrash(staging)
+            emptyTrash()
+            throw error
+        }
+        _ = try? Self.moveToTrash(staging)
+        emptyTrash()
+    }
+
     @concurrent
     nonisolated static func installedKernels(for id: String) async throws -> [String] {
         try LinuxRootImage.installedKernels(at: rootURL(for: id, platform: .linux))
@@ -552,7 +666,7 @@ final class ContainerStore {
         name: String,
         _ body: (LinuxDisk) async throws -> Result
     ) async throws -> Result {
-        guard !transitions.contains(id), exportProgress[id] == nil else {
+        guard !transitions.contains(id), exportProgress[id] == nil, conversionProgress[id] == nil else {
             throw ContainerError.busy(name)
         }
         if let attachment = attachments[id] {
@@ -638,7 +752,7 @@ final class ContainerStore {
         guard container.id != activeContainerID else {
             throw ContainerError.active(container.metadata.name)
         }
-        guard !transitions.contains(container.id), exportProgress[container.id] == nil else {
+        guard !transitions.contains(container.id), exportProgress[container.id] == nil, conversionProgress[container.id] == nil else {
             throw ContainerError.busy(container.metadata.name)
         }
         transitions.insert(container.id)
@@ -649,8 +763,10 @@ final class ContainerStore {
     nonisolated static let archiveMetadataPath = "/etc/swipterm-container.json"
     nonisolated static let macOSArchiveMetadataPath = "private/etc/swipterm-container.json"
     private nonisolated static let activeContainerKey = "activeContainer"
+    private nonisolated static let dismissedMigrationPromptKey = "dismissedFileSystemMigrationPrompt"
     private nonisolated static let legacyGuestMetadataKey = "legacyGuestMetadata"
     private nonisolated static let installPrefix = ".installing."
+    private nonisolated static let convertPrefix = ".converting."
     private nonisolated static let trashPrefix = ".trash."
 
     private nonisolated static var containersDirectoryURL: URL {
@@ -675,7 +791,7 @@ final class ContainerStore {
 
     nonisolated static func rootURL(for id: String, platform: ContainerPlatform) -> URL {
         let directory = platform == .macOS ? macOSContainersDirectoryURL : nil
-        return (directory ?? containersDirectoryURL).appendingPathComponent(id, isDirectory: true)
+        return (directory ?? containersDirectoryURL).appendingPathComponent(id, isDirectory: platform == .linux)
     }
 
     nonisolated static func installDirectoryURL(for id: String) -> URL {
@@ -713,7 +829,7 @@ final class ContainerStore {
     nonisolated static func moveToTrash(_ url: URL) throws -> URL? {
         let fm = FileManager.default
         let trashURL = url.deletingLastPathComponent()
-            .appendingPathComponent(trashPrefix + UUID().uuidString, isDirectory: true)
+            .appendingPathComponent(trashPrefix + UUID().uuidString, isDirectory: false)
         do {
             try fm.moveItem(at: url, to: trashURL)
             return trashURL
@@ -784,7 +900,9 @@ final class ContainerStore {
         var containers: [Container] = []
         var jobs: [ContainerCreation.Job] = []
         var files: [URL] = []
-        for url in try items(in: containersDirectoryURL, withPrefix: "") where !url.lastPathComponent.hasPrefix(trashPrefix) {
+        for url in try items(in: containersDirectoryURL, withPrefix: "")
+            where !url.lastPathComponent.hasPrefix(trashPrefix) && !url.lastPathComponent.hasPrefix(convertPrefix)
+        {
             guard try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else { continue }
             if url.lastPathComponent.hasPrefix(installPrefix) {
                 let jobURL = url.appendingPathComponent("job.json")
@@ -812,6 +930,8 @@ final class ContainerStore {
                 if !jobs.contains(String(name.dropFirst(installPrefix.count))) {
                     try moveToTrash(url)
                 }
+            } else if name.hasPrefix(convertPrefix) {
+                try moveToTrash(url)
             } else if !ids.contains(name), UUID(uuidString: name) != nil {
                 AppDatabase.report(CocoaError(.coderValueNotFound, userInfo: [
                     NSFilePathErrorKey: url.path,
@@ -819,6 +939,17 @@ final class ContainerStore {
                 ]))
             }
         }
+    }
+
+    private nonisolated static func convertedMacOSContainerIDs(in containers: [Container]) -> Set<String> {
+        var ids: Set<String> = []
+        for container in containers where container.metadata.macOSFileSystem == .fakefs {
+            let root = rootURL(for: container.id, platform: .macOS)
+            if (try? root.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+                ids.insert(container.id)
+            }
+        }
+        return ids
     }
 
     nonisolated static func isInstalled(at root: URL, platform: ContainerPlatform) -> Bool {

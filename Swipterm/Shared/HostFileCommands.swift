@@ -382,8 +382,7 @@ nonisolated extension HostCommands {
                 guard let type = try await fileSystem.fileType(at: path) else { throw POSIXError(ENOENT, operation: "fileType", path: path) }
                 guard type != .directory else { throw Failure(message: "Is a directory") }
                 guard type == .regular || type == .symbolicLink else { throw Failure(message: "Not a regular file") }
-                let data = try await fileSystem.contents(of: path)
-                try data.write(to: destination, options: .atomic)
+                try await fileSystem.copyToHost(path, to: destination)
             }
             return destination
         } catch is CancellationError {
@@ -993,9 +992,8 @@ nonisolated extension HostCommands {
             return
         }
 
-        let data = try Data(contentsOf: sourceURL, options: .alwaysMapped)
         let permissions = try FileManager.default.attributesOfItem(atPath: sourceURL.path)[.posixPermissions] as! Int
-        try await fileSystem.writeFile(guestPath, contents: data, permissions: permissions & 0o111 == 0 ? 0o644 : 0o755)
+        try await fileSystem.copyFromHost(sourceURL, to: guestPath, permissions: permissions & 0o111 == 0 ? 0o644 : 0o755)
     }
 
     private static func pickableType(of provider: NSItemProvider) -> UTType? {

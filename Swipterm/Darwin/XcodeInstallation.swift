@@ -7,6 +7,7 @@
         nonisolated enum Source: Sendable {
             case release(XcodeRelease)
             case archive(URL)
+            case guestArchive(String)
         }
 
         private enum Failure: LocalizedError {
@@ -22,19 +23,20 @@
 
         nonisolated enum Input: Sendable {
             case local(String, FileHandle)
+            case guest(String, String)
             case release(XcodeRelease, URL, URLRequest?)
 
             var arguments: [String] {
                 switch self {
                 case let .release(release, _, _): ["--version", release.id]
-                case let .local(name, _): ["--file", name.components(separatedBy: .controlCharacters).joined(separator: "_")]
+                case let .local(name, _), let .guest(name, _): ["--file", name.components(separatedBy: .controlCharacters).joined(separator: "_")]
                 }
             }
 
             var displayName: String {
                 switch self {
                 case let .release(release, _, _): "Xcode \(release.displayVersion)"
-                case let .local(name, _): name
+                case let .local(name, _), let .guest(name, _): name
                 }
             }
 
@@ -54,6 +56,13 @@
             switch source {
             case let .archive(url):
                 return try await .local(url.lastPathComponent, open(url))
+            case let .guestArchive(path):
+                let name = (path as NSString).lastPathComponent
+                let magic = try await container.runtime.fileSystem.readRange(of: path, length: 4)
+                guard magic == Data("xar!".utf8) else {
+                    throw Failure.invalidArchive(name)
+                }
+                return .guest(name, path)
             case let .release(release):
                 let archive = try archiveURL(for: release)
                 if try GuestFileType.hostFileType(at: archive.path) != nil {
@@ -74,6 +83,8 @@
             switch input {
             case let .local(_, archive):
                 path = try await install(archive)
+            case let .guest(_, archivePath):
+                path = try await installGuestArchive(archivePath)
             case let .release(release, archive, request):
                 if let request {
                     try await download(release, request: request, to: archive)
@@ -119,6 +130,22 @@
                     }
                 }
             }.requireSuccess()
+        }
+
+        private func installGuestArchive(_ archivePath: String) async throws -> String {
+            try Task.checkCancellation()
+            console.appendStep(String(localized: "Extracting Archive"))
+            let epoch = console.progressEpoch
+            return try await container.runtime.installXcode(fromGuestPath: archivePath, as: user) { progress in
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        guard console.progressEpoch == epoch else { return }
+                        if case .installingPackages = progress {
+                            console.appendStep(String(localized: "Installing Packages"))
+                        }
+                    }
+                }
+            }
         }
 
         private func install(_ archive: FileHandle) async throws -> String {

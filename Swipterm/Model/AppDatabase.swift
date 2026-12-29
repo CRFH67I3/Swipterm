@@ -40,6 +40,7 @@ nonisolated enum AppDatabase {
             }
         }
         migrator.registerMigration("0.1.6", migrate: addContainerPlatform)
+        migrator.registerMigration("0.2.4", migrate: addContainerFileSystem)
         return migrator
     }()
 
@@ -126,6 +127,16 @@ nonisolated enum AppDatabase {
         try db.alter(table: "containers") { t in
             t.add(column: "platform", .text).notNull().defaults(to: ContainerPlatform.linux.rawValue)
         }
+    }
+
+    private nonisolated static func addContainerFileSystem(_ db: Database) throws {
+        try db.alter(table: "containers") { t in
+            t.add(column: "fileSystem", .text)
+        }
+        try db.execute(
+            sql: "UPDATE containers SET fileSystem = ? WHERE platform = ?",
+            arguments: [MacOSFileSystem.fakefs.rawValue, ContainerPlatform.macOS.rawValue]
+        )
     }
 
     nonisolated static func legacyCatalogSource(_ source: Any) -> [String: Any]? {

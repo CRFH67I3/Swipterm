@@ -188,10 +188,11 @@
                     switch flag {
                     case "--file":
                         let path = invocation.path(arguments.last!)
-                        guard let archive = try await invocation.fileSystem.hostURL(for: path, writable: false, followingLast: true) else {
-                            throw Failure(message: "cannot access archive: \(path)")
+                        if let hostURL = try await invocation.fileSystem.hostURL(for: path, writable: false, followingLast: true) {
+                            source = .archive(hostURL)
+                        } else {
+                            source = .guestArchive(path)
                         }
-                        source = .archive(archive)
                     case "--version":
                         let version = arguments.last!
                         guard let release = try await xcode.refreshReleases().first(where: { [$0.id, $0.build].contains(version) }) else {

@@ -7,20 +7,6 @@
 	objects = {
 
 /* Begin PBXAggregateTarget section */
-		5D0000000000000000000506 /* DarwinSystem */ = {
-			isa = PBXAggregateTarget;
-			buildConfigurationList = 5D0000000000000000000707 /* Build configuration list for PBXAggregateTarget "DarwinSystem" */;
-			buildPhases = (
-				5D0000000000000000000410 /* Archive System */,
-			);
-			dependencies = (
-				5D0000000000000000000805 /* PBXTargetDependency */,
-			);
-			name = DarwinSystem;
-			packageProductDependencies = (
-			);
-			productName = DarwinSystem;
-		};
 		5D0000000000000000000507 /* XcodeAccounts */ = {
 			isa = PBXAggregateTarget;
 			buildConfigurationList = 5D0000000000000000000708 /* Build configuration list for PBXAggregateTarget "XcodeAccounts" */;
@@ -48,8 +34,6 @@
 		5D000000000000000000020A /* SwiptermDarwinWorker in Frameworks */ = {isa = PBXBuildFile; productRef = 5D0000000000000000000A0E /* SwiptermDarwinWorker */; };
 		5D000000000000000000020B /* libdarwin_runner.dylib in Embed Runner */ = {isa = PBXBuildFile; fileRef = 5D0000000000000000000106 /* libdarwin_runner.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		5D000000000000000000020C /* DarwinWorker.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 5D0000000000000000000105 /* DarwinWorker.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
-		5D000000000000000000020D /* darwin-system.aar in Resources */ = {isa = PBXBuildFile; fileRef = 5D0000000000000000000107 /* darwin-system.aar */; };
-		5D000000000000000000020E /* darwin-system.version in Resources */ = {isa = PBXBuildFile; fileRef = 5D0000000000000000000108 /* darwin-system.version */; };
 		5D000000000000000000020F /* SwipDebugKit in Frameworks */ = {isa = PBXBuildFile; productRef = 5D0000000000000000000A11 /* SwipDebugKit */; };
 		5D0000000000000000000210 /* SRP in Frameworks */ = {isa = PBXBuildFile; productRef = 5D0000000000000000000A13 /* SRP */; };
 		5D0000000000000000000211 /* XcodeAccounts.gz in Resources */ = {isa = PBXBuildFile; fileRef = 5D0000000000000000000109 /* XcodeAccounts.gz */; };
@@ -69,13 +53,6 @@
 			proxyType = 1;
 			remoteGlobalIDString = 5D0000000000000000000505;
 			remoteInfo = DarwinWorker;
-		};
-		5D0000000000000000000806 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 5D0000000000000000000001 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 5D0000000000000000000506;
-			remoteInfo = DarwinSystem;
 		};
 		5D0000000000000000000808 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -129,8 +106,6 @@
 		5D0000000000000000000104 /* swipterm-cli */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "swipterm-cli"; sourceTree = BUILT_PRODUCTS_DIR; };
 		5D0000000000000000000105 /* DarwinWorker.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DarwinWorker.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		5D0000000000000000000106 /* libdarwin_runner.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libdarwin_runner.dylib; path = LibSwiptermDarwinWorker.framework/libdarwin_runner.dylib; sourceTree = BUILT_PRODUCTS_DIR; };
-		5D0000000000000000000107 /* darwin-system.aar */ = {isa = PBXFileReference; path = "darwin-system.aar"; sourceTree = BUILT_PRODUCTS_DIR; };
-		5D0000000000000000000108 /* darwin-system.version */ = {isa = PBXFileReference; lastKnownFileType = text; path = "darwin-system.version"; sourceTree = BUILT_PRODUCTS_DIR; };
 		5D0000000000000000000109 /* XcodeAccounts.gz */ = {isa = PBXFileReference; path = XcodeAccounts.gz; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -262,8 +237,6 @@
 				5D0000000000000000000305 /* DarwinWorker */,
 				5D0000000000000000000306 /* XcodeAccounts */,
 				5D0000000000000000000106 /* libdarwin_runner.dylib */,
-				5D0000000000000000000107 /* darwin-system.aar */,
-				5D0000000000000000000108 /* darwin-system.version */,
 				5D0000000000000000000109 /* XcodeAccounts.gz */,
 				5D0000000000000000000013 /* Products */,
 			);
@@ -298,7 +271,6 @@
 			);
 			dependencies = (
 				5D0000000000000000000804 /* PBXTargetDependency */,
-				5D0000000000000000000807 /* PBXTargetDependency */,
 				5D0000000000000000000809 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
@@ -430,9 +402,6 @@
 					5D0000000000000000000505 = {
 						CreatedOnToolsVersion = 27.3;
 					};
-					5D0000000000000000000506 = {
-						CreatedOnToolsVersion = 27.3;
-					};
 					5D0000000000000000000507 = {
 						CreatedOnToolsVersion = 27.3;
 					};
@@ -516,7 +485,6 @@
 				5D0000000000000000000503 /* USBHelper */,
 				5D0000000000000000000504 /* CommandLineTool */,
 				5D0000000000000000000505 /* DarwinWorker */,
-				5D0000000000000000000506 /* DarwinSystem */,
 				5D0000000000000000000507 /* XcodeAccounts */,
 			);
 		};
@@ -527,8 +495,6 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				5D000000000000000000020D /* darwin-system.aar in Resources */,
-				5D000000000000000000020E /* darwin-system.version in Resources */,
 				5D0000000000000000000211 /* XcodeAccounts.gz in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -543,28 +509,6 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		5D0000000000000000000410 /* Archive System */ = {
-			isa = PBXShellScriptBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputFileListPaths = (
-			);
-			inputPaths = (
-				"$(BUILT_PRODUCTS_DIR)/SwiptermDarwinSystem_SwiptermDarwinSystem.bundle/darwin-system",
-				"$(BUILT_PRODUCTS_DIR)/SwiptermDarwinSystem_SwiptermDarwinSystem.bundle/darwin-system/digest",
-			);
-			name = "Archive System";
-			outputFileListPaths = (
-			);
-			outputPaths = (
-				"$(BUILT_PRODUCTS_DIR)/darwin-system.aar",
-				"$(BUILT_PRODUCTS_DIR)/darwin-system.version",
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "set -eo pipefail\nexport PATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin\"\naa archive -d \"$SCRIPT_INPUT_FILE_0\" -a raw -exclude-field uid,gid,xat,acl | xz -T1 -8e -c > \"$SCRIPT_OUTPUT_FILE_0\"\ncp \"$SCRIPT_INPUT_FILE_1\" \"$SCRIPT_OUTPUT_FILE_1\"\n";
-		};
 		5D0000000000000000000411 /* Build XcodeAccounts */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
@@ -636,15 +580,6 @@
 			isa = PBXTargetDependency;
 			target = 5D0000000000000000000505 /* DarwinWorker */;
 			targetProxy = 5D0000000000000000000803 /* PBXContainerItemProxy */;
-		};
-		5D0000000000000000000805 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			productRef = 5D0000000000000000000A0F /* SwiptermDarwin */;
-		};
-		5D0000000000000000000807 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = 5D0000000000000000000506 /* DarwinSystem */;
-			targetProxy = 5D0000000000000000000806 /* PBXContainerItemProxy */;
 		};
 		5D0000000000000000000809 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
@@ -813,7 +748,6 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PBXCP_EXCLUDE_SUBPATHS = "$(SWIPTERM_LOOSE_DARWIN_SYSTEM_$(SWIPTERM_JAILBREAK_CONDITION))";
 				PRODUCT_BUNDLE_IDENTIFIER = io.nekohasekai.swipterm;
 				PRODUCT_NAME = Swipterm;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -823,12 +757,10 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 6.0;
-				SWIPTERM_DARWIN_PRODUCTS = "SwiptermDarwin* SRP* LibSwiptermDarwin.framework DarwinWorker DarwinWorker.appex XcodeAccounts XcodeAccounts.gz DarwinSystem darwin-system.*";
-				SWIPTERM_DARWIN_SYSTEM_ = "DarwinSystem darwin-system.*";
-				SWIPTERM_INCLUDED_DARWIN = "SwiptermDarwin SwiptermDarwin-product SwiptermDarwin.o SwiptermDarwinSystem.o SRP* LibSwiptermDarwin.framework DarwinWorker DarwinWorker.appex XcodeAccounts XcodeAccounts.gz $(SWIPTERM_DARWIN_SYSTEM_$(SWIPTERM_JAILBREAK_CONDITION))";
+				SWIPTERM_DARWIN_PRODUCTS = "SwiptermDarwin* SRP* LibSwiptermDarwin.framework LibSwiptermDarwinSystem.framework DarwinWorker DarwinWorker.appex XcodeAccounts XcodeAccounts.gz";
+				SWIPTERM_INCLUDED_DARWIN = "SwiptermDarwin SwiptermDarwin-product SwiptermDarwin.o SwiptermDarwinSystem.o SRP* LibSwiptermDarwin.framework LibSwiptermDarwinSystem.framework DarwinWorker DarwinWorker.appex XcodeAccounts XcodeAccounts.gz";
 				SWIPTERM_INCLUDED_DEBUG = "$(SWIPTERM_INCLUDED_DARWIN) SwipDebug*";
 				SWIPTERM_INCLUDED_SIDELOAD = "$(SWIPTERM_INCLUDED_DARWIN) SwipDebug*";
-				SWIPTERM_LOOSE_DARWIN_SYSTEM_ = "darwin-system";
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
@@ -866,7 +798,6 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PBXCP_EXCLUDE_SUBPATHS = "$(SWIPTERM_LOOSE_DARWIN_SYSTEM_$(SWIPTERM_JAILBREAK_CONDITION))";
 				PRODUCT_BUNDLE_IDENTIFIER = io.nekohasekai.swipterm;
 				PRODUCT_NAME = Swipterm;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -876,12 +807,10 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 6.0;
-				SWIPTERM_DARWIN_PRODUCTS = "SwiptermDarwin* SRP* LibSwiptermDarwin.framework DarwinWorker DarwinWorker.appex XcodeAccounts XcodeAccounts.gz DarwinSystem darwin-system.*";
-				SWIPTERM_DARWIN_SYSTEM_ = "DarwinSystem darwin-system.*";
-				SWIPTERM_INCLUDED_DARWIN = "SwiptermDarwin SwiptermDarwin-product SwiptermDarwin.o SwiptermDarwinSystem.o SRP* LibSwiptermDarwin.framework DarwinWorker DarwinWorker.appex XcodeAccounts XcodeAccounts.gz $(SWIPTERM_DARWIN_SYSTEM_$(SWIPTERM_JAILBREAK_CONDITION))";
+				SWIPTERM_DARWIN_PRODUCTS = "SwiptermDarwin* SRP* LibSwiptermDarwin.framework LibSwiptermDarwinSystem.framework DarwinWorker DarwinWorker.appex XcodeAccounts XcodeAccounts.gz";
+				SWIPTERM_INCLUDED_DARWIN = "SwiptermDarwin SwiptermDarwin-product SwiptermDarwin.o SwiptermDarwinSystem.o SRP* LibSwiptermDarwin.framework LibSwiptermDarwinSystem.framework DarwinWorker DarwinWorker.appex XcodeAccounts XcodeAccounts.gz";
 				SWIPTERM_INCLUDED_DEBUG = "$(SWIPTERM_INCLUDED_DARWIN) SwipDebug*";
 				SWIPTERM_INCLUDED_SIDELOAD = "$(SWIPTERM_INCLUDED_DARWIN) SwipDebug*";
-				SWIPTERM_LOOSE_DARWIN_SYSTEM_ = "darwin-system";
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
@@ -1030,24 +959,6 @@
 			};
 			name = Release;
 		};
-		5D000000000000000000060D /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-			};
-			name = Debug;
-		};
-		5D000000000000000000060E /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-			};
-			name = Release;
-		};
 		5D000000000000000000060F /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -1123,15 +1034,6 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		5D0000000000000000000707 /* Build configuration list for PBXAggregateTarget "DarwinSystem" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				5D000000000000000000060D /* Debug */,
-				5D000000000000000000060E /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
 		5D0000000000000000000708 /* Build configuration list for PBXAggregateTarget "XcodeAccounts" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -1157,7 +1059,7 @@
 			repositoryURL = "https://github.com/swipt-automation/SwiptermKit";
 			requirement = {
 				kind = upToNextMinorVersion;
-				minimumVersion = 0.2.2026122901;
+				minimumVersion = 0.2.2026122903;
 			};
 		};
 		5D0000000000000000000A06 /* XCRemoteSwiftPackageReference "GRDB" */ = {
@@ -1234,11 +1136,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 5D0000000000000000000A04 /* XCRemoteSwiftPackageReference "SwiptermKit" */;
 			productName = SwiptermDarwinWorker;
-		};
-		5D0000000000000000000A0F /* SwiptermDarwin */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 5D0000000000000000000A04 /* XCRemoteSwiftPackageReference "SwiptermKit" */;
-			productName = SwiptermDarwin;
 		};
 		5D0000000000000000000A11 /* SwipDebugKit */ = {
 			isa = XCSwiftPackageProductDependency;

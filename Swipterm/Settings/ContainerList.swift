@@ -60,9 +60,12 @@ struct ContainerLabel: View {
                         ContainerBadge(title: "Mounted", foreground: .secondary, background: .gray.opacity(0.2))
                     case .entered:
                         ContainerBadge(title: "In Use", foreground: .secondary, background: .gray.opacity(0.2))
-                    case .exporting, nil:
+                    case .exporting, .converting, nil:
                         EmptyView()
                     }
+                }
+                if container.metadata.macOSFileSystem == .fakefs {
+                    ContainerBadge(title: "Needs Migration", foreground: .orange, background: .orange.opacity(0.15))
                 }
             }
         }

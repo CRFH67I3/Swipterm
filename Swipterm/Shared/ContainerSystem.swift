@@ -80,6 +80,7 @@ final class ContainerSystem {
     private var pendingTeardown: Task<Void, Never>?
     private var usageSamplingTask: Task<Void, Never>?
     private var pendingUsageFlush: Task<Void, any Error>?
+    @PerceptionIgnored private var pendingLifecycle: Task<Void, Never>?
     private var isInBackground = false
     private var isSuspended = false
     private var suspendedAt: Date?
@@ -114,6 +115,10 @@ final class ContainerSystem {
             isInBackground = UIApplication.shared.applicationState == .background
             observeApplicationLifecycle()
         #endif
+    }
+
+    func reclaimMemory() {
+        runtime?.reclaimMemory()
     }
 
     var guestFileSystem: (any GuestFileSystem)? {
@@ -204,6 +209,7 @@ final class ContainerSystem {
         portForwarding.removeAll(in: container.id)
         usbStore.removeAll(in: container.id)
         if wasActive {
+            tearDownInBackground(detachRuntimeForShutdown(), reportsFailure: false)
             host.activeContainerDidChange()
             restart()
         }
@@ -211,20 +217,84 @@ final class ContainerSystem {
     }
 
     func export(_ container: Container) async throws -> URL {
-        let restarts = container.id == store.activeContainerID && state == .running
+        try await withStoppedContainers([container]) { prepare in
+            try await store.export(container, prepare: prepare)
+        }
+    }
+
+    func migrateToAPFS(
+        _ containers: [Container],
+        progress: @escaping @MainActor (Double) -> Void
+    ) async throws {
+        let targets = containers.filter { $0.metadata.macOSFileSystem == .fakefs }
+        guard !targets.isEmpty else {
+            progress(1)
+            return
+        }
+        #if canImport(UIKit)
+            var migrationTaskID: UIBackgroundTaskIdentifier = .invalid
+            migrationTaskID = UIApplication.shared.beginBackgroundTask(withName: "Swipterm.FileSystemMigration") {
+                MainActor.assumeIsolated {
+                    if migrationTaskID != .invalid {
+                        UIApplication.shared.endBackgroundTask(migrationTaskID)
+                        migrationTaskID = .invalid
+                    }
+                }
+            }
+            defer {
+                if migrationTaskID != .invalid {
+                    UIApplication.shared.endBackgroundTask(migrationTaskID)
+                    migrationTaskID = .invalid
+                }
+            }
+        #endif
+        let weights = await Task.detached(priority: .utility) {
+            targets.map { max(Int64(1), (try? ContainerStore.dataSize(of: $0)) ?? 1) }
+        }.value
+        let totalWeight = Double(weights.reduce(0, +))
+        var completedWeight: Double = 0
+        try await withStoppedContainers(targets) { prepare in
+            var prepared = false
+            for (index, container) in targets.enumerated() {
+                let weight = Double(weights[index])
+                let base = completedWeight
+                try await store.convertToAPFS(container, prepare: {
+                    if !prepared {
+                        prepared = true
+                        guestActivityDidChange()
+                        try await prepare()
+                    }
+                }) { fraction in
+                    progress((base + weight * min(max(fraction, 0), 1)) / totalWeight)
+                }
+                completedWeight += weight
+                progress(completedWeight / totalWeight)
+            }
+        }
+        guestActivityDidChange()
+    }
+
+    private func withStoppedContainers<Result>(
+        _ containers: [Container],
+        _ body: (() async throws -> Void) async throws -> Result
+    ) async throws -> Result {
+        let affectsActive = containers.contains { $0.id == store.activeContainerID }
+        let restarts = affectsActive && (state == .booting || state == .running)
         var shutDown = false
         defer {
+            guestActivityDidChange()
             if shutDown {
                 restart()
             }
         }
-        return try await store.export(container) {
+        return try await body {
             if restarts {
                 shutDown = true
                 _ = beginOperation()
                 console = ConsoleBuffer()
                 state = .halted
-                await shutDownDetachedRuntime()
+                try await shutDownDetachedRuntime()
+                await pendingTeardown?.value
             } else {
                 await pendingTeardown?.value
             }
@@ -277,7 +347,11 @@ final class ContainerSystem {
 
     func guestActivityDidChange() {
         #if !SWIPTERM_STORE_SCREENSHOTS || !targetEnvironment(simulator)
-            location.updateContainerActive(state.runsGuest || store.creations.contains { $0.state == .running })
+            location.updateContainerActive(
+                state.runsGuest
+                    || store.creations.contains { $0.state == .running }
+                    || !store.conversionProgress.isEmpty
+            )
         #endif
         #if DEBUG || SIDELOAD
             UnsandboxedPlatform.removeMemoryLimit()
@@ -432,7 +506,8 @@ final class ContainerSystem {
         return nil
     }
 
-    private func shutDownRuntime(_ target: (runtime: any ContainerRuntime, isBackground: Bool), collectUsage: Bool = true) async {
+    private func shutDownRuntime(_ target: (runtime: any ContainerRuntime, isBackground: Bool), collectUsage: Bool = true) async throws {
+        await pendingLifecycle?.value
         _ = await pendingUsageFlush?.result
         let sampleDate = suspendedAt ?? Date()
         if collectUsage {
@@ -443,26 +518,36 @@ final class ContainerSystem {
                 powerUsage.samplingFailure = error
             }
         }
-        await Task.detached {
-            target.runtime.shutdown()
-        }.value
-        if target.runtime.linux != nil {
-            releaseMachine()
+        defer {
+            if target.runtime.linux != nil {
+                releaseMachine()
+            }
         }
+        try await target.runtime.shutdown()
     }
 
-    private func shutDownDetachedRuntime() async {
+    private func shutDownDetachedRuntime() async throws {
         if let previousRuntime = detachRuntimeForShutdown() {
-            await shutDownRuntime(previousRuntime)
+            try await shutDownRuntime(previousRuntime)
         }
     }
 
-    private func tearDownInBackground(_ target: (runtime: any ContainerRuntime, isBackground: Bool)?, collectUsage: Bool = true) {
+    private func tearDownInBackground(
+        _ target: (runtime: any ContainerRuntime, isBackground: Bool)?,
+        collectUsage: Bool = true,
+        reportsFailure: Bool = true
+    ) {
         if let target {
             let previousTeardown = pendingTeardown
             pendingTeardown = Task {
                 await previousTeardown?.value
-                await shutDownRuntime(target, collectUsage: collectUsage)
+                do {
+                    try await shutDownRuntime(target, collectUsage: collectUsage)
+                } catch {
+                    if reportsFailure {
+                        macOSDidFail(error, stoppedAfterStartup: true)
+                    }
+                }
             }
         }
         store.emptyTrash(after: pendingTeardown)
@@ -695,7 +780,12 @@ final class ContainerSystem {
             let booted = try await ContainerPlatform.requireMacOS().boot(
                 volume: ContainerStore.rootURL(for: container.id, platform: .macOS),
                 hostname: container.metadata.name,
-                forwarding: portForwarding.forwarding(in: container.id)
+                forwarding: portForwarding.forwarding(in: container.id),
+                failureHandler: { error in
+                    Task { @MainActor in
+                        self.macOSRuntimeDidFail(error, generation: generation)
+                    }
+                }
             )
             let hostBoot = host.prepareBoot(of: self)
             do {
@@ -703,7 +793,14 @@ final class ContainerSystem {
                 try await booted.startServices(for: container.metadata.defaultUser)
                 try Task.checkCancellation()
             } catch {
-                await Task.detached { booted.shutdown() }.value
+                do {
+                    try await booted.shutdown()
+                } catch {
+                    if store.containers.contains(where: { $0.id == container.id }) {
+                        macOSDidFail(error, stoppedAfterStartup: false)
+                    }
+                    return
+                }
                 throw error
             }
             hostBoot.attach(booted)
@@ -716,6 +813,24 @@ final class ContainerSystem {
             cancelRunningWaiters()
             state = .failed(BootFailure(platform: .macOS, message: error.diagnosticMessage))
         }
+    }
+
+    private func macOSRuntimeDidFail(_ error: any Error, generation: UInt64) {
+        guard self.generation == generation else { return }
+        guard state == .running else {
+            // The boot then shuts the runtime down, which throws the error.
+            activeTask?.cancel()
+            return
+        }
+        macOSDidFail(error, stoppedAfterStartup: true)
+    }
+
+    /// Takes precedence over what the user asked for in the meantime, for the user to learn that changes are lost.
+    private func macOSDidFail(_ error: any Error, stoppedAfterStartup: Bool) {
+        _ = beginOperation()
+        console = ConsoleBuffer()
+        tearDownInBackground(detachRuntimeForShutdown(), reportsFailure: false)
+        state = .failed(BootFailure(platform: .macOS, message: error.diagnosticMessage, stoppedAfterStartup: stoppedAfterStartup))
     }
 
     private func bootRoot(_ container: Container, kernel: LinuxRuntime.Configuration.Kernel, generation: UInt64) async throws {
@@ -747,7 +862,7 @@ final class ContainerSystem {
                 throw ContainerError.halted(bootHalt, readinessError: readinessError)
             }
             reboots += 1
-            await shutDownDetachedRuntime()
+            try await shutDownDetachedRuntime()
             guard self.generation == generation else { throw CancellationError() }
         }
     }
@@ -837,14 +952,7 @@ final class ContainerSystem {
             location.onBackgroundKeepAliveChange = {
                 if self.location.isKeepingBackgroundAlive {
                     if self.isSuspended {
-                        let sampleDate = self.suspendedAt
-                        self.isSuspended = false
-                        self.suspendedAt = nil
-                        self.runtime?.linux?.resume()
-                        self.auxiliaryRuntime?.resume()
-                        if let sampleDate {
-                            self.enqueuePowerUsageFlush(isBackground: true, at: sampleDate)
-                        }
+                        self.resumeRuntimeIfNeeded(flushAt: self.suspendedAt)
                     }
                 } else if self.isInBackground {
                     self.suspendAfterBackgroundTask()
@@ -866,10 +974,14 @@ final class ContainerSystem {
             guard backgroundTaskID == .invalid else { return }
             backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "Swipterm.LinuxRuntime") {
                 MainActor.assumeIsolated {
+                    let expiringID = self.backgroundTaskID
                     if !self.location.isKeepingBackgroundAlive {
-                        self.suspendRuntimeIfNeeded()
+                        self.suspendRuntimeIfNeeded {
+                            self.endBackgroundTaskIfNeeded(expiringID)
+                        }
+                    } else {
+                        self.endBackgroundTaskIfNeeded(expiringID)
                     }
-                    self.endBackgroundTaskIfNeeded()
                 }
             }
             if backgroundTaskID == .invalid, !location.isKeepingBackgroundAlive {
@@ -884,31 +996,58 @@ final class ContainerSystem {
             let wasInBackground = isInBackground
             isInBackground = false
             endBackgroundTaskIfNeeded()
-            var flushDate = Date()
             if isSuspended {
-                if let suspendedAt {
-                    flushDate = suspendedAt
-                }
-                isSuspended = false
-                suspendedAt = nil
-                runtime?.linux?.resume()
-                auxiliaryRuntime?.resume()
-            }
-            if wasInBackground {
-                enqueuePowerUsageFlush(isBackground: true, at: flushDate)
+                resumeRuntimeIfNeeded(flushAt: wasInBackground ? (suspendedAt ?? Date()) : nil)
+            } else if wasInBackground {
+                enqueuePowerUsageFlush(isBackground: true, at: Date())
             }
         }
 
-        private func suspendRuntimeIfNeeded() {
-            guard !isSuspended else { return }
+        private func suspendRuntimeIfNeeded(onComplete: (() -> Void)? = nil) {
+            guard !isSuspended else {
+                if let onComplete {
+                    if let pending = pendingLifecycle {
+                        Task {
+                            await pending.value
+                            onComplete()
+                        }
+                    } else {
+                        onComplete()
+                    }
+                }
+                return
+            }
             isSuspended = true
             suspendedAt = Date()
             runtime?.linux?.suspend()
             auxiliaryRuntime?.suspend()
+            let previous = pendingLifecycle
+            pendingLifecycle = Task {
+                await previous?.value
+                await ContainerPlatform.macOSSupport?.suspend()
+                onComplete?()
+            }
         }
 
-        private func endBackgroundTaskIfNeeded() {
+        private func resumeRuntimeIfNeeded(flushAt sampleDate: Date?) {
+            guard isSuspended else { return }
+            isSuspended = false
+            suspendedAt = nil
+            runtime?.linux?.resume()
+            auxiliaryRuntime?.resume()
+            let previous = pendingLifecycle
+            pendingLifecycle = Task {
+                await previous?.value
+                await ContainerPlatform.macOSSupport?.resume()
+                if let sampleDate {
+                    self.enqueuePowerUsageFlush(isBackground: true, at: sampleDate)
+                }
+            }
+        }
+
+        private func endBackgroundTaskIfNeeded(_ expected: UIBackgroundTaskIdentifier? = nil) {
             guard backgroundTaskID != .invalid else { return }
+            if let expected, backgroundTaskID != expected { return }
             let id = backgroundTaskID
             backgroundTaskID = .invalid
             UIApplication.shared.endBackgroundTask(id)

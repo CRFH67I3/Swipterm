@@ -257,6 +257,8 @@ nonisolated extension HostCommands {
                     status = "in use"
                 case .exporting:
                     status = "exporting"
+                case .converting:
+                    status = "converting"
                 case nil:
                     status = "stopped"
                 }
@@ -432,7 +434,7 @@ nonisolated extension HostCommands {
             containerName: options.name,
             user: user,
             password: options.password,
-            system: .macOS(software)
+            system: .macOS(ContainerCreation.Request.Creation.MacOS(software: software))
         )), invocation: invocation)
     }
 

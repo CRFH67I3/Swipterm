@@ -28,10 +28,10 @@
                     try await configure(ssh, in: container, as: user, console: console)
                 }
             } catch {
-                await Task.detached { container.shutdown() }.value
+                try await container.shutdown()
                 throw error
             }
-            await Task.detached { container.shutdown() }.value
+            try await container.shutdown()
         }
 
         private func installHomebrew(

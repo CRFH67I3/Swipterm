@@ -57,7 +57,7 @@ struct SettingsView: View {
                     path.append(.creation(creation.id))
                 })
             }
-            .interactiveDismissDisabled(!store.exportProgress.isEmpty)
+            .interactiveDismissDisabled(!store.exportProgress.isEmpty || !store.conversionProgress.isEmpty)
             #if DEBUG || SIDELOAD
                 .modifier(CertificateImportFailureModifier(isEnabled: true))
                 .modifier(JITAlertModifier(isEnabled: true))

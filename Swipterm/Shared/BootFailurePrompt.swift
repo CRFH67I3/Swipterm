@@ -50,7 +50,7 @@ private struct BootFailureSheet: View {
     private var title: Text {
         switch failure.platform {
         case .linux: failure.stoppedAfterStartup ? Text("Linux Stopped") : Text("Couldn’t Start Linux")
-        case .macOS: Text("Couldn’t Start macOS")
+        case .macOS: failure.stoppedAfterStartup ? Text("macOS Stopped") : Text("Couldn’t Start macOS")
         }
     }
 

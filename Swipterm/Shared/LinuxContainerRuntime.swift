@@ -108,8 +108,15 @@ final nonisolated class LinuxContainerRuntime: ContainerRuntime {
         }
     #endif
 
-    func shutdown() {
-        runtime.shutdown()
+    func reclaimMemory() {
+        runtime.reclaimMemory()
+    }
+
+    func shutdown() async {
+        let runtime = runtime
+        await Task.detached {
+            runtime.shutdown()
+        }.value
     }
 }
 

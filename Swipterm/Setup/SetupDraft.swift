@@ -50,6 +50,10 @@ struct SetupDraft {
         }
     }
 
+    struct MacOS {
+        var software = ContainerSoftware(shell: .zsh)
+    }
+
     struct InvalidInput: LocalizedError {
         let message: String
 
@@ -65,7 +69,7 @@ struct SetupDraft {
     var password = ""
     var ssh = SetupSSH()
     var linux = Linux()
-    var macOSSoftware = ContainerSoftware(shell: .zsh)
+    var macOS = MacOS()
 
     func creation(
         release: LinuxReleaseImage?,
@@ -85,9 +89,9 @@ struct SetupDraft {
         case .linux:
             system = .linux(linuxCreation(release: release, ssh: server))
         case .macOS:
-            var software = macOSSoftware
+            var software = macOS.software
             software.ssh = server
-            system = .macOS(software)
+            system = .macOS(ContainerCreation.Request.Creation.MacOS(software: software))
         }
         return ContainerCreation.Request.Creation(
             containerName: Container.sanitizedName(containerName, platform: platform),

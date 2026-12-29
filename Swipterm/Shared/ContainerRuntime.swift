@@ -15,7 +15,9 @@ nonisolated protocol ContainerRuntime: HostCommandRegistry, AnyObject {
     #if JAILBREAK
         func run(_ command: String?, as user: String, in directory: String?, standardIO: StandardDescriptors) async throws -> Int32
     #endif
-    func shutdown()
+    func reclaimMemory()
+    /// Throws when the container couldn’t store all of its changes, though it is shut down nevertheless.
+    func shutdown() async throws
 }
 
 nonisolated protocol MacOSContainerRuntime: ContainerRuntime {
@@ -65,6 +67,8 @@ nonisolated protocol GuestFileSystem: Sendable {
     func contentsIfPresent(at path: String) async throws -> Data?
     func writeFile(_ path: String, contents: Data, permissions: UInt32) async throws
     func createDirectory(_ path: String, permissions: UInt32, withIntermediateDirectories: Bool) async throws
+    func copyToHost(_ guestPath: String, to hostURL: URL) async throws
+    func copyFromHost(_ hostURL: URL, to guestPath: String, permissions: UInt32) async throws
     func homeDirectory(of user: String) async throws -> String?
 }
 
@@ -80,6 +84,16 @@ nonisolated extension GuestFileSystem {
 
     func createDirectory(_ path: String, withIntermediateDirectories: Bool) async throws {
         try await createDirectory(path, permissions: 0o755, withIntermediateDirectories: withIntermediateDirectories)
+    }
+
+    func copyToHost(_ guestPath: String, to hostURL: URL) async throws {
+        let data = try await contents(of: guestPath)
+        try data.write(to: hostURL, options: .atomic)
+    }
+
+    func copyFromHost(_ hostURL: URL, to guestPath: String, permissions: UInt32) async throws {
+        let data = try Data(contentsOf: hostURL, options: .alwaysMapped)
+        try await writeFile(guestPath, contents: data, permissions: permissions)
     }
 
     func appendLineIfMissing(_ line: String, to path: String) async throws {

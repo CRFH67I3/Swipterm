@@ -373,7 +373,7 @@ struct SetupView: View {
         case .macOS:
             SetupSoftwareView(
                 platform: .macOS,
-                software: $draft.macOSSoftware,
+                software: $draft.macOS.software,
                 ssh: $draft.ssh,
                 shells: MacOSSoftware.shells,
                 developerTools: MacOSSoftware.developerTools,
@@ -385,7 +385,7 @@ struct SetupView: View {
     private var softwareLabel: some View {
         let software = switch draft.platform {
         case .linux: draft.linux.software
-        case .macOS: draft.macOSSoftware
+        case .macOS: draft.macOS.software
         }
         let shell = software.shell!.displayName
         let count = software.developerTools.count + software.agents.count + (draft.ssh.isEnabled ? 1 : 0)

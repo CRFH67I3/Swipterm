@@ -69,8 +69,6 @@ jobs:
         with:
           path: build/Assets.car
           key: assets-ios-${{ steps.xcode.outputs.build }}-${{ hashFiles('Swipterm/Resources/AppIcon.icon/**', 'Swipterm/Assets.xcassets/**', 'Swipterm.xcodeproj/project.pbxproj') }}
-      - name: Install XZ
-        run: command -v xz || brew install xz
       - name: Build app
         run: make archive_nightly
         env:

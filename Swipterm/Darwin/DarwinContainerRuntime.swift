@@ -150,9 +150,16 @@
             )
         }
 
-        func shutdown() {
+        func reclaimMemory() {
+            let runtime = runtime
+            Task.detached(priority: .utility) {
+                runtime.handleMemoryPressure(critical: false)
+            }
+        }
+
+        func shutdown() async throws {
             network.close()
-            runtime.shutdown()
+            try await runtime.shutdown()
         }
 
         func account(named name: String) async throws -> DarwinAccount {
@@ -279,15 +286,21 @@
         let fileSystem: DarwinFileSystem
 
         func fileType(at path: String) async throws -> GuestFileType? {
-            do {
-                return try await GuestFileType.hostFileType(at: fileSystem.hostURL(for: path, followingLast: false).path)
-            } catch let error as POSIXError where error.code == .ENOENT {
-                return nil
+            switch try await fileSystem.fileType(at: path, followingLast: false) {
+            case .regular: .regular
+            case .directory: .directory
+            case .symbolicLink: .symbolicLink
+            case .other: .other
+            case nil: nil
             }
         }
 
         func hostURL(for path: String, writable: Bool, followingLast: Bool) async throws -> URL? {
-            try await fileSystem.hostURL(for: path, writable: writable, followingLast: followingLast)
+            do {
+                return try await fileSystem.hostURL(for: path, writable: writable, followingLast: followingLast)
+            } catch let error as POSIXError where error.code == .ENOTSUP {
+                return nil
+            }
         }
 
         func contentsIfPresent(at path: String) async throws -> Data? {
@@ -308,6 +321,14 @@
                 permissions: mode_t(permissions),
                 withIntermediateDirectories: withIntermediateDirectories
             )
+        }
+
+        func copyToHost(_ guestPath: String, to hostURL: URL) async throws {
+            try await fileSystem.copyToHost(guestPath, to: hostURL)
+        }
+
+        func copyFromHost(_ hostURL: URL, to guestPath: String, permissions: UInt32) async throws {
+            try await fileSystem.copyFromHost(hostURL, to: guestPath, permissions: mode_t(permissions))
         }
 
         func homeDirectory(of user: String) async throws -> String? {

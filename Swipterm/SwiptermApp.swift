@@ -77,10 +77,17 @@ private extension AlertState {
 }
 
 private struct ContentView: View {
+    private enum ActiveSheet: Identifiable {
+        case settings
+        case fileSystemMigration
+
+        var id: Self { self }
+    }
+
     let services: AppServices
 
     @State private var setupDraft = SetupDraft()
-    @State private var showSettings = false
+    @State private var activeSheet: ActiveSheet?
     @State private var startupAlert: AlertState?
     @State private var attempt = 0
 
@@ -98,6 +105,7 @@ private struct ContentView: View {
         return services.system.state == .shuttingDown
             || containers.creations.contains { $0.state == .running }
             || !containers.exportProgress.isEmpty
+            || !containers.conversionProgress.isEmpty
     }
 
     var body: some View {
@@ -128,11 +136,41 @@ private struct ContentView: View {
                         .id(screenshotLocale)
                     #endif
                 case .booting, .running, .shuttingDown, .halted, .failed:
-                    TerminalContainerView(sessionManager: sessionManager, showSettings: $showSettings)
+                    TerminalContainerView(
+                        sessionManager: sessionManager,
+                        showSettings: Binding {
+                            activeSheet == .settings
+                        } set: { isPresented in
+                            if isPresented {
+                                activeSheet = .settings
+                            } else if activeSheet == .settings {
+                                activeSheet = nil
+                            }
+                        }
+                    )
                 }
             }
-            .sheet(isPresented: $showSettings) {
-                SettingsView { showSettings = false }
+            .sheet(item: $activeSheet) { sheet in
+                switch sheet {
+                case .settings:
+                    SettingsView { activeSheet = nil }
+                case .fileSystemMigration:
+                    FileSystemMigrationSheet(
+                        containerID: nil,
+                        dismissesStartupPrompt: true,
+                        onDismiss: { activeSheet = nil },
+                        onComplete: { activeSheet = nil }
+                    )
+                }
+            }
+            .onChangeCompat(
+                of: containers.shouldPromptFileSystemMigration && (system.state == .booting || system.state == .running),
+                initial: true
+            ) { shouldPrompt in
+                if shouldPrompt, activeSheet == nil {
+                    containers.consumeFileSystemMigrationPrompt()
+                    activeSheet = .fileSystemMigration
+                }
             }
             .modifier(KeepScreenAwakeModifier(isRequired: keepsScreenAwake))
             .alert("No Location Access", isPresented: $location.isPresentingDeniedAlert) {
@@ -149,7 +187,9 @@ private struct ContentView: View {
                 case .running:
                     setupDraft = SetupDraft()
                 case .setup, .shuttingDown, .failed:
-                    showSettings = false
+                    if activeSheet == .settings {
+                        activeSheet = nil
+                    }
                 default:
                     break
                 }
@@ -176,8 +216,8 @@ private struct ContentView: View {
             }
             #endif
             #if DEBUG || SIDELOAD
-            .modifier(CertificateImportFailureModifier(isEnabled: !showSettings && !hasFailed))
-            .modifier(JITAlertModifier(isEnabled: !showSettings && !hasFailed))
+            .modifier(CertificateImportFailureModifier(isEnabled: activeSheet == nil && !hasFailed))
+            .modifier(JITAlertModifier(isEnabled: activeSheet == nil && !hasFailed))
             .onOpenURL { url in
                 services.certificates.handleCallback(url)
             }

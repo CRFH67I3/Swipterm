@@ -86,14 +86,18 @@
                 }
                 let data = try LinuxArchiveReader(decompressing: resource).readToEnd()
                 let executable = (environment["TMPDIR"]! as NSString).appendingPathComponent("XcodeAccounts-\(UUID().uuidString)")
-                operation = "Resolve host path for \(executable)"
-                let url = try await runtime.fileSystem.hostURL(for: executable, writable: true, followingLast: false)
                 operation = "Write \(executable)"
                 try await runtime.fileSystem.writeFile(executable, contents: data, permissions: 0o700)
-                defer { try? FileManager.default.removeItem(at: url) }
 
-                operation = "XcodeAccounts \(command)"
-                let output = try await runtime.run(executable, arguments: [command, account] + arguments, as: user, environment: environment)
+                let output: String
+                do {
+                    operation = "XcodeAccounts \(command)"
+                    output = try await runtime.run(executable, arguments: [command, account] + arguments, as: user, environment: environment)
+                } catch {
+                    try? await runtime.fileSystem.removeIfPresent(executable)
+                    throw error
+                }
+                try? await runtime.fileSystem.removeIfPresent(executable)
                 operation = "Decode XcodeAccounts \(command) output"
                 let decoder = JSONDecoder()
                 decoder.dateDecodingStrategy = .secondsSince1970

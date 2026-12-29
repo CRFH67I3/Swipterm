@@ -593,6 +593,7 @@ private struct TerminalDetailView: View {
     @ToolbarContentBuilder
     private var verticalActions: some ToolbarContent {
         let system = sessionManager.services.system
+        let needsMigration = sessionManager.services.containers.needsFileSystemMigration
         ToolbarItemGroup(placement: .topBarTrailing) {
             NewSessionMenu(sessionManager: sessionManager, onAdd: onAdd) {
                 presentSheet(.shortcuts)
@@ -621,6 +622,7 @@ private struct TerminalDetailView: View {
             } label: {
                 Label("More", systemImage: "ellipsis")
             }
+            .badge(needsMigration ? Text("") : nil)
             .menuOrder(.fixed)
         }
         .axisBehavior(.verticalPreferred)
@@ -631,6 +633,7 @@ private struct TerminalDetailView: View {
             let system = sessionManager.services.system
             let hasNewPorts = system.network.hasNewPorts
             let hasNewDevices = system.usb.hasNewDevices
+            let needsMigration = sessionManager.services.containers.needsFileSystemMigration
             Menu {
                 Section("New") {
                     NewSessionMenuItems(sessionManager: sessionManager, onAdd: onAdd)
@@ -667,6 +670,7 @@ private struct TerminalDetailView: View {
                 ToolbarSymbolLabel(title: "More", symbol: "ellipsis")
             }
             .toolbarSymbolTint()
+            .badge(needsMigration ? Text("") : nil)
         }
     }
 
@@ -696,6 +700,7 @@ private struct TerminalDetailView: View {
 
     @ViewBuilder
     private var findAndSettings: some View {
+        let needsMigration = sessionManager.services.containers.needsFileSystemMigration
         Button {
             sessionManager.activeSession?.search.present()
         } label: {
@@ -703,6 +708,9 @@ private struct TerminalDetailView: View {
         }
         Button(action: onOpenSettings) {
             Label("Settings", systemImage: "gearshape")
+            if needsMigration {
+                Text("Needs Migration")
+            }
         }
     }
 

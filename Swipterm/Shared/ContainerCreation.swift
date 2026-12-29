@@ -9,7 +9,7 @@ final class ContainerCreation: Identifiable {
         struct Creation: Sendable {
             enum System: Sendable {
                 case linux(Linux)
-                case macOS(ContainerSoftware)
+                case macOS(MacOS)
             }
 
             struct Linux: Sendable {
@@ -23,6 +23,10 @@ final class ContainerCreation: Identifiable {
                 let source: Source
                 let software: ContainerSoftware
                 let kernel: ContainerKernel
+            }
+
+            struct MacOS: Sendable {
+                let software: ContainerSoftware
             }
 
             let containerName: String
@@ -139,10 +143,10 @@ final class ContainerCreation: Identifiable {
                 }
                 configuration = .linux(LinuxContainerConfiguration(distributionID: release?.distribution.rawValue, kernel: linux.kernel))
                 software = linux.software
-            case let .macOS(selection):
+            case let .macOS(macOS):
                 source = .macOS
-                configuration = .macOS
-                software = selection
+                configuration = .macOS(fileSystem: .apfs)
+                software = macOS.software
             }
             name = creation.containerName
             metadata = ContainerMetadata(
@@ -263,27 +267,32 @@ final class ContainerCreation: Identifiable {
     }
 
     private func install(from source: Job.Source, console: ConsoleBuffer) async throws {
-        let directory = ContainerStore.installDirectoryURL(for: id)
-        if !isInstalled(at: rootURL) {
-            let imageURL = directory.appendingPathComponent("root", isDirectory: true)
+        if case .macOS = source, case let .macOS(fileSystem) = job.metadata!.configuration {
+            if fileSystem != .apfs {
+                var metadata = job.metadata!
+                metadata.configuration = .macOS(fileSystem: .apfs)
+                try save(metadata)
+            }
+            console.appendStep(String(localized: "Installing \("macOS")"))
+            // Nothing has used what an interrupted attempt left.
+            try ContainerStore.moveToTrash(rootURL)
+            try await ContainerPlatform.requireMacOS().createVolume(at: rootURL)
+            store.emptyTrash()
+        } else if !isInstalled(at: rootURL) {
+            let directory = ContainerStore.installDirectoryURL(for: id)
+            let imageURL = directory.appendingPathComponent("root", isDirectory: false)
             if !isInstalled(at: imageURL) {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                 if let metadata = job.metadata, !metadata.setupCompleted {
-                    switch metadata.platform {
-                    case .linux:
-                        try await buildLinux(metadata, from: source, at: imageURL, console: console)
-                    case .macOS:
-                        console.appendStep(String(localized: "Installing \("macOS")"))
-                        try ContainerPlatform.requireMacOS().createVolume(at: imageURL)
-                    }
+                    try await buildLinux(metadata, from: source, at: imageURL, console: console)
                 } else {
                     try await importContainer(from: source, at: imageURL, console: console)
                 }
             }
             try FileManager.default.moveItem(at: imageURL, to: rootURL)
+            try ContainerStore.moveToTrash(directory)
+            store.emptyTrash()
         }
-        try ContainerStore.moveToTrash(directory)
-        store.emptyTrash()
         try Task.checkCancellation()
         try store.install(job)
         job = Job(id: id, source: nil, metadata: job.metadata)
@@ -301,11 +310,12 @@ final class ContainerCreation: Identifiable {
         guard case let .localArchive(bookmark, name) = source else { throw Failure.notContainer }
         let archive = try await copyArchive(bookmark, named: name, into: imageURL.deletingLastPathComponent(), console: console)
         try Task.checkCancellation()
-        guard let metadata = try await Self.macOSMetadata(in: archive) else {
+        guard var metadata = try await Self.macOSMetadata(in: archive) else {
             try await importLinux(archive, at: imageURL, console: console)
             return
         }
         guard metadata.platform == .macOS, metadata.setupCompleted, metadata.setup == nil else { throw Failure.notContainer }
+        metadata.configuration = .macOS(fileSystem: .apfs)
         let macOS = try ContainerPlatform.requireMacOS()
         console.appendStep(String(localized: "Extracting Archive"))
         let partial = imageURL.appendingPathExtension("partial")
@@ -313,7 +323,6 @@ final class ContainerCreation: Identifiable {
         try await unpack(nil, console: console) { progress in
             try await macOS.importVolume(from: archive, to: partial, progress: progress)
         }
-        try FileManager.default.removeItem(at: partial.appendingPathComponent(ContainerStore.macOSArchiveMetadataPath))
         try Task.checkCancellation()
         try save(metadata)
         try FileManager.default.moveItem(at: partial, to: imageURL)
