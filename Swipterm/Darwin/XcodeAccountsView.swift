@@ -224,10 +224,8 @@
         let team: XcodeTeam
         @Binding var path: [XcodeRoute]
         @Binding var alert: AlertState?
-        let didSignOut: (String) -> Void
 
         @State private var isDownloading = false
-        @State private var isSigningOut = false
 
         var body: some View {
             Form {
@@ -253,12 +251,7 @@
                         .disabled(isDownloading)
                     }
                 }
-                SignOutSection(
-                    store: store, account: account, isSigningOut: $isSigningOut, alert: $alert, didSignOut: didSignOut
-                )
-                .disabled(isDownloading)
             }
-            .disabled(isSigningOut)
             .navigationTitle(Text(verbatim: team.displayName))
         }
 

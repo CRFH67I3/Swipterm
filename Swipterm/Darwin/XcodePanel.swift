@@ -150,9 +150,7 @@
                             case let .account(account):
                                 XcodeAccountView(store: store, account: account, path: $path, alert: $alert, didSignOut: didSignOut)
                             case let .team(account, team):
-                                XcodeTeamView(
-                                    store: store, account: account, team: team, path: $path, alert: $alert, didSignOut: didSignOut
-                                )
+                                XcodeTeamView(store: store, account: account, team: team, path: $path, alert: $alert)
                             case let .certificates(account, team):
                                 XcodeCertificatesView(
                                     store: store, account: account, team: team,
