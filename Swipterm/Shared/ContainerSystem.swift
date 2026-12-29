@@ -178,18 +178,15 @@ final class ContainerSystem {
 
     func shutDown() {
         guard state != .shuttingDown else { return }
-        _ = beginOperation()
+        let generation = beginOperation()
         console = ConsoleBuffer()
         consoleBoot = runtimeBoot
         state = .shuttingDown
-        let target = detachRuntimeForShutdown()
-        let previousTeardown = pendingTeardown
+        tearDownInBackground(detachRuntimeForShutdown())
         activeTask = Task {
-            await previousTeardown?.value
-            if let target {
-                await shutDownRuntime(target)
-                try? await Task.sleep(seconds: 0.1)
-            }
+            await pendingTeardown?.value
+            guard self.generation == generation else { return }
+            try? await Task.sleep(seconds: 0.1)
             console.close()
             exit(0)
         }
@@ -419,6 +416,9 @@ final class ContainerSystem {
 
     private func detachRuntimeForShutdown() -> (runtime: any ContainerRuntime, isBackground: Bool)? {
         onWillShutdown?()
+        if isSuspended {
+            runtime?.linux?.resume()
+        }
         usageSamplingTask?.cancel()
         usageSamplingTask = nil
         let current = runtime
@@ -435,11 +435,6 @@ final class ContainerSystem {
     private func shutDownRuntime(_ target: (runtime: any ContainerRuntime, isBackground: Bool), collectUsage: Bool = true) async {
         _ = await pendingUsageFlush?.result
         let sampleDate = suspendedAt ?? Date()
-        if let linux = target.runtime.linux, isSuspended {
-            isSuspended = false
-            suspendedAt = nil
-            linux.resume()
-        }
         if collectUsage {
             do {
                 let samples = try await target.runtime.collectProcessEnergy(minimumCPUNanoseconds: 0)
@@ -532,6 +527,7 @@ final class ContainerSystem {
         generation: UInt64
     ) async throws -> LinuxRuntime {
         await pendingTeardown?.value
+        guard self.generation == generation else { throw CancellationError() }
         let removesLegacyMetadata = try store.hasLegacyGuestMetadata(container.id)
         let forwarding = try portForwarding.forwarding(in: container.id)
         await acquireMachine()
@@ -657,7 +653,9 @@ final class ContainerSystem {
             guard self.generation == generation else { return }
             cancelRunningWaiters()
             let bootConsole = console
-            await shutDownDetachedRuntime()
+            console = ConsoleBuffer()
+            tearDownInBackground(detachRuntimeForShutdown())
+            await pendingTeardown?.value
             guard self.generation == generation else { return }
             let runtimeKernel = selectedKernel.runtimeKernel
             var message = error.diagnosticMessage
