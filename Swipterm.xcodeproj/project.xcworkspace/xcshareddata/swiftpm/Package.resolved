@@ -86,8 +86,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/swipt-automation/SwipDebug",
       "state" : {
-        "revision" : "ad028267f90a9647b2fe42310599d0efcce22d0b",
-        "version" : "0.1.2"
+        "revision" : "25c647721e9328428c0fff0e7684ffe2243aa154",
+        "version" : "0.1.4"
       }
     },
     {
