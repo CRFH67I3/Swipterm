@@ -28,7 +28,7 @@
 
         var body: some View {
             WithPerceptionTracking {
-                let hasXcode = store.installed?.isEmpty == false
+                let hasXcode = store.hasInstallations
                 Form {
                     ForEach(accounts, id: \.self) { account in
                         let label = WithPerceptionTracking {
@@ -52,15 +52,21 @@
                         }
                     }
                 }
+                .overlay {
+                    if accounts.isEmpty, !hasXcode {
+                        ContentUnavailableViewCompat(
+                            title: "Xcode Required", systemImage: "icloud.and.arrow.down",
+                            description: "You can sign in after installing Xcode."
+                        )
+                    }
+                }
                 .disabled(isSigningOut)
                 .navigationTitle("Accounts")
-                .toolbar {
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        Button(action: addAccount) {
-                            Label("Add Account", systemImage: "plus")
-                        }
-                        .disabled(isLoading || isSigningOut)
+                .toolbarItemCompat(isPresent: hasXcode, placement: .navigationBarTrailing) {
+                    Button(action: addAccount) {
+                        Label("Add Account", systemImage: "plus")
                     }
+                    .disabled(isLoading || isSigningOut)
                 }
                 .modifier(SignOutConfirmation(
                     store: store, account: $signingOut, isSigningOut: $isSigningOut, alert: $alert, didSignOut: didSignOut

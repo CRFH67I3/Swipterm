@@ -23,6 +23,7 @@
         private enum Failure: LocalizedError {
             case alreadyInstalling
             case accountNotFound(String)
+            case signInRequiresXcode
             case noCompatibleVersions
             case installationNotFound(String)
 
@@ -32,6 +33,8 @@
                     String(localized: "Xcode is already being installed.")
                 case let .accountNotFound(username):
                     String(localized: "“\(username)” isn’t signed in.")
+                case .signInRequiresXcode:
+                    String(localized: "You can sign in after installing Xcode.")
                 case .noCompatibleVersions:
                     "The Xcode catalog contains no compatible versions."
                 case let .installationNotFound(path):
@@ -63,6 +66,10 @@
 
         var isAvailable: Bool {
             container != nil
+        }
+
+        var hasInstallations: Bool {
+            installed?.isEmpty == false
         }
 
         var isInstalling: Bool {
@@ -153,6 +160,7 @@
 
         @discardableResult
         func signIn(using prompt: any AppleDeveloperPrompt, anisetteServer: String? = nil) async throws -> String {
+            guard try await !refresh().isEmpty else { throw Failure.signInRequiresXcode }
             let (container, user) = try accountContext()
             let anisette: any AnisetteProvider
             if let anisetteServer {

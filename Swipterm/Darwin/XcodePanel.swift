@@ -57,7 +57,7 @@
         var body: some View {
             WithPerceptionTracking {
                 let installed = store.installed
-                let hasInstallations = installed?.isEmpty == false
+                let hasInstallations = store.hasInstallations
                 let deleting = store.deleting
                 let releases = store.releases
                 let isInstalling = store.isInstalling
@@ -240,7 +240,7 @@
 
         private func showAccounts(_ accounts: [String]) {
             self.accounts = accounts
-            if accounts.isEmpty {
+            if accounts.isEmpty, store.hasInstallations {
                 path = []
                 isSigningIn = true
             } else {

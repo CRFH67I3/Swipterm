@@ -145,17 +145,24 @@ extension LabeledContentCompat where Label == Text, Content == Text {
 struct ContentUnavailableViewCompat: View {
     let title: LocalizedStringKey
     let systemImage: String
+    var description: LocalizedStringKey?
 
     var body: some View {
         if #available(iOS 17, *) {
-            ContentUnavailableView(title, systemImage: systemImage)
+            ContentUnavailableView(title, systemImage: systemImage, description: description.map { Text($0) })
         } else {
             VStack(spacing: 16) {
                 Image(systemName: systemImage)
                     .font(.system(size: 48))
                     .foregroundStyle(.secondary)
-                Text(title)
-                    .font(.title2.bold())
+                VStack(spacing: 6) {
+                    Text(title)
+                        .font(.title2.bold())
+                    if let description {
+                        Text(description)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
             .multilineTextAlignment(.center)
             .padding()
