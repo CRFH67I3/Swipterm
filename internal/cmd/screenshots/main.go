@@ -135,7 +135,6 @@ func runScreenshots(ctx context.Context, jobs []captureJob, parallel int, skipBu
 		err := runCommand(exec.CommandContext(ctx, "xcodebuild", "build-for-testing", "-quiet", "-scheme", scheme,
 			"-destination", "generic/platform=iOS Simulator",
 			"-derivedDataPath", derivedData,
-			"-clonedSourcePackagesDirPath", "build/DerivedData/SourcePackages",
 			"-skipMacroValidation", "-skipPackageUpdates", "-onlyUsePackageVersionsFromResolvedFile",
 			"-enableCodeCoverage", "NO", "ARCHS=$(NATIVE_ARCH_ACTUAL)",
 			"SWIPTERM_BUILD_CONDITION=SWIPTERM_STORE_SCREENSHOTS",

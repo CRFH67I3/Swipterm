@@ -4,6 +4,12 @@ SHELL := /bin/bash -o pipefail
 
 DEBUG_SETTINGS := ARCHS=arm64
 
+PREFIX_MAPPINGS = $$(WORKSPACE_DIR:dir:standardizepath)=/^wt $$(INDEX_DATA_STORE_DIR:dir:standardizepath:dir:standardizepath)=/^dd
+XCODEBUILD_CACHE_FLAGS = COMPILATION_CACHE_ENABLE_CACHING=YES \
+	SWIFT_ENABLE_PREFIX_MAPPING=YES CLANG_ENABLE_PREFIX_MAPPING=YES \
+	'SWIFT_OTHER_PREFIX_MAPPINGS=$(PREFIX_MAPPINGS)' 'CLANG_OTHER_PREFIX_MAPPINGS=$(PREFIX_MAPPINGS)'
+DEBUG_PRODUCTS = "$$(xcodebuild -showBuildSettings -scheme Swipterm-Sideload -configuration Debug -destination 'generic/platform=iOS' $(XCODEBUILD_FLAGS) 2>/dev/null | awk -F ' = ' '/ BUILT_PRODUCTS_DIR = / { print $$2; exit }')"
+
 ifneq ($(shell command -v xcbeautify),)
 XCODEBUILD_LOG = | xcbeautify
 XCODEBUILD_SUMMARY = $(XCODEBUILD_LOG) | grep -A 10 -e "Build Succeeded" -e "BUILD FAILED" -e "❌"
@@ -28,26 +34,26 @@ else
 .NOTPARALLEL:
 
 build_ios:
-	xcodebuild build -allowProvisioningUpdates -skipMacroValidation -derivedDataPath build/DerivedData $(DEBUG_SETTINGS) $(XCODEBUILD_FLAGS) -scheme Swipterm -configuration Debug -destination 'generic/platform=iOS' $(XCODEBUILD_SUMMARY)
+	xcodebuild build -allowProvisioningUpdates -skipMacroValidation $(XCODEBUILD_CACHE_FLAGS) $(DEBUG_SETTINGS) $(XCODEBUILD_FLAGS) -scheme Swipterm -configuration Debug -destination 'generic/platform=iOS' $(XCODEBUILD_SUMMARY)
 
 build_ios_ipa:
-	xcodebuild build -skipMacroValidation -derivedDataPath build/DerivedData $(DEBUG_SETTINGS) $(XCODEBUILD_FLAGS) -scheme Swipterm-Sideload -configuration Debug -destination 'generic/platform=iOS' \
+	xcodebuild build -skipMacroValidation $(XCODEBUILD_CACHE_FLAGS) $(DEBUG_SETTINGS) $(XCODEBUILD_FLAGS) -scheme Swipterm-Sideload -configuration Debug -destination 'generic/platform=iOS' \
 		CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO $(XCODEBUILD_LOG)
-	go run ./internal/cmd/ci package_debug ipa build/DerivedData/Build/Products/Debug-iphoneos
+	go run ./internal/cmd/ci package_debug ipa $(DEBUG_PRODUCTS)
 
 build_ios_jailbreak:
-	xcodebuild build -skipMacroValidation -derivedDataPath build/DerivedData $(DEBUG_SETTINGS) $(XCODEBUILD_FLAGS) -scheme Swipterm-Sideload -configuration Debug -destination 'generic/platform=iOS' \
+	xcodebuild build -skipMacroValidation $(XCODEBUILD_CACHE_FLAGS) $(DEBUG_SETTINGS) $(XCODEBUILD_FLAGS) -scheme Swipterm-Sideload -configuration Debug -destination 'generic/platform=iOS' \
 		CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO SWIPTERM_JAILBREAK_CONDITION=JAILBREAK $(XCODEBUILD_LOG)
-	go run ./internal/cmd/ci package_debug app build/DerivedData/Build/Products/Debug-iphoneos
+	go run ./internal/cmd/ci package_debug app $(DEBUG_PRODUCTS)
 
 build_ios_simulator:
-	xcodebuild build -skipMacroValidation -derivedDataPath build/DerivedData $(DEBUG_SETTINGS) $(XCODEBUILD_FLAGS) -scheme Swipterm -configuration Debug -destination 'generic/platform=iOS Simulator' $(XCODEBUILD_SUMMARY)
+	xcodebuild build -skipMacroValidation $(XCODEBUILD_CACHE_FLAGS) $(DEBUG_SETTINGS) $(XCODEBUILD_FLAGS) -scheme Swipterm -configuration Debug -destination 'generic/platform=iOS Simulator' $(XCODEBUILD_SUMMARY)
 
 release_ios: archive_ios upload_ios
 
 archive_ios:
 	rm -rf build/Swipterm-iOS.xcarchive
-	xcodebuild archive -skipMacroValidation -derivedDataPath build/DerivedData $(XCODEBUILD_FLAGS) -scheme Swipterm -configuration Release -destination 'generic/platform=iOS' -archivePath build/Swipterm-iOS.xcarchive $(XCODEBUILD_LOG)
+	xcodebuild archive -skipMacroValidation $(XCODEBUILD_CACHE_FLAGS) $(XCODEBUILD_FLAGS) -scheme Swipterm -configuration Release -destination 'generic/platform=iOS' -archivePath build/Swipterm-iOS.xcarchive $(XCODEBUILD_LOG)
 
 upload_ios:
 	xcodebuild -exportArchive -archivePath build/Swipterm-iOS.xcarchive -exportOptionsPlist Swipterm/Upload.plist
@@ -58,13 +64,13 @@ export_ios:
 
 archive_sideload:
 	rm -rf build/Swipterm-Sideload.xcarchive
-	xcodebuild archive -skipMacroValidation -derivedDataPath build/DerivedData $(XCODEBUILD_FLAGS) -scheme Swipterm-Sideload -configuration Release -destination 'generic/platform=iOS' -archivePath build/Swipterm-Sideload.xcarchive \
+	xcodebuild archive -skipMacroValidation $(XCODEBUILD_CACHE_FLAGS) $(XCODEBUILD_FLAGS) -scheme Swipterm-Sideload -configuration Release -destination 'generic/platform=iOS' -archivePath build/Swipterm-Sideload.xcarchive \
 		CODE_SIGNING_ALLOWED=NO COPY_PHASE_STRIP=NO SWIPTERM_BUILD_CONDITION=SIDELOAD $(XCODEBUILD_LOG)
 	$(call reuse_assets,build/Swipterm-Sideload.xcarchive/Products/Applications/Swipterm.app)
 
 archive_jailbreak:
 	rm -rf build/Swipterm-Jailbreak.xcarchive
-	xcodebuild archive -skipMacroValidation -derivedDataPath build/DerivedData $(XCODEBUILD_FLAGS) -scheme Swipterm-Sideload -configuration Release -destination 'generic/platform=iOS' -archivePath build/Swipterm-Jailbreak.xcarchive \
+	xcodebuild archive -skipMacroValidation $(XCODEBUILD_CACHE_FLAGS) $(XCODEBUILD_FLAGS) -scheme Swipterm-Sideload -configuration Release -destination 'generic/platform=iOS' -archivePath build/Swipterm-Jailbreak.xcarchive \
 		CODE_SIGNING_ALLOWED=NO SWIPTERM_BUILD_CONDITION=SIDELOAD SWIPTERM_JAILBREAK_CONDITION=JAILBREAK $(XCODEBUILD_LOG)
 	$(call reuse_assets,build/Swipterm-Jailbreak.xcarchive/Products/Applications/Swipterm.app)
 
@@ -75,7 +81,7 @@ ipa tipa deb:
 
 dist archive_ios_ipa: ipa tipa deb
 
-archive_nightly: XCODEBUILD_FLAGS += MARKETING_VERSION=$(VERSION) CURRENT_PROJECT_VERSION=$(BUILD_NUMBER) COMPILATION_CACHE_ENABLE_CACHING=YES
+archive_nightly: XCODEBUILD_FLAGS += MARKETING_VERSION=$(VERSION) CURRENT_PROJECT_VERSION=$(BUILD_NUMBER)
 archive_nightly: archive_ios_ipa
 	rm -rf build/dSYMs
 	ditto build/Swipterm-Sideload.xcarchive/dSYMs build/dSYMs/Sideload
